@@ -74,7 +74,7 @@ Save through a temporary file in the destination directory; preserve the in-memo
 
 Performance work must cover short letters, long reports, image-heavy documents, large tables and complex imported files. Pagination should be incremental where possible and typing must remain responsive. Avoid whole-document work on every keystroke: use a rope/piece-table text buffer, incremental line layout and pagination invalidation, viewport-based rendering, cached statistics, command/delta-based undo and explicit memory budgets. Keep semantic document data independent from render caches so caches can be discarded and rebuilt.
 
-The current editor has begun applying these principles: undo snapshots are coalesced until a 450 ms typing pause and capped by both 100 snapshots and a 32 MiB estimated history budget; word/character/line counts are recalculated after a 250 ms idle interval rather than on every frame. This reduces repeated work, but the current egui multiline editor still owns and lays out a contiguous String; it is not yet a rope-backed virtualized editor and no measured RAM/latency claim is made.
+The current editor has begun applying these principles: undo snapshots are coalesced until a 450 ms typing pause and capped by both 100 snapshots and a 32 MiB estimated history budget; word/character/line counts are recalculated after a 250 ms idle interval rather than on every frame. Dirty documents are also written to a local recovery file on a two-second cadence, and the next launch offers recovery or discard. Recent documents can be reopened from the File workspace, with unsaved-change protection. This reduces some repeated work and protects against interrupted sessions, but the current egui multiline editor still owns and lays out a contiguous String; it is not yet a rope-backed virtualized editor and no measured RAM/latency claim is made.
 
 ## 6. Milestones
 
@@ -89,9 +89,9 @@ The current editor has begun applying these principles: undo snapshots are coale
 
 ## 7. Current implementation status
 
-Implemented so far: Rust application entry point; editable text/title surface; versioned JSON document prototype; local open/save; TXT import/export; size guard and typed errors; strict metadata/page geometry validation on load and save; temporary-file save flow; New/Open/Save/Undo/Redo shortcuts; bounded 100-step snapshot history with redo-branch invalidation; unsaved-change confirmation for New/Open; A4/Letter paper selection and persistent configurable margins; page canvas dimensions and content margins derived from page settings; word/character/line counts; zoom, font-size control and first-pass en/de/it strings; document and history regression tests.
+Implemented so far: Rust application entry point; editable text/title surface; versioned JSON document prototype; local open/save; TXT import/export; size guard and typed errors; strict metadata/page geometry validation on load and save; temporary-file save flow; New/Open/Save/Undo/Redo shortcuts; bounded 100-step snapshot history with redo-branch invalidation; unsaved-change confirmation for New/Open; A4/Letter/custom paper dimensions, orientation swapping and configurable margins; page canvas dimensions and content margins derived from page settings; word/character/line counts; zoom, font-size control and first-pass en/de/it strings; document and history regression tests.
 
-Still not implemented: range-based rich-text formatting and named styles; true multi-page pagination, page/section breaks, headers/footers and rulers; DOCX/ODT/RTF/PDF; tables and embedded images; references, comments and tracked changes; print preview, recovery and recent files.
+Still not implemented: range-based rich-text formatting and named styles; true multi-page pagination, page/section breaks, headers/footers and rulers; DOCX/ODT/RTF/PDF; tables and embedded images; references, comments and tracked changes; print preview, crash-injection recovery validation and a dedicated recent/start screen.
 
 ## 8. Definition of done
 
