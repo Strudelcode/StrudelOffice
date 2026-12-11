@@ -28,6 +28,7 @@ Follow this order. StrudelText must first start reliably, load its resources and
 
 ## Phase 2 — Basic editing reliability
 - [x] Add word, character and line counters, zoom and font-size display.
+- [x] Persist document-wide default font family and size; retain defaults when reading earlier .stext files.
 - [x] Add bounded undo/redo history with typing coalescing and memory budget.
 - [x] Add literal find/replace with undo support.
 - [ ] Add independent cursor and selection model.
