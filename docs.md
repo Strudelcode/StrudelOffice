@@ -15,7 +15,7 @@ The suite should be familiar to people who use mainstream office software while 
 ### Included
 
 - Local document creation, editing, saving, recovery, printing and export.
-- Offline-first desktop applications for Windows and Linux initially; macOS after the core platform is stable.
+- Offline-first native desktop applications for Windows, macOS and Linux from the outset. Platform-specific release readiness is gated by CI and real-device validation.
 - English, German and Italian localization.
 - Common Microsoft Office and OpenDocument import/export.
 - Shared settings, themes, recent files, dialogs, keyboard conventions and accessibility.
