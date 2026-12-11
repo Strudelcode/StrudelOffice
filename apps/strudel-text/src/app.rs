@@ -1237,6 +1237,21 @@ mod tests {
     }
 
     #[test]
+    fn markdown_import_is_plain_text_and_not_a_native_save_target() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("notes.md");
+        std::fs::write(&path, "# Heading\\n\\nMarkdown **text**").expect("fixture should be written");
+        let mut app = StrudelTextApp::default();
+        let labels = Labels::for_locale(Locale::English);
+
+        app.open_path(&path, &labels);
+
+        assert_eq!(app.document.body, "# Heading\\n\\nMarkdown **text**");
+        assert!(app.current_path.is_none());
+        assert!(!app.dirty);
+    }
+
+    #[test]
     fn reopening_a_recent_file_waits_for_unsaved_change_confirmation() {
         let mut app = StrudelTextApp::default();
         app.dirty = true;
