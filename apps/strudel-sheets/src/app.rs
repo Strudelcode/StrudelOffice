@@ -19,6 +19,8 @@ pub struct SheetsApp {
     locale: office_ui::runtime::Language,
     settings: office_ui::runtime::AppSettings,
     settings_path: PathBuf,
+    persisted_language: office_ui::runtime::Language,
+    persisted_theme: office_ui::runtime::ThemeMode,
     recent_path: PathBuf,
     recent: office_ui::recent::RecentFiles,
     undo: Vec<CellEdit>,
@@ -38,6 +40,8 @@ impl SheetsApp {
             locale: report.settings.language,
             settings: report.settings.clone(),
             settings_path: report.paths.settings_file,
+            persisted_language: report.settings.language,
+            persisted_theme: report.settings.theme,
             recent_path,
             recent,
             undo: Vec::new(),
@@ -178,9 +182,13 @@ impl eframe::App for SheetsApp {
             });
         });
 
-        if self.settings.language != self.locale || self.settings.theme != office_ui::runtime::AppSettings::default().theme && self.settings.theme != office_ui::runtime::ThemeMode::System {
-            self.settings.language = self.locale;
-            let _ = office_ui::runtime::save_settings(&self.settings_path, &self.settings);
+        self.settings.language = self.locale;
+        if self.settings.language != self.persisted_language || self.settings.theme != self.persisted_theme {
+            if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                self.status = format!("Could not save settings: {error}");
+            }
+            self.persisted_language = self.settings.language;
+            self.persisted_theme = self.settings.theme;
             office_ui::apply_theme_mode(ctx, self.settings.theme);
             office_ui::apply_theme(ctx, office_ui::AppKind::Sheets);
         }
