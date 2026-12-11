@@ -59,8 +59,10 @@ This is the single source of truth for project order. Work strictly from top to 
 ## Phase 2 — First complete workflow in each app
 - [ ] StrudelText: create, edit, save, close and reopen a basic document.
 - [x] Add versioned StrudelSheets workbook/worksheet/cell data model and deterministic arithmetic formula evaluator with references, precedence, division-by-zero and circular-reference errors.
+- [x] Add safe versioned workbook save/load through the shared bounded atomic file service.
 - [ ] StrudelSheets: connect workbook model to grid UI; create, edit, save, close and reopen.
 - [x] Add versioned StrudelSlides presentation/slide/object model with geometry validation, slide duplication/removal and object z-order operations.
+- [x] Add safe versioned presentation save/load through the shared bounded atomic file service.
 - [ ] StrudelSlides: connect presentation model to canvas UI; create, add slides/objects, save, close and reopen.
 - [ ] Add end-to-end UI tests for all three workflows.
 - [ ] Add export to PDF for each app.
