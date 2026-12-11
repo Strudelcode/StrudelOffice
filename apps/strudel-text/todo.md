@@ -14,7 +14,7 @@ Follow this order. StrudelText must first start reliably, load its resources and
 
 ## Phase 1 — Reliable document lifecycle
 - [x] Add versioned document data and serialization tests.
-- [x] Add local open/save, TXT/Markdown import, TXT export and safe standalone HTML export prototype.
+- [x] Add local open/save, size-bounded TXT/Markdown import, TXT export and escaped standalone HTML export prototype.
 - [x] Add size guard, typed errors and temporary-file save flow.
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
 - [ ] Integrate with shared file service and platform-specific document paths.
