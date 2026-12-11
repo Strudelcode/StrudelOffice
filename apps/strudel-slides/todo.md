@@ -28,7 +28,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add resize handles, multi-select, alignment and precise transforms.
 - [x] Add bounded presentation snapshot undo/redo for slide and object actions.
 - [ ] Replace snapshots with compact command-based history for large presentations.
-- [ ] Add object styling, fills, outlines and typography.
+- [x] Add an object properties panel for text content, font size, bold/italic flags, shape fills and outlines.
+- [ ] Complete typography rendering, theme presets and advanced object styling.
 - [ ] Add keyboard navigation, clipboard, duplicate and multi-select.
 
 ## Phase 3 — Everyday presentation workflows
