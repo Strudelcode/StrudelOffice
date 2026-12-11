@@ -1115,6 +1115,18 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_recent_file_waits_for_unsaved_change_confirmation() {
+        let mut app = StrudelTextApp::default();
+        app.dirty = true;
+        let target = PathBuf::from("a-recent-document.stext");
+
+        app.request_recent_open(target.clone());
+
+        assert!(app.show_discard_dialog);
+        assert_eq!(app.pending_recent_path.as_deref(), Some(target.as_path()));
+    }
+
+    #[test]
     fn undo_and_redo_restore_document_snapshots() {
         let mut app = StrudelTextApp::default();
         app.document.body = "First version".to_owned();
