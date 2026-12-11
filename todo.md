@@ -1,32 +1,98 @@
-# Project TODO
+# StrudelOffice — Master TODO
 
-## P0 — Foundation
-- [x] Create the Cargo workspace and workspace-level dependency policy.
-- [x] Prototype the Rust-native UI framework with eframe.
-- [x] Add formatting, workspace, test and Clippy CI on Windows, macOS and Linux.
-- [x] Add native-runner portable binary build workflow for all three desktop OS families.
-- [x] Add suite-wide German user handbook and platform build guide.
-- [ ] Add localization validation and dependency/license audit.
-- [x] Add shared product accent themes for Text (orange), Sheets (green) and Slides (violet).
-- [x] Add deferred, memory-budgeted text undo history and idle-time document counters.
-- [ ] Replace the text buffer with a rope/piece table and add incremental, viewport-based rendering.
-- [x] Create the shared app shell and launchable binaries.
-- [ ] Implement locale selection and complete en/de/it resource bundles.
-- [ ] Implement safe local file open/save and crash recovery.
+This is the single source of truth for project order. Work strictly from top to bottom unless a dependency requires otherwise. Do not start advanced Word/Excel/PowerPoint features while the applications cannot reliably build, launch, initialize and load their resources.
 
-## P1 — Product slices
-- [ ] Complete the first end-to-end document workflow in StrudelText.
-- [ ] Complete the first end-to-end workbook workflow in StrudelSheets.
-- [ ] Complete the first end-to-end presentation workflow in StrudelSlides.
-- [ ] Add initial PDF export.
+## Phase 0 — Repository builds and starts
 
-## P2 — Compatibility
-- [ ] Build a documented DOCX/XLSX/PPTX and ODT/ODS/ODP compatibility test corpus.
-- [ ] Implement import/export adapters incrementally.
-- [ ] Add round-trip and malformed-file tests.
+### 0.1 Build foundation
+- [x] Create the Rust workspace and shared dependency policy.
+- [x] Add the three application binaries and shared UI crate.
+- [x] Add formatting, check, test and Clippy CI jobs.
+- [x] Add Windows, macOS and Linux CI matrix.
+- [x] Add native-runner portable binary build workflows for the three desktop OS families.
+- [ ] Make every CI job green on the latest branch commit; fix all compiler, test, lint and packaging warnings.
+- [ ] Pin and audit dependencies; add license, vulnerability and supply-chain checks.
+- [ ] Add reproducible release builds and artifact verification.
 
-## P3 — Release readiness
-- [ ] Windows, macOS and Linux installer packaging, signing and notarization.
-- [ ] Accessibility and performance audits.
-- [x] Initial user and developer documentation.
-- [ ] Expand the handbook as each app gains working features.
+### 0.2 Application startup and runtime
+- [x] Confirm all three binary entry points exist.
+- [ ] Verify each app launches on Windows, macOS and Linux on real runners.
+- [ ] Add a consistent startup sequence: initialize logging, paths, settings, localization, theme, resources and document services.
+- [ ] Add startup diagnostics and a useful error screen instead of silently exiting.
+- [ ] Add graceful shutdown and save/unsaved-changes coordination.
+- [ ] Add automated GUI smoke tests that launch each app and verify its main window.
+- [ ] Add app version/build metadata and an About dialog.
+
+### 0.3 Resource and configuration loading
+- [ ] Define a versioned settings schema and migration mechanism.
+- [ ] Load default settings safely when no user settings exist.
+- [ ] Load and validate en/de/it translation resources at startup.
+- [ ] Load original app logos, icons, fonts and other bundled resources; verify missing/corrupt resource handling.
+- [ ] Define platform-specific config, data, cache, documents and log directories.
+- [ ] Add first-run initialization and reset-to-defaults.
+- [ ] Test startup with missing, malformed, old and read-only configuration/resource directories.
+
+### 0.4 Shared desktop shell
+- [x] Add initial shared app shell and app-specific accent tokens.
+- [ ] Complete consistent window lifecycle, menus, dialogs and command routing.
+- [ ] Complete light/dark themes, typography, icons, spacing and high-DPI scaling.
+- [ ] Complete English/German/Italian language switching and persist the choice.
+- [ ] Add keyboard shortcut registry, clipboard integration and drag-and-drop.
+- [ ] Add accessibility baseline and keyboard-only navigation.
+- [ ] Add recent-files list and welcome/start screen.
+
+## Phase 1 — Safe document lifecycle (before advanced editing)
+- [ ] Implement shared file open/save/save-as service with explicit error reporting.
+- [ ] Implement safe atomic writes, backups and recovery after interrupted saves.
+- [ ] Implement unsaved-change prompts and close/reopen behavior.
+- [ ] Implement autosave/recovery snapshots with retention limits.
+- [ ] Implement file type detection, extension validation and size limits.
+- [ ] Add cross-platform tests for open, save, overwrite, permissions, disk-full and corrupted files.
+- [ ] Add recent documents and reopen-last-session behavior.
+
+## Phase 2 — First complete workflow in each app
+- [ ] StrudelText: create, edit, save, close and reopen a basic document.
+- [ ] StrudelSheets: create workbook, edit cells, save, close and reopen.
+- [ ] StrudelSlides: create presentation, add slides/objects, save, close and reopen.
+- [ ] Add end-to-end UI tests for all three workflows.
+- [ ] Add export to PDF for each app.
+
+## Phase 3 — Core editing engines
+- [ ] StrudelText: independent text model, cursor/selection, undo commands and incremental layout.
+- [ ] StrudelSheets: grid model, formula parser, dependency graph and deterministic calculation engine.
+- [ ] StrudelSlides: slide/object model, canvas renderer, selection and transforms.
+- [ ] Add performance benchmarks and memory budgets for representative large files.
+- [ ] Keep semantic document models separate from disposable rendering caches.
+
+## Phase 4 — Everyday productivity features
+- [ ] StrudelText: rich text, styles, paragraphs, page layout, tables, images, headers and footers.
+- [ ] StrudelSheets: common formulas, formatting, multiple sheets, sorting, filters and charts.
+- [ ] StrudelSlides: layouts, masters, themes, images, tables, charts, notes and slideshow.
+- [ ] Add complete localization and keyboard shortcuts for every shipped feature.
+
+## Phase 5 — File compatibility
+- [ ] Build documented DOCX/XLSX/PPTX and ODT/ODS/ODP compatibility corpus.
+- [ ] Add TXT/CSV/RTF import/export where applicable.
+- [ ] Implement import/export incrementally, preserving unsupported source content where possible.
+- [ ] Add round-trip, malformed-file, large-file and regression tests.
+- [ ] Document compatibility gaps honestly in the handbook.
+
+## Phase 6 — Advanced features
+- [ ] StrudelText: comments, tracked changes, references, citations, index and document comparison.
+- [ ] StrudelSheets: advanced formulas, conditional formatting, validation and pivot-style analysis.
+- [ ] StrudelSlides: transitions, animation timeline, presenter view and media workflows.
+- [ ] Add printing, accessibility and advanced offline tools.
+
+## Phase 7 — Release readiness
+- [ ] Build native Windows installers and signing pipeline.
+- [ ] Build signed/notarized macOS packages.
+- [ ] Build Linux packages (AppImage, Flatpak, DEB/RPM as appropriate).
+- [ ] Test upgrades, uninstall, data preservation and rollback.
+- [ ] Run cross-platform GUI, accessibility, security, performance and compatibility audits.
+- [ ] Complete English, German and Italian handbook/release documentation.
+
+## Working rules
+- Complete each phase's startup/data-safety requirements before advancing to feature-heavy work.
+- A checkbox is checked only when the feature exists in the repository and has passing automated tests; CI setup is not proof of platform runtime success.
+- A feature is not done because a button exists. It must work end-to-end, survive save/reopen, handle errors, be localized and be tested.
+- Never claim Microsoft Office parity without a documented feature matrix and compatibility evidence.
