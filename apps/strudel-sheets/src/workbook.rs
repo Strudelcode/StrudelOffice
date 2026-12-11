@@ -262,7 +262,7 @@ impl<'a> Parser<'a> {
                     self.position += 1;
                     self.function(&name)
                 } else {
-                    self.reference_after_column(&name)
+                    { let address = self.reference_address_after_column(&name)?; self.evaluate_reference(&address) }
                 }
             }
             _ => Err(FormulaError::InvalidFormula),
@@ -468,6 +468,48 @@ mod tests {
         sheet.set("A2", CellInput::Text("hello".into())).unwrap();
         sheet.set("B2", CellInput::Formula("=A2+1".into())).unwrap();
         assert_eq!(sheet.value("B2"), Err(FormulaError::Value));
+    }
+
+    #[test]
+    fn common_aggregate_functions_support_ranges_and_individual_values() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Number(10.0)).unwrap();
+        sheet.set("A2", CellInput::Number(20.0)).unwrap();
+        sheet.set("A3", CellInput::Number(30.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        sheet.set("B2", CellInput::Formula("=AVERAGE(A1:A3)".into())).unwrap();
+        sheet.set("B3", CellInput::Formula("=MIN(A1:A3)".into())).unwrap();
+        sheet.set("B4", CellInput::Formula("=MAX(A1:A3)".into())).unwrap();
+        sheet.set("B5", CellInput::Formula("=COUNT(A1:A3)".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(60.0));
+        assert_eq!(sheet.value("B2").unwrap(), CellValue::Number(20.0));
+        assert_eq!(sheet.value("B3").unwrap(), CellValue::Number(10.0));
+        assert_eq!(sheet.value("B4").unwrap(), CellValue::Number(30.0));
+        assert_eq!(sheet.value("B5").unwrap(), CellValue::Number(3.0));
+    }
+
+    #[test]
+    fn scalar_math_functions_support_rounding_power_and_square_root() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=ABS(-4.5)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=ROUND(3.14159,2)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=POWER(3,2)".into())).unwrap();
+        sheet.set("A4", CellInput::Formula("=SQRT(81)".into())).unwrap();
+        assert_eq!(sheet.value("A1").unwrap(), CellValue::Number(4.5));
+        assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(3.14));
+        assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(9.0));
+        assert_eq!(sheet.value("A4").unwrap(), CellValue::Number(9.0));
+    }
+
+    #[test]
+    fn formula_functions_reject_unknown_names_and_invalid_argument_counts() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=UNKNOWN(1)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=ABS(1,2)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=AVERAGE()".into())).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
+        assert_eq!(sheet.value("A2"), Err(FormulaError::InvalidFormula));
+        assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
     }
 
     #[test]
