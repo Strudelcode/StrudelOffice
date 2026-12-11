@@ -463,8 +463,13 @@ impl StrudelTextApp {
     }
 
     fn autosave_recovery(&mut self, now: f64) {
-        if !self.dirty || self.recovery_path.as_os_str().is_empty()
-            || now - self.last_recovery_save < 2.0 { return; }
+        if !self.dirty
+            || self.recovery_path.as_os_str().is_empty()
+            || now - self.last_edit_time < 1.5
+            || now - self.last_recovery_save < 2.0
+        {
+            return;
+        }
         match self.document.save_atomic(&self.recovery_path) {
             Ok(()) => {
                 self.last_recovery_save = now;
