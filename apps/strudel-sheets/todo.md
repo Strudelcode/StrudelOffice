@@ -11,7 +11,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add GUI smoke test for the main window.
 
 ## Phase 1 — Workbook lifecycle and safety
-- [ ] Implement versioned workbook/worksheet data model.
+- [x] Implement versioned workbook/worksheet/cell data model with validated serialization.
 - [ ] Implement create/open/save/save-as and safe atomic writes.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent workbooks and reopen-last-session.
@@ -22,7 +22,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Implement cells, ranges, rows, columns and styles.
 - [ ] Implement grid navigation, selection, editing and clipboard.
 - [ ] Implement undo/redo command history.
-- [ ] Implement formula bar and formula tokenizer/parser.
+- [x] Implement arithmetic formula parser with precedence, parentheses, unary operators and cell references.\n- [x] Detect circular references, division by zero, invalid references and text arithmetic.\n- [ ] Add formula bar and expand tokenizer/parser for ranges and functions.
 - [ ] Implement arithmetic, cell references and dependency graph.
 - [ ] Implement deterministic recalculation and common error values.
 - [ ] Add formula engine unit and property tests.
