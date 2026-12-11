@@ -58,3 +58,4 @@ Formula results must be deterministic and tested. Never display a successful cal
 - Worksheet rename/removal with a one-sheet minimum and active-index correction.
 - Recent-workbook menu with reopen and clear-history actions.
 - CSV import/export toolbar actions for the active worksheet; importing is blocked while unsaved workbook changes exist.
+- [ ] Verify keyboard shortcuts, formula bar, range functions, TSV clipboard, recent-file actions and worksheet lifecycle on a compiled build.
