@@ -579,14 +579,12 @@ impl eframe::App for StrudelTextApp {
                                         as i8,
                                 })
                                 .show(ui, |ui| {
-                                    let horizontal_margins =
-                                        (self.document.page.margin_left_mm
-                                            + self.document.page.margin_right_mm)
-                                            * mm_to_points;
-                                    let vertical_margins =
-                                        (self.document.page.margin_top_mm
-                                            + self.document.page.margin_bottom_mm)
-                                            * mm_to_points;
+                                    let horizontal_margins = (self.document.page.margin_left_mm
+                                        + self.document.page.margin_right_mm)
+                                        * mm_to_points;
+                                    let vertical_margins = (self.document.page.margin_top_mm
+                                        + self.document.page.margin_bottom_mm)
+                                        * mm_to_points;
                                     ui.set_min_size(egui::vec2(
                                         (page_width - horizontal_margins).max(100.0),
                                         (page_height - vertical_margins).max(100.0),
@@ -691,14 +689,10 @@ impl eframe::App for StrudelTextApp {
             self.redo();
         }
         if ctx.input(|input| {
-            input.modifiers.command
-                && input.modifiers.shift
-                && input.key_pressed(egui::Key::S)
+            input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S)
         }) {
             self.save(true, &labels);
-        } else if ctx.input(|input| {
-            input.modifiers.command && input.key_pressed(egui::Key::S)
-        }) {
+        } else if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::S)) {
             self.save(false, &labels);
         }
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::N)) {
