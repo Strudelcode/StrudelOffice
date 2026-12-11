@@ -31,4 +31,11 @@
 - Added regression coverage for atomic replacement of an existing native document.
 - Added regression coverage proving invalid documents cannot replace an existing saved file.
 - These tests now run in the Windows, macOS and Linux CI matrix.
-\n## 2026-12-11 — Typing performance and bounded memory\n- Added shared app accent theme tokens: orange for StrudelText, green for StrudelSheets and violet for StrudelSlides.\n- Applied restrained accent styling to selection, hover, active controls and hyperlinks across the shared app shell.\n- Replaced per-change full-document history cloning with snapshots coalesced after a 450 ms typing pause.\n- Added a 32 MiB estimated undo-history memory budget and 100-snapshot upper bound.\n- Cached document word, character and line counts and refresh them after a 250 ms idle interval rather than traversing the full text on every frame.\n- Added regression tests for history coalescing and memory-budget enforcement.\n
+
+## 2026-12-11 — Typing performance and bounded memory
+- Added shared app accent theme tokens: orange for StrudelText, green for StrudelSheets and violet for StrudelSlides.
+- Applied restrained accent styling to selection, hover, active controls and hyperlinks across the shared app shell.
+- Replaced per-change full-document history cloning with snapshots coalesced after a 450 ms typing pause.
+- Added a 32 MiB estimated undo-history memory budget and 100-snapshot upper bound.
+- Cached document word, character and line counts and refresh them after a 250 ms idle interval rather than traversing the full text on every frame.
+- Added regression tests for history coalescing and memory-budget enforcement.
