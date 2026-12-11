@@ -1,9 +1,8 @@
 name: Rust CI
 
+# Run only when explicitly requested from the Actions tab.
+# Normal commits and PR updates do not consume Actions minutes.
 on:
-  push:
-    branches: [main, "foundation/**"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
