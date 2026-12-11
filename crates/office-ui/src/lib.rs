@@ -1,5 +1,21 @@
 use eframe::egui;
 
+
+/// Applies the suite-wide interaction theme while keeping each product's logo
+/// color as its restrained accent rather than tinting the whole interface.
+pub fn apply_theme(context: &egui::Context, kind: AppKind) {
+    let accent = kind.accent_color();
+    let mut visuals = context.style().visuals.clone();
+    visuals.selection.bg_fill = accent.gamma_multiply(0.22);
+    visuals.selection.stroke = egui::Stroke::new(1.0, accent);
+    visuals.widgets.hovered.bg_fill = accent.gamma_multiply(0.12);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, accent);
+    visuals.widgets.active.bg_fill = accent.gamma_multiply(0.22);
+    visuals.widgets.open.bg_fill = accent.gamma_multiply(0.16);
+    visuals.hyperlink_color = accent;
+    context.set_visuals(visuals);
+}
+
 #[derive(Clone, Copy)]
 pub enum AppKind {
     Text,
@@ -16,7 +32,7 @@ impl AppKind {
         }
     }
 
-    fn accent(self) -> egui::Color32 {
+    pub fn accent_color(self) -> egui::Color32 {
         match self {
             Self::Text => egui::Color32::from_rgb(238, 105, 35),
             Self::Sheets => egui::Color32::from_rgb(32, 180, 95),
@@ -176,7 +192,8 @@ pub struct OfficeShell {
 }
 
 impl OfficeShell {
-    pub fn new(_creation_context: &eframe::CreationContext<'_>, kind: AppKind) -> Self {
+    pub fn new(creation_context: &eframe::CreationContext<'_>, kind: AppKind) -> Self {
+        apply_theme(&creation_context.egui_ctx, kind);
         Self {
             kind,
             locale: Locale::English,
@@ -188,12 +205,12 @@ impl OfficeShell {
 impl eframe::App for OfficeShell {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let copy = Copy::for_locale(self.locale);
-        let accent = self.kind.accent();
+        let accent = self.kind.accent_color();
         let tabs = self.kind.tabs(self.locale);
 
         egui::TopBottomPanel::top("title_bar").show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(egui::RichText::new(self.kind.title()).strong().size(17.0));
+                ui.label(egui::RichText::new(self.kind.title()).strong().size(17.0).color(accent));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("language")
                         .selected_text(self.locale.label())
