@@ -37,6 +37,8 @@ struct Labels {
     discard_message: &'static str,
     cancel: &'static str,
     discard: &'static str,
+    undo: &'static str,
+    redo: &'static str,
 }
 
 impl Labels {
@@ -70,6 +72,8 @@ impl Labels {
                 discard_message: "Your document has unsaved changes. Discard them?",
                 cancel: "Cancel",
                 discard: "Discard",
+                undo: "Undo",
+                redo: "Redo",
             },
             Locale::German => Self {
                 file: "Datei",
@@ -99,6 +103,8 @@ impl Labels {
                 discard_message: "Dein Dokument enthält ungespeicherte Änderungen. Verwerfen?",
                 cancel: "Abbrechen",
                 discard: "Verwerfen",
+                undo: "Rückgängig",
+                redo: "Wiederholen",
             },
             Locale::Italian => Self {
                 file: "File",
@@ -128,6 +134,8 @@ impl Labels {
                 discard_message: "Il documento contiene modifiche non salvate. Eliminarle?",
                 cancel: "Annulla",
                 discard: "Elimina",
+                undo: "Annulla",
+                redo: "Ripeti",
             },
         }
     }
@@ -144,6 +152,9 @@ struct StrudelTextApp {
     show_file_menu: bool,
     show_discard_dialog: bool,
     pending_action: PendingAction,
+    history: Vec<Document>,
+    history_index: usize,
+    observed_document: Document,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,8 +166,9 @@ enum PendingAction {
 
 impl Default for StrudelTextApp {
     fn default() -> Self {
+        let document = Document::default();
         Self {
-            document: Document::default(),
+            document: document.clone(),
             current_path: None,
             dirty: false,
             locale: Locale::English,
@@ -166,6 +178,9 @@ impl Default for StrudelTextApp {
             show_file_menu: false,
             show_discard_dialog: false,
             pending_action: PendingAction::None,
+            history: vec![document.clone()],
+            history_index: 0,
+            observed_document: document,
         }
     }
 }
@@ -173,10 +188,43 @@ impl Default for StrudelTextApp {
 impl StrudelTextApp {
     fn mark_changed(&mut self) {
         self.dirty = true;
+        if self.observed_document != self.document {
+            self.history.truncate(self.history_index + 1);
+            self.history.push(self.document.clone());
+            if self.history.len() > 101 { self.history.remove(0); }
+            self.history_index = self.history.len() - 1;
+            self.observed_document = self.document.clone();
+        }
+    }
+
+    fn reset_history(&mut self) {
+        self.history.clear();
+        self.history.push(self.document.clone());
+        self.history_index = 0;
+        self.observed_document = self.document.clone();
+    }
+
+    fn undo(&mut self) {
+        if self.history_index > 0 {
+            self.history_index -= 1;
+            self.document = self.history[self.history_index].clone();
+            self.observed_document = self.document.clone();
+            self.dirty = true;
+        }
+    }
+
+    fn redo(&mut self) {
+        if self.history_index + 1 < self.history.len() {
+            self.history_index += 1;
+            self.document = self.history[self.history_index].clone();
+            self.observed_document = self.document.clone();
+            self.dirty = true;
+        }
     }
 
     fn new_document(&mut self) {
         self.document = Document::default();
+        self.reset_history();
         self.current_path = None;
         self.dirty = false;
         self.status.clear();
@@ -241,6 +289,7 @@ impl StrudelTextApp {
         match loaded {
             Ok(document) => {
                 self.document = document;
+                self.reset_history();
                 self.current_path = if path
                     .extension()
                     .and_then(|ext| ext.to_str())
@@ -374,6 +423,9 @@ impl eframe::App for StrudelTextApp {
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(self.history_index > 0, egui::Button::new(labels.undo)).clicked() { self.undo(); }
+                    if ui.add_enabled(self.history_index + 1 < self.history.len(), egui::Button::new(labels.redo)).clicked() { self.redo(); }
+                    ui.separator();
                     ui.label(labels.font_size);
                     egui::ComboBox::from_id_salt("font_size")
                         .selected_text(format!("{:.0} pt", self.font_size))
@@ -515,6 +567,8 @@ impl eframe::App for StrudelTextApp {
                 });
         }
 
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::Z) && !input.modifiers.shift) { self.undo(); }
+        if ctx.input(|input| input.modifiers.command && (input.key_pressed(egui::Key::Y) || (input.key_pressed(egui::Key::Z) && input.modifiers.shift))) { self.redo(); }
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::S)) {
             self.save(false, &labels);
         }
