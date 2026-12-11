@@ -282,7 +282,7 @@ impl StrudelTextApp {
                         .to_owned(),
                     ..Document::default()
                 })
-                .map_err(|error| DocumentError::Io(error))
+                .map_err(DocumentError::Io)
         } else {
             Document::load(path)
         };
@@ -390,14 +390,8 @@ impl eframe::App for StrudelTextApp {
                 {
                     self.show_file_menu = !self.show_file_menu;
                 }
-                for tab in [
-                    labels.home,
-                    labels.insert,
-                    labels.layout,
-                    labels.review,
-                    labels.view,
-                ] {
-                    ui.selectable_label(false, tab);
+                for tab in [labels.home, labels.insert, labels.layout, labels.review, labels.view] {
+                    let _ = ui.selectable_label(false, tab);
                 }
             });
             ui.separator();
