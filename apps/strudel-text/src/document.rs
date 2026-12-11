@@ -226,8 +226,10 @@ mod tests {
 
     #[test]
     fn rejects_control_characters_in_titles() {
-        let mut document = Document::default();
-        document.title = "Bad\u{0000}Title".to_owned();
+        let document = Document {
+            title: "Bad\u{0000}Title".to_owned(),
+            ..Document::default()
+        };
         assert!(matches!(
             document.validate(),
             Err(DocumentError::InvalidData(_))
