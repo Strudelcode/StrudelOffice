@@ -174,7 +174,20 @@ impl Labels {
 struct DocumentCounts {
     words: usize,
     characters: usize,
+    characters_without_spaces: usize,
+    paragraphs: usize,
     lines: usize,
+    reading_minutes: usize,
+}
+
+#[derive(Clone, Copy)]
+enum TextCleanup {
+    Uppercase,
+    Lowercase,
+    TitleCase,
+    TrimLineWhitespace,
+    CollapseBlankLines,
+    TrimDocument,
 }
 
 impl DocumentCounts {
@@ -182,7 +195,12 @@ impl DocumentCounts {
         Self {
             words: document.body.split_whitespace().count(),
             characters: document.body.chars().count(),
+            characters_without_spaces: document.body.chars().filter(|ch| !ch.is_whitespace()).count(),
+            paragraphs: if document.body.trim().is_empty() { 0 } else {
+                document.body.split("\n\n").filter(|part| !part.trim().is_empty()).count()
+            },
             lines: if document.body.is_empty() { 0 } else { document.body.lines().count() },
+            reading_minutes: document.body.split_whitespace().count().div_ceil(200),
         }
     }
 }
@@ -373,6 +391,52 @@ impl StrudelTextApp {
             self.counts_dirty = false;
             self.dirty = true;
         }
+    }
+
+    fn apply_text_cleanup(&mut self, cleanup: TextCleanup, now: f64) -> bool {
+        let transformed = match cleanup {
+            TextCleanup::Uppercase => self.document.body.to_uppercase(),
+            TextCleanup::Lowercase => self.document.body.to_lowercase(),
+            TextCleanup::TitleCase => {
+                let mut capitalize_next = true;
+                self.document.body.chars().map(|character| {
+                    if character.is_alphanumeric() {
+                        let output = if capitalize_next {
+                            capitalize_next = false;
+                            character.to_uppercase().collect::<String>()
+                        } else {
+                            character.to_lowercase().collect::<String>()
+                        };
+                        output
+                    } else {
+                        capitalize_next = character.is_whitespace();
+                        character.to_string()
+                    }
+                }).collect()
+            }
+            TextCleanup::TrimLineWhitespace => self.document.body.lines()
+                .map(str::trim_end).collect::<Vec<_>>().join("\n"),
+            TextCleanup::CollapseBlankLines => {
+                let mut output = Vec::new();
+                let mut previous_blank = false;
+                for line in self.document.body.lines() {
+                    let blank = line.trim().is_empty();
+                    if !blank || !previous_blank {
+                        output.push(line);
+                    }
+                    previous_blank = blank;
+                }
+                output.join("\n")
+            }
+            TextCleanup::TrimDocument => self.document.body.trim().to_owned(),
+        };
+        if transformed == self.document.body {
+            return false;
+        }
+        self.push_history_snapshot();
+        self.document.body = transformed;
+        self.mark_changed(now);
+        true
     }
 
     fn replace_all(&mut self, now: f64) -> usize {
@@ -589,6 +653,21 @@ impl eframe::App for StrudelTextApp {
         }
         let labels = Labels::for_locale(self.locale);
         let now = ctx.input(|input| input.time);
+        let command = egui::Modifiers::COMMAND;
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) {
+            self.save(false, &labels);
+        } else if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) {
+            self.save(true, &labels);
+        } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::N)) {
+            self.request_action(PendingAction::New);
+        } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) {
+            self.request_action(PendingAction::Open);
+        } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::F))
+            || ctx.input_mut(|input| input.consume_key(command, egui::Key::H)) {
+            self.show_find_replace = true;
+            self.active_tab = 1;
+            self.show_file_menu = false;
+        }
         self.flush_history_after_pause(now);
         self.autosave_recovery(now);
         if self.history_pending || self.counts_dirty || self.dirty {
@@ -771,6 +850,29 @@ impl eframe::App for StrudelTextApp {
                 if ui.button(labels.find_replace).clicked() {
                     self.show_find_replace = true;
                 }
+            } else if self.active_tab == 3 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Text cleanup");
+                    if ui.button("UPPERCASE").clicked() {
+                        self.apply_text_cleanup(TextCleanup::Uppercase, now);
+                    }
+                    if ui.button("lowercase").clicked() {
+                        self.apply_text_cleanup(TextCleanup::Lowercase, now);
+                    }
+                    if ui.button("Title Case").clicked() {
+                        self.apply_text_cleanup(TextCleanup::TitleCase, now);
+                    }
+                    ui.separator();
+                    if ui.button("Trim line endings").clicked() {
+                        self.apply_text_cleanup(TextCleanup::TrimLineWhitespace, now);
+                    }
+                    if ui.button("Collapse blank lines").clicked() {
+                        self.apply_text_cleanup(TextCleanup::CollapseBlankLines, now);
+                    }
+                    if ui.button("Trim document").clicked() {
+                        self.apply_text_cleanup(TextCleanup::TrimDocument, now);
+                    }
+                });
             } else if self.active_tab == 2 {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(labels.paper_size);
@@ -944,6 +1046,12 @@ impl eframe::App for StrudelTextApp {
                 ));
                 ui.separator();
                 ui.label(format!("{}: {}", labels.lines, self.counts.lines));
+                ui.separator();
+                ui.label(format!("{} paragraphs", self.counts.paragraphs));
+                ui.separator();
+                ui.label(format!("{} chars (no spaces)", self.counts.characters_without_spaces));
+                ui.separator();
+                ui.label(format!("~{} min read", self.counts.reading_minutes));
                 ui.separator();
                 ui.label(labels.page);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1216,6 +1324,43 @@ mod tests {
         app.push_history_snapshot();
         app.undo();
         assert_eq!(app.document.body, "cat scatter cat");
+    }
+
+    #[test]
+    fn text_cleanup_operations_are_undoable_and_noop_when_unchanged() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "  hello   world  \n\n\n next line  ".to_owned();
+        app.reset_history();
+
+        assert!(app.apply_text_cleanup(TextCleanup::TrimLineWhitespace, 1.0));
+        assert_eq!(app.document.body, "  hello   world\n\n\n next line");
+        app.push_history_snapshot();
+        app.undo();
+        assert_eq!(app.document.body, "  hello   world  \n\n\n next line  ");
+
+        assert!(app.apply_text_cleanup(TextCleanup::CollapseBlankLines, 2.0));
+        assert_eq!(app.document.body, "  hello   world  \n\n next line  ");
+        assert!(!app.apply_text_cleanup(TextCleanup::CollapseBlankLines, 3.0));
+    }
+
+    #[test]
+    fn title_case_handles_unicode_and_word_boundaries() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "hELLO strudel öFFICE".to_owned();
+        assert!(app.apply_text_cleanup(TextCleanup::TitleCase, 1.0));
+        assert_eq!(app.document.body, "Hello Strudel Öffice");
+    }
+
+    #[test]
+    fn document_counts_include_paragraphs_and_reading_time() {
+        let document = Document {
+            body: format!("{} words\n\nsecond paragraph", vec!["word"; 400].join(" ")),
+            ..Document::default()
+        };
+        let counts = DocumentCounts::from_document(&document);
+        assert_eq!(counts.paragraphs, 2);
+        assert_eq!(counts.reading_minutes, 3);
+        assert_eq!(counts.characters_without_spaces, document.body.chars().filter(|c| !c.is_whitespace()).count());
     }
 
     #[test]
