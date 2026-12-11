@@ -6,4 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-office-ui.workspace = true
+eframe.workspace = true
+egui.workspace = true
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
