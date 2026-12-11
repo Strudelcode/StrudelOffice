@@ -12,7 +12,8 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Phase 1 — Workbook lifecycle and safety
 - [x] Implement versioned workbook/worksheet/cell data model with validated serialization.
-- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.\n- [ ] Connect save/open to the spreadsheet window and add Save As dialogs.
+- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.
+- [ ] Connect save/open to the spreadsheet window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent workbooks and reopen-last-session.
 - [ ] Add file validation, size limits and useful error messages.
@@ -20,8 +21,10 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Phase 2 — Core spreadsheet engine
 - [ ] Implement cells, ranges, rows, columns and styles.
-- [x] Add initial editable grid, cell selection and 12-column/40-row viewport.\n- [ ] Add keyboard navigation, selection ranges and clipboard.
-- [ ] Implement undo/redo command history.
+- [x] Add initial editable grid, cell selection and 12-column/40-row viewport.
+- [ ] Add keyboard navigation, selection ranges and clipboard.
+- [x] Add cell-level undo/redo command history to the grid editor.
+- [ ] Add bounded/coalesced undo history for multi-cell operations and formatting.
 - [x] Implement arithmetic formula parser with precedence, parentheses, unary operators and cell references.
 - [x] Detect circular references, division by zero, invalid references and text arithmetic.
 - [ ] Add formula bar and expand tokenizer/parser for ranges and functions.
