@@ -13,3 +13,4 @@
 - Blocked opening another presentation while the current presentation has unsaved changes.
 - Added Ctrl/Cmd+N, O, S and Shift+S presentation shortcuts, with unsaved-change protection.
 - Added undo snapshots for object inspector changes and slide title/background/speaker-note edits.
+- Added adjustable slide width and height controls with undo support.
