@@ -464,7 +464,7 @@ impl eframe::App for SheetsApp {
             input.modifiers.command && input.key_pressed(egui::Key::O),
             input.modifiers.command && input.key_pressed(egui::Key::N),
             !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Z),
-            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Y),
+            !wants_keyboard_input && input.modifiers.command && (input.key_pressed(egui::Key::Y) || (input.modifiers.shift && input.key_pressed(egui::Key::Z))),
         ));
         if save_as_shortcut { self.save(true); }
         else if save_shortcut { self.save(false); }
