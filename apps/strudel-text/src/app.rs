@@ -784,7 +784,7 @@ pub fn launch() -> eframe::Result<()> {
     eframe::run_native(
         "StrudelText",
         options,
-        Box::new(|_context| Ok(Box::<StrudelTextApp>::default())),
+        Box::new(|context| {\n            office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Text);\n            Ok(Box::<StrudelTextApp>::default())\n        }),
     )
 }
 
@@ -796,7 +796,7 @@ mod tests {
     fn undo_and_redo_restore_document_snapshots() {
         let mut app = StrudelTextApp::default();
         app.document.body = "First version".to_owned();
-        app.mark_changed();
+        app.mark_changed(1.0);
         app.document.body = "Second version".to_owned();
         app.mark_changed();
 
