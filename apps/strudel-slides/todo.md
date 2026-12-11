@@ -21,8 +21,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Test corrupted, read-only, interrupted and large presentation files.
 
 ## Phase 2 — Core slide editor
-- [ ] Implement slide canvas, thumbnails, zoom and slide navigation.
-- [ ] Add text boxes, shapes, selection, transforms and z-order.
+- [x] Add first slide canvas, thumbnail navigation and fit-to-window zoom.\n- [ ] Add zoom controls, guides and rulers.
+- [x] Add text boxes and basic shapes with selection, drag movement and z-order.\n- [ ] Add resize handles, multi-select, alignment and precise transforms.
 - [ ] Implement undo/redo command history.
 - [ ] Add object styling, fills, outlines and typography.
 - [ ] Add keyboard navigation, clipboard, duplicate and multi-select.
