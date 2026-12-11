@@ -1,5 +1,5 @@
 use crate::document::{Document, DocumentError};
-use office_ui::runtime::{AppSettings, Language, StartupReport};
+use office_ui::runtime::{AppSettings, Language, StartupReport, ThemeMode};
 use office_ui::recent::RecentFiles;
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -214,6 +214,7 @@ struct StrudelTextApp {
     recent_files: RecentFiles,
     recent_path: PathBuf,
     persisted_locale: Locale,
+    persisted_theme: ThemeMode,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -253,6 +254,7 @@ impl Default for StrudelTextApp {
             recent_files: RecentFiles::default(),
             recent_path: PathBuf::new(),
             persisted_locale: Locale::English,
+            persisted_theme: ThemeMode::System,
         }
     }
 }
@@ -269,6 +271,7 @@ impl StrudelTextApp {
         Self {
             locale,
             persisted_locale: locale,
+            persisted_theme: report.settings.theme,
             settings: report.settings,
             settings_path: report.paths.settings_file,
             recent_files,
@@ -511,6 +514,16 @@ impl eframe::App for StrudelTextApp {
             }
             self.persisted_locale = self.locale;
         }
+        if self.persisted_theme != self.settings.theme {
+            if !self.settings_path.as_os_str().is_empty() {
+                if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                    self.status = format!("Could not save settings: {error}");
+                }
+            }
+            self.persisted_theme = self.settings.theme;
+            office_ui::apply_theme_mode(ctx, self.settings.theme);
+            office_ui::apply_theme(ctx, office_ui::AppKind::Text);
+        }
         let labels = Labels::for_locale(self.locale);
         let now = ctx.input(|input| input.time);
         self.flush_history_after_pause(now);
@@ -540,6 +553,17 @@ impl eframe::App for StrudelTextApp {
                     ui.label(egui::RichText::new("●").color(accent));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("strudeltext_theme")
+                        .selected_text(match self.settings.theme {
+                            ThemeMode::System => "System theme",
+                            ThemeMode::Light => "Light",
+                            ThemeMode::Dark => "Dark",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.settings.theme, ThemeMode::System, "System");
+                            ui.selectable_value(&mut self.settings.theme, ThemeMode::Light, "Light");
+                            ui.selectable_value(&mut self.settings.theme, ThemeMode::Dark, "Dark");
+                        });
                     egui::ComboBox::from_id_salt("strudeltext_locale")
                         .selected_text(match self.locale {
                             Locale::English => "English",
@@ -913,6 +937,7 @@ pub fn launch() -> eframe::Result<()> {
         "StrudelText",
         options,
         Box::new(|context| {
+            office_ui::apply_theme_mode(&context.egui_ctx, report.settings.theme);
             office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Text);
             Ok(Box::new(StrudelTextApp::from_startup(report)))
         }),
