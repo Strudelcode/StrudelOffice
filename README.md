@@ -32,6 +32,11 @@ Windows, macOS and Linux are first-class build targets. CI checks the workspace 
 - [StrudelSheets](apps/strudel-sheets/README.md) — [full analysis](apps/strudel-sheets/Analyse.md)
 - [StrudelSlides](apps/strudel-slides/README.md) — [full analysis](apps/strudel-slides/Analyse.md)
 
+## Design and performance
+
+- [Visual theme rules](docs/design/THEMING.md)
+- [Performance and memory strategy](docs/design/PERFORMANCE.md)
+
 ## Documentation
 
 - [Project instructions](instruction.md)
