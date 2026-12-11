@@ -1,3 +1,10 @@
+## 2026-12-11 — Spreadsheet and presentation editing expansion
+- Expanded StrudelSheets with SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER functions, including bounded range references.
+- Added formula bar editing, cell-address navigation, basic keyboard movement, single-cell copy, bounded TSV paste and capped cell edit history.
+- Added worksheet rename/removal, recent workbook reopening and clear-history controls, and unsaved-change protection around open/CSV replacement.
+- Expanded StrudelSlides with ellipse shapes, object z-order controls, editable slide title/background/speaker notes, recent presentation reopening and unsaved-change protection.
+- Added regression tests for formula functions/ranges, cell-address parsing, TSV parsing, worksheet operations and speaker-note persistence. Tests remain unexecuted pending a local Rust toolchain or an explicitly requested manual Actions run.
+
 ## 2026-12-11
 - Added bounded UTF-8 CSV import/export to StrudelSheets for the active worksheet.
 - CSV import handles quoted fields, escaped quotes, CRLF and embedded line breaks; numeric values and supported arithmetic formulas are parsed into cells.
