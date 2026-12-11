@@ -1221,6 +1221,22 @@ mod tests {
     }
 
     #[test]
+    fn recovery_autosave_waits_until_typing_pauses() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let recovery = directory.path().join("recovery.stext");
+        let mut app = StrudelTextApp::default();
+        app.recovery_path = recovery.clone();
+        app.document.body = "Typing".to_owned();
+        app.mark_changed(10.0);
+
+        app.autosave_recovery(11.0);
+        assert!(!recovery.exists());
+
+        app.autosave_recovery(11.6);
+        assert!(recovery.exists());
+    }
+
+    #[test]
     fn autosave_does_not_write_clean_documents() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let recovery = directory.path().join("recovery.stext");
