@@ -14,7 +14,7 @@ Follow this order. StrudelText must first start reliably, load its resources and
 
 ## Phase 1 — Reliable document lifecycle
 - [x] Add versioned document data and serialization tests.
-- [x] Add local open/save and plain-text import/export prototype.
+- [x] Add local open/save, TXT/Markdown import, TXT export and safe standalone HTML export prototype.
 - [x] Add size guard, typed errors and temporary-file save flow.
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
 - [ ] Integrate with shared file service and platform-specific document paths.
@@ -31,6 +31,9 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [x] Persist document-wide default font family and size; retain defaults when reading earlier .stext files.
 - [x] Add bounded undo/redo history with typing coalescing and memory budget.
 - [x] Add literal find/replace with undo support.
+- [x] Add platform-aware save/open/new/find keyboard shortcuts.
+- [x] Add undoable whole-document case conversion and whitespace cleanup tools.
+- [x] Add paragraph, non-whitespace character and estimated reading-time statistics.
 - [ ] Add independent cursor and selection model.
 - [ ] Add keyboard navigation, selection, clipboard and multi-cursor-safe editing commands.
 - [ ] Add command-based undo/redo independent of UI widget state.
