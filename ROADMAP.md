@@ -15,7 +15,8 @@ This roadmap is ordered by dependency. Dates are intentionally not promised.
 
 ## Phase 1 — Shared desktop foundation
 - [ ] Window lifecycle, menus, dialogs and command routing.
-- [ ] Shared design system, icons, typography and themes.
+- [x] Initial shared product-accent theme tokens and interaction styling.
+- [ ] Complete shared design system, icons, typography and light/dark theme QA.
 - [ ] English/German/Italian locale switching.
 - [ ] Open/save/save-as, recent files and safe atomic writes.
 - [ ] Crash recovery and unsaved-change protection.
