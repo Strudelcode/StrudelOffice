@@ -6,7 +6,7 @@ The goal is a professional, offline-first Rust word processor with deep everyday
 
 ## Current implementation
 
-The first native editor slice includes an editable document title and text surface, versioned .stext JSON prototype, local open/save with strict document validation, TXT import/export, file-size validation, temporary-file save flow, New/Open/Save/Undo/Redo shortcuts, bounded undo history, unsaved-change confirmation, A4/Letter page setup with editable margins, word/character/line counters, zoom, font-size controls and first-pass translations.
+The first native editor slice includes an editable document title and text surface, versioned .stext JSON prototype, local open/save with strict document validation, TXT import/export, file-size validation, temporary-file save flow, New/Open/Save/Save As/Undo/Redo shortcuts, bounded undo history, unsaved-change confirmation, A4/Letter page setup with editable margins and page-size-aware content geometry, word/character/line counters, zoom, font-size controls and first-pass translations.
 
 This is an early editing baseline, not a full Word replacement. Per-run rich formatting, real page layout, tables, images, DOCX/ODT/RTF, PDF and printing remain planned.
 
