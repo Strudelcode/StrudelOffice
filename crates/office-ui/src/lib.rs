@@ -1,4 +1,5 @@
 pub mod files;
+pub mod recent;
 pub mod runtime;
 
 use eframe::egui;
