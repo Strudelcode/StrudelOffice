@@ -784,7 +784,10 @@ pub fn launch() -> eframe::Result<()> {
     eframe::run_native(
         "StrudelText",
         options,
-        Box::new(|context| {\n            office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Text);\n            Ok(Box::<StrudelTextApp>::default())\n        }),
+        Box::new(|context| {
+            office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Text);
+            Ok(Box::<StrudelTextApp>::default())
+        }),
     )
 }
 
@@ -797,8 +800,10 @@ mod tests {
         let mut app = StrudelTextApp::default();
         app.document.body = "First version".to_owned();
         app.mark_changed(1.0);
+        app.push_history_snapshot();
         app.document.body = "Second version".to_owned();
-        app.mark_changed();
+        app.mark_changed(2.0);
+        app.push_history_snapshot();
 
         app.undo();
         assert_eq!(app.document.body, "First version");
@@ -807,16 +812,35 @@ mod tests {
     }
 
     #[test]
+    fn typing_coalesces_history_until_user_pauses() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "H".to_owned();
+        app.mark_changed(1.0);
+        app.document.body = "Hello".to_owned();
+        app.mark_changed(1.1);
+
+        assert_eq!(app.history.len(), 1);
+        app.flush_history_after_pause(1.4);
+        assert_eq!(app.history.len(), 1);
+        app.flush_history_after_pause(1.6);
+        assert_eq!(app.history.len(), 2);
+        assert_eq!(app.history[1].body, "Hello");
+    }
+
+    #[test]
     fn editing_after_undo_discards_redo_branch() {
         let mut app = StrudelTextApp::default();
         app.document.body = "First".to_owned();
-        app.mark_changed();
+        app.mark_changed(1.0);
+        app.push_history_snapshot();
         app.document.body = "Second".to_owned();
-        app.mark_changed();
+        app.mark_changed(2.0);
+        app.push_history_snapshot();
 
         app.undo();
         app.document.body = "Replacement".to_owned();
-        app.mark_changed();
+        app.mark_changed(3.0);
+        app.push_history_snapshot();
 
         assert_eq!(app.document.body, "Replacement");
         assert_eq!(app.history_index + 1, app.history.len());
@@ -825,13 +849,26 @@ mod tests {
     }
 
     #[test]
-    fn history_is_bounded() {
+    fn history_is_bounded_by_snapshot_count() {
         let mut app = StrudelTextApp::default();
         for index in 0..150 {
             app.document.body = format!("Revision {index}");
-            app.mark_changed();
+            app.mark_changed(index as f64);
+            app.push_history_snapshot();
         }
-        assert!(app.history.len() <= 101);
+        assert!(app.history.len() <= StrudelTextApp::HISTORY_MAX_SNAPSHOTS);
         assert_eq!(app.document.body, "Revision 149");
+    }
+
+    #[test]
+    fn history_memory_budget_is_enforced_for_large_documents() {
+        let mut app = StrudelTextApp::default();
+        for index in 0..5 {
+            app.document.body = format!("{index}:{}", "x".repeat(10 * 1024 * 1024));
+            app.mark_changed(index as f64);
+            app.push_history_snapshot();
+        }
+        assert!(app.history_bytes <= StrudelTextApp::HISTORY_BUDGET_BYTES + app.document.body.len() + 128);
+        assert!(app.history.len() < 5);
     }
 }
