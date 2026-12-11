@@ -1,29 +1,44 @@
 # StrudelText TODO
 
-## P0 — First usable editor
-- [ ] Create Rust application entry point and shared shell integration.
-- [ ] Implement document model: document, section, page, paragraph, run and style.
-- [ ] Implement cursor, selection, text insertion/deletion, undo and redo.
-- [ ] Implement rich-text formatting and paragraph styles.
-- [ ] Implement local open/save with recovery.
-- [ ] Implement page view, zoom and page navigation.
-- [ ] Add en/de/it translations and keyboard shortcuts.
+## P0 — First reliable editor
+- [x] Add a Rust-native application entry point separate from the generic shell.
+- [x] Add versioned document data and serialization tests.
+- [x] Add local open/save and plain-text import/export.
+- [x] Add size guard, typed errors and temporary-file save flow.
+- [x] Add first-pass English, German and Italian strings.
+- [x] Add word, character and line counters, zoom and font-size display.
+- [ ] Verify file replacement behavior on Windows and Linux CI.
+- [ ] Add model-level undo/redo transactions.
+- [ ] Add recovery snapshots and recent documents.
+- [ ] Add cursor/selection model independent from egui TextEdit.
 
-## P1 — Daily document workflows
-- [ ] Page size, margins, orientation, columns and breaks.
+## P1 — Rich text and layout
+- [ ] Structured paragraphs/runs with character and paragraph styles.
+- [ ] Selection-aware bold, italic, underline, color and font-family commands.
+- [ ] Named styles and style inheritance.
+- [ ] Bullets, numbering, indentation, tabs and paragraph spacing.
+- [ ] Real page geometry, page breaks, pagination and rulers.
 - [ ] Headers, footers and page numbering.
-- [ ] Tables, images, shapes and hyperlinks.
-- [ ] Bullets, numbering, indentation and tabs.
-- [ ] Find/replace, word count and navigation pane.
-- [ ] Print preview and PDF export.
-- [ ] DOCX/ODT/RTF/TXT import and export with compatibility tests.
+- [ ] Find/replace and navigation pane.
 
-## P2 — Advanced authoring
-- [ ] Footnotes, endnotes, captions and cross-references.
-- [ ] Tables of contents and indexes.
+## P2 — Document objects
+- [ ] Tables with row/column/cell editing and styles.
+- [ ] Images with crop, anchor, wrap, alt text and captions.
+- [ ] Shapes, text boxes, hyperlinks, bookmarks and fields.
+- [ ] Footnotes, endnotes, equations and symbols.
+
+## P3 — Interoperability and output
+- [ ] TXT/RTF compatibility fixtures.
+- [ ] DOCX import/export and unknown-part preservation.
+- [ ] ODT import/export.
+- [ ] PDF export and print preview.
+- [ ] Platform printing and document metadata inspection.
+
+## P4 — Professional authoring
+- [ ] Table of contents, index, citations and cross-references.
 - [ ] Comments, tracked changes and document comparison.
-- [ ] Templates, citations and bibliography tools.
-- [ ] Spell-check integration and accessibility review.
+- [ ] Offline spell-check dictionaries and accessibility audit.
+- [ ] Templates, themes and document inspector.
 
 ## Acceptance rule
-A task is complete only when it works in the editor, persists correctly, has all three translations and has regression tests.
+A task is complete only when it works in the running app, persists through save/reopen, has en/de/it strings and automated regression tests. The analysis file defines the target; this checklist tracks actual implementation.
