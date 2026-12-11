@@ -462,15 +462,32 @@ impl eframe::App for StrudelTextApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(labels.paper_size);
                     let is_a4 = (self.document.page.width_mm - 210.0).abs() < 0.5;
-                    egui::ComboBox::from_id_salt("paper_size").selected_text(if is_a4 { "A4" } else { "Letter" }).show_ui(ui, |ui| {
-                        if ui.selectable_label(is_a4, "A4").clicked() { self.document.page.width_mm = 210.0; self.document.page.height_mm = 297.0; self.mark_changed(); }
-                        if ui.selectable_label(!is_a4, "Letter").clicked() { self.document.page.width_mm = 215.9; self.document.page.height_mm = 279.4; self.mark_changed(); }
-                    });
+                    let mut page_size_changed = false;
+                    egui::ComboBox::from_id_salt("paper_size")
+                        .selected_text(if is_a4 { "A4" } else { "Letter" })
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(is_a4, "A4").clicked() {
+                                self.document.page.width_mm = 210.0;
+                                self.document.page.height_mm = 297.0;
+                                page_size_changed = true;
+                            }
+                            if ui.selectable_label(!is_a4, "Letter").clicked() {
+                                self.document.page.width_mm = 215.9;
+                                self.document.page.height_mm = 279.4;
+                                page_size_changed = true;
+                            }
+                        });
+                    let mut margins_changed = false;
                     ui.separator();
-                    for (label, margin) in [("Top", &mut self.document.page.margin_top_mm), ("Right", &mut self.document.page.margin_right_mm), ("Bottom", &mut self.document.page.margin_bottom_mm), ("Left", &mut self.document.page.margin_left_mm)] {
-                        ui.label(label);
-                        if ui.add(egui::DragValue::new(margin).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed() { self.mark_changed(); }
-                    }
+                    ui.label("Top");
+                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_top_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    ui.label("Right");
+                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_right_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    ui.label("Bottom");
+                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_bottom_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    ui.label("Left");
+                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_left_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    if page_size_changed || margins_changed { self.mark_changed(); }
                 });
             } else {
                 ui.label(egui::RichText::new(labels.coming_soon).weak().small());
