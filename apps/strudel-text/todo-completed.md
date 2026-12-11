@@ -17,3 +17,8 @@
 - Added regression tests for undo/redo, redo-branch invalidation and history bounds.
 - Added interactive A4/Letter page size and four configurable margins.
 - Connected saved page geometry to the page canvas dimensions and content margins.
+
+## 2026-12-11 — Native document validation
+- Added centralized document validation for supported format version, title length/control characters, body size, finite page dimensions and safe margins.
+- Applied validation on native document load and before atomic save.
+- Added regression tests for invalid geometry, invalid title metadata and supported A4/Letter sizes.
