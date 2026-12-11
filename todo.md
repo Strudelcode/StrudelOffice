@@ -79,8 +79,8 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ## Phase 4 — Everyday productivity features
 - [ ] StrudelText: rich text, styles, paragraphs, page layout, tables, images, headers and footers.
-- [ ] StrudelSheets: common formulas, formatting, multiple sheets, sorting, filters and charts.
-- [ ] StrudelSlides: layouts, masters, themes, images, tables, charts, notes and slideshow.
+- [ ] StrudelSheets: logical/text/date/lookup formulas, formatting, row/column operations, sorting, filters and charts (common math/statistical functions and sheet rename/removal are implemented; verification pending).
+- [ ] StrudelSlides: layouts, masters, themes, real image insertion, tables, charts and slideshow (speaker notes, slide backgrounds, ellipse shapes and z-order controls are implemented; verification pending).
 - [ ] Add complete localization and keyboard shortcuts for every shipped feature.
 
 ## Phase 5 — File compatibility
