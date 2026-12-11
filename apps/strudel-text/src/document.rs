@@ -218,14 +218,20 @@ mod tests {
 
         let mut document = Document::default();
         document.page.margin_left_mm = 200.0;
-        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+        assert!(matches!(
+            document.validate(),
+            Err(DocumentError::InvalidData(_))
+        ));
     }
 
     #[test]
     fn rejects_control_characters_in_titles() {
         let mut document = Document::default();
         document.title = "Bad\u{0000}Title".to_owned();
-        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+        assert!(matches!(
+            document.validate(),
+            Err(DocumentError::InvalidData(_))
+        ));
     }
 
     #[test]
