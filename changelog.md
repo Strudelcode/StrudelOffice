@@ -1,3 +1,9 @@
+## 2026-12-11
+- Added bounded UTF-8 CSV import/export to StrudelSheets for the active worksheet.
+- CSV import handles quoted fields, escaped quotes, CRLF and embedded line breaks; numeric values and supported arithmetic formulas are parsed into cells.
+- CSV export writes calculated formula values, quotes text safely and uses the shared atomic file service.
+- Added CSV parser/import/export regression tests; execution remains pending because the local Rust toolchain is unavailable and Actions are intentionally manual-only.
+
 # Changelog
 
 All notable repository-wide changes are recorded here. Application-specific changes belong in each app's changelog.
