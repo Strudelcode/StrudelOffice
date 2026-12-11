@@ -1,6 +1,7 @@
-fn main() {
-    if let Err(error) = office_ui::launch(office_ui::AppKind::Text) {
-        eprintln!("StrudelText failed to start: {error}");
-        std::process::exit(1);
-    }
+fn main() -> eframe_result::Result<()> {
+    office_ui::launch(office_ui::AppKind::Text)
+}
+
+mod eframe_result {
+    pub type Result<T> = std::result::Result<T, eframe::Error>;
 }

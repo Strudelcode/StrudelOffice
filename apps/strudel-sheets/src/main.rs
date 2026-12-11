@@ -1,6 +1,7 @@
-fn main() {
-    if let Err(error) = office_ui::launch(office_ui::AppKind::Sheets) {
-        eprintln!("StrudelSheets failed to start: {error}");
-        std::process::exit(1);
-    }
+fn main() -> eframe_result::Result<()> {
+    office_ui::launch(office_ui::AppKind::Sheets)
+}
+
+mod eframe_result {
+    pub type Result<T> = std::result::Result<T, eframe::Error>;
 }
