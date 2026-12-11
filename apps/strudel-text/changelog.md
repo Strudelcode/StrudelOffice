@@ -33,5 +33,5 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added Ctrl/Cmd+S, Save As, New, Open, Find and Replace shortcuts.
 - Added undoable uppercase, lowercase, title case, trailing-whitespace cleanup, blank-line cleanup and document trimming tools in Review.
 - Added paragraph count, non-whitespace character count and estimated reading time to the status bar.
-- Added Markdown text import and a self-contained HTML export with escaped content and document typography.
+- Added size-bounded TXT/Markdown import and a self-contained HTML export with escaped content and document typography.
 - Kept imported Markdown as an unsaved text document instead of treating its source path as a native .stext file.
