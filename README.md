@@ -25,9 +25,11 @@ The goal is deep, practical feature parity with familiar office workflows—not 
 
 ## Applications
 
-- [StrudelText](apps/strudel-text/README.md)
-- [StrudelSheets](apps/strudel-sheets/README.md)
-- [StrudelSlides](apps/strudel-slides/README.md)
+- [StrudelText](apps/strudel-text/README.md) — [app logo](assets/apps/strudeltext.svg)
+- [StrudelSheets](apps/strudel-sheets/README.md) — [app logo](assets/apps/strudelsheets.svg)
+- [StrudelSlides](apps/strudel-slides/README.md) — [app logo](assets/apps/strudelslides.svg)
+
+The supplied vector master logos are stored in [assets/apps](assets/apps/README.md).
 
 ## Documentation
 
@@ -57,10 +59,18 @@ StrudelOffice/
 
 ## Current status
 
-The repository is in the **foundation and architecture phase**. The first milestone is to establish the workspace, shared shell, localization, document models, storage and test infrastructure before implementing advanced editor features.
+The repository currently contains the Rust workspace, three initial application shells, shared UI foundation, localization scaffolding and the supplied application branding. The editing engines and Microsoft Office format compatibility are still planned work.
 
 Feature parity is a long-term objective. It must be measured by documented workflows and compatibility tests; it must never be claimed merely because a toolbar button or menu exists.
 
-## Build status
+## Build
 
-The Rust workspace and application binaries are not yet implemented. See the roadmap and each application's TODO before starting implementation.
+Run the workspace from the repository root:
+
+```sh
+cargo run -p strudel-text
+cargo run -p strudel-sheets
+cargo run -p strudel-slides
+```
+
+See the roadmap and each application's TODO before starting implementation.
