@@ -182,8 +182,8 @@ impl eframe::App for SlidesApp {
             ui.vertical_centered(|ui| {
                 let (canvas, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
                 let painter = ui.painter_at(canvas);
-                painter.rect_filled(canvas, 2.0, egui::Color32::WHITE);
-                painter.rect_stroke(canvas, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(190)), egui::StrokeKind::Inside);
+                painter.rect_filled(canvas, egui::CornerRadius::same(2), egui::Color32::WHITE);
+                painter.rect_stroke(canvas, egui::CornerRadius::same(2), egui::Stroke::new(1.0, egui::Color32::from_gray(190)), egui::StrokeKind::Inside);
 
                 let slide_index = self.presentation.active_slide;
                 let slide = &self.presentation.slides[slide_index];
@@ -216,8 +216,8 @@ impl eframe::App for SlidesApp {
                             let _ = (bold, italic);
                         }
                         SlideObject::Rectangle { fill, outline, outline_width } => {
-                            painter.rect_filled(rect, 0.0, parse_color(fill));
-                            painter.rect_stroke(rect, 0.0, egui::Stroke::new(outline_width * scale, parse_color(outline)), egui::StrokeKind::Inside);
+                            painter.rect_filled(rect, egui::CornerRadius::same(0), parse_color(fill));
+                            painter.rect_stroke(rect, egui::CornerRadius::same(0), egui::Stroke::new(outline_width * scale, parse_color(outline)), egui::StrokeKind::Inside);
                         }
                         SlideObject::Ellipse { fill, outline, outline_width } => {
                             painter.circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, parse_color(fill));
@@ -228,7 +228,7 @@ impl eframe::App for SlidesApp {
                         }
                     }
                     if self.selected_object == Some(object.id) {
-                        painter.rect_stroke(rect.expand(2.0), 0.0, egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+                        painter.rect_stroke(rect.expand(2.0), egui::CornerRadius::same(0), egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
                     }
                 }
                 for (id, bounds) in moves {
