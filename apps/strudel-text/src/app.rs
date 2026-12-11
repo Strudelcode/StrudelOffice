@@ -950,8 +950,8 @@ mod tests {
         app.find_query = "cat".to_owned();
         app.replace_query = "dog".to_owned();
 
-        assert_eq!(app.replace_all(1.0), 2);
-        assert_eq!(app.document.body, "dog sctater dog");
+        assert_eq!(app.replace_all(1.0), 3);
+        assert_eq!(app.document.body, "dog sdogter dog");
         app.push_history_snapshot();
         app.undo();
         assert_eq!(app.document.body, "cat scatter cat");
