@@ -589,3 +589,52 @@ pub fn launch() -> eframe::Result<()> {
         Box::new(|_context| Ok(Box::<StrudelTextApp>::default())),
     )
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_and_redo_restore_document_snapshots() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "First version".to_owned();
+        app.mark_changed();
+        app.document.body = "Second version".to_owned();
+        app.mark_changed();
+
+        app.undo();
+        assert_eq!(app.document.body, "First version");
+        app.redo();
+        assert_eq!(app.document.body, "Second version");
+    }
+
+    #[test]
+    fn editing_after_undo_discards_redo_branch() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "First".to_owned();
+        app.mark_changed();
+        app.document.body = "Second".to_owned();
+        app.mark_changed();
+
+        app.undo();
+        app.document.body = "Replacement".to_owned();
+        app.mark_changed();
+
+        assert_eq!(app.document.body, "Replacement");
+        assert_eq!(app.history_index + 1, app.history.len());
+        app.redo();
+        assert_eq!(app.document.body, "Replacement");
+    }
+
+    #[test]
+    fn history_is_bounded() {
+        let mut app = StrudelTextApp::default();
+        for index in 0..150 {
+            app.document.body = format!("Revision {index}");
+            app.mark_changed();
+        }
+        assert!(app.history.len() <= 101);
+        assert_eq!(app.document.body, "Revision 149");
+    }
+}
