@@ -400,7 +400,7 @@ impl StrudelTextApp {
         };
         match self.document.save_atomic(&path) {
             Ok(()) => {
-                self.current_path = Some(path);
+                self.current_path = Some(path.clone());
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
                 self.record_recent_file(&path);
