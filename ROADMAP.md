@@ -1,60 +1,55 @@
 # Roadmap
 
-This roadmap is ordered by dependency. Dates are intentionally not promised.
+The roadmap is dependency-first. Do not build advanced document features before the applications start reliably, load their configuration/resources and protect user files.
 
-## Phase 0 — Repository foundation
-- [x] Define product vision, app names and project rules.
-- [x] Define Rust-only, offline-first and no-AI requirements.
-- [x] Define workspace boundaries and application scopes.
-- [x] Create Cargo workspace and three runnable app shells.
-- [x] Add CI for formatting, workspace checks, tests and Clippy.
-- [ ] Add localization validation, dependency/license audit and security scanning.
-- [x] Validate UI framework with a Rust-native eframe prototype.
-- [x] Add Windows, macOS and Linux CI matrix for formatting, workspace checks, tests and Clippy.
-- [x] Add native-runner portable binary build workflow for all three desktop OS families.
-- [ ] Add real-device GUI smoke tests and platform-specific packaging/signing.
+## Phase 0 — Build, launch and load
+- [x] Define product vision, Rust-only/offline/no-AI rules and workspace boundaries.
+- [x] Create three Rust app binaries and shared UI crate.
+- [x] Add Windows, macOS and Linux CI/build workflows.
+- [ ] Get every latest CI workflow green and verify native binaries on real OS runners.
+- [ ] Add shared startup sequence, diagnostics, graceful shutdown and GUI smoke tests.
+- [ ] Add settings schema, migrations, platform data/config/cache paths and first-run defaults.
+- [ ] Load and validate translations, original logos, icons, fonts and bundled resources.
+- [ ] Complete shared menus, dialogs, command routing, themes, accessibility and language switching.
 
-## Phase 1 — Shared desktop foundation
-- [ ] Window lifecycle, menus, dialogs and command routing.
-- [x] Initial shared product-accent theme tokens and interaction styling.
-- [ ] Complete shared design system, icons, typography and light/dark theme QA.
-- [ ] English/German/Italian locale switching.
-- [ ] Open/save/save-as, recent files and safe atomic writes.
-- [ ] Crash recovery and unsaved-change protection.
-- [ ] Keyboard shortcuts, clipboard, drag-and-drop and accessibility baseline.
-- [ ] Native Windows, macOS and Linux packaging (MSI/MSIX or installer, signed/notarized DMG/PKG, DEB/RPM/AppImage/Flatpak).
+## Phase 1 — Data safety and document lifecycle
+- [ ] Shared open/save/save-as service, atomic writes and clear error handling.
+- [ ] Autosave, recovery snapshots, backups and unsaved-change protection.
+- [ ] Recent files, reopen-last-session, file validation and size limits.
+- [ ] Cross-platform tests for permissions, read-only files, interrupted writes, disk-full and corrupt files.
 
-## Phase 2 — First useful vertical slices
-- [ ] StrudelText: create, edit, format, save and reopen a multi-page document.
-- [ ] StrudelSheets: create a workbook, edit cells, calculate basic formulas and save.
-- [ ] StrudelSlides: create slides, add text/shapes, save and run a slideshow.
+## Phase 2 — First end-to-end app workflows
+- [ ] StrudelText: create/edit/save/close/reopen a basic document.
+- [ ] StrudelSheets: create/edit/save/close/reopen a basic workbook.
+- [ ] StrudelSlides: create/edit/save/close/reopen a basic presentation.
+- [ ] End-to-end GUI smoke tests for all three apps.
 - [ ] PDF export for all three apps.
-- [ ] Initial DOCX/XLSX/PPTX and ODT/ODS/ODP import/export prototypes.
 
-## Phase 3 — Core productivity
-- [ ] Text styles, page layout, tables, images, headers and footers.
-- [ ] Spreadsheet formula engine, references, common functions, formatting, filters and charts.
-- [ ] Slide masters/layouts, object alignment, images, tables, themes and notes.
-- [ ] Reliable round-trip tests for common file formats.
+## Phase 3 — Editing engines and everyday productivity
+- [ ] StrudelText: independent text/cursor/selection model, rich text, styles and pagination.
+- [ ] StrudelSheets: grid, formulas, dependency graph, formatting, filters and charts.
+- [ ] StrudelSlides: slide canvas, objects, layouts, themes, notes and slideshow.
+- [ ] Incremental rendering, memory budgets and reproducible performance benchmarks.
 
-## Phase 4 — Advanced workflows
-- [ ] Track changes, comments, references and long-document tools.
-- [ ] Advanced formulas, conditional formatting, validation, pivot-style analysis and charts.
-- [ ] Transitions, animation timelines, presenter view and media workflows.
-- [ ] Printing, accessibility and performance for large files.
+## Phase 4 — File compatibility
+- [ ] Build DOCX/XLSX/PPTX and ODT/ODS/ODP compatibility corpus.
+- [ ] Implement import/export incrementally and preserve unsupported content where possible.
+- [ ] Add round-trip, malformed-file, large-file and regression tests.
 
-## Phase 5 — Compatibility and polish
-- [ ] Expand compatibility corpus and close documented gaps.
-- [ ] Cross-platform QA and packaging.
-- [ ] Localization review by fluent speakers.
-- [ ] Accessibility audit and performance benchmarks.
-- [ ] Stable release criteria and user documentation.
+## Phase 5 — Advanced workflows
+- [ ] Text: comments, tracked changes, references, citations and document comparison.
+- [ ] Sheets: advanced formulas, conditional formatting, validation and pivot-style analysis.
+- [ ] Slides: transitions, animation timeline, presenter view and media workflows.
+- [ ] Printing, accessibility and advanced offline tools.
 
-## Prioritization
+## Phase 6 — Release readiness
+- [ ] Windows installers and signing.
+- [ ] Signed/notarized macOS packages.
+- [ ] Linux packages (AppImage, Flatpak, DEB/RPM as appropriate).
+- [ ] Upgrade/uninstall/data-preservation tests.
+- [ ] Cross-platform GUI, accessibility, security, performance and compatibility audits.
+- [ ] Complete English/German/Italian handbook and release documentation.
 
-P0 = data safety, buildability and core workflows.
-P1 = daily-use editing and interoperability.
-P2 = advanced authoring and productivity.
-P3 = specialist features and polish.
+## Definition of done
 
-A feature is not complete until it works end-to-end, is localized, tested and documented.
+A checkbox is complete only when the feature works end-to-end, is tested, handles errors and is documented. UI placeholders and CI configuration alone do not prove runtime support or feature parity.
