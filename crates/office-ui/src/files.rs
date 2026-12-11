@@ -48,7 +48,7 @@ impl DocumentFileService {
         if metadata.len() > limit {
             return Err(DocumentFileError::TooLarge { actual: metadata.len(), limit });
         }
-        let mut file = File::open(path)?;
+        let file = File::open(path)?;
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
         file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > limit {
@@ -161,7 +161,7 @@ mod tests {
         for version in 0..7 {
             DocumentFileService::write_atomic(&path, version.to_string().as_bytes()).unwrap();
         }
-        assert!(DocumentFileService::backup_path(&path, BACKUP_COUNT + 1).exists() == false);
+        assert!(!DocumentFileService::backup_path(&path, BACKUP_COUNT + 1).exists());
         assert_eq!(fs::read(DocumentFileService::backup_path(&path, 1)).unwrap(), b"5");
     }
 }
