@@ -1,4 +1,6 @@
 use crate::document::{Document, DocumentError};
+use office_ui::runtime::{AppSettings, Language, StartupReport};
+use office_ui::recent::RecentFiles;
 use eframe::egui;
 use std::path::{Path, PathBuf};
 
@@ -207,6 +209,11 @@ struct StrudelTextApp {
     show_find_replace: bool,
     find_query: String,
     replace_query: String,
+    settings: AppSettings,
+    settings_path: PathBuf,
+    recent_files: RecentFiles,
+    recent_path: PathBuf,
+    persisted_locale: Locale,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -241,11 +248,42 @@ impl Default for StrudelTextApp {
             show_find_replace: false,
             find_query: String::new(),
             replace_query: String::new(),
+            settings: AppSettings::default(),
+            settings_path: PathBuf::new(),
+            recent_files: RecentFiles::default(),
+            recent_path: PathBuf::new(),
+            persisted_locale: Locale::English,
         }
     }
 }
 
 impl StrudelTextApp {
+    fn from_startup(report: StartupReport) -> Self {
+        let locale = match report.settings.language {
+            Language::English => Locale::English,
+            Language::German => Locale::German,
+            Language::Italian => Locale::Italian,
+        };
+        let recent_path = report.paths.data.join("recent.json");
+        let recent_files = RecentFiles::load(&recent_path).unwrap_or_default();
+        Self {
+            locale,
+            persisted_locale: locale,
+            settings: report.settings,
+            settings_path: report.paths.settings_file,
+            recent_files,
+            recent_path,
+            ..Self::default()
+        }
+    }
+
+    fn record_recent_file(&mut self, path: &Path) {
+        self.recent_files.record_open(path);
+        if let Err(error) = self.recent_files.save_atomic(&self.recent_path) {
+            self.status = format!("Could not update recent files: {error}");
+        }
+    }
+
     const HISTORY_BUDGET_BYTES: usize = 32 * 1024 * 1024;
     const HISTORY_MAX_SNAPSHOTS: usize = 100;
 
@@ -365,6 +403,7 @@ impl StrudelTextApp {
                 self.current_path = Some(path);
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
+                self.record_recent_file(&path);
             }
             Err(error) => self.status = format!("{}: {error}", labels.save_error),
         }
@@ -416,6 +455,7 @@ impl StrudelTextApp {
                 };
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
+                self.record_recent_file(path);
             }
             Err(error) => self.status = format!("{}: {error}", labels.open_error),
         }
@@ -458,6 +498,19 @@ impl StrudelTextApp {
 
 impl eframe::App for StrudelTextApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.persisted_locale != self.locale {
+            self.settings.language = match self.locale {
+                Locale::English => Language::English,
+                Locale::German => Language::German,
+                Locale::Italian => Language::Italian,
+            };
+            if !self.settings_path.as_os_str().is_empty() {
+                if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                    self.status = format!("Could not save settings: {error}");
+                }
+            }
+            self.persisted_locale = self.locale;
+        }
         let labels = Labels::for_locale(self.locale);
         let now = ctx.input(|input| input.time);
         self.flush_history_after_pause(now);
@@ -844,16 +897,11 @@ impl eframe::App for StrudelTextApp {
 }
 
 pub fn launch() -> eframe::Result<()> {
-    match office_ui::runtime::StartupReport::initialize("StrudelText") {
-        Ok(report) => {
-            for notice in report.notices {
-                eprintln!("[StrudelText] {notice}");
-            }
-            eprintln!("[StrudelText] config: {}", report.paths.config.display());
-            eprintln!("[StrudelText] data: {}", report.paths.data.display());
-        }
-        Err(error) => eprintln!("[StrudelText] startup initialization warning: {error}"),
-    }
+    let report = office_ui::runtime::StartupReport::initialize("StrudelText")
+        .unwrap_or_else(|error| panic!("[StrudelText] could not initialize application storage: {error}"));
+    for notice in &report.notices { eprintln!("[StrudelText] {notice}"); }
+    eprintln!("[StrudelText] config: {}", report.paths.config.display());
+    eprintln!("[StrudelText] data: {}", report.paths.data.display());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("StrudelText")
@@ -866,7 +914,7 @@ pub fn launch() -> eframe::Result<()> {
         options,
         Box::new(|context| {
             office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Text);
-            Ok(Box::<StrudelTextApp>::default())
+            Ok(Box::new(StrudelTextApp::from_startup(report)))
         }),
     )
 }
