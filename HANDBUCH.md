@@ -129,7 +129,7 @@ StrudelSheets ist für Tabellen, Berechnungen und Datenanalyse vorgesehen.
 
 - Arbeitsmappen mit mehreren Tabellenblättern und lokalem Öffnen/Speichern.
 - Zellen bearbeiten, Formeln anzeigen und Ergebnisse berechnen.
-- Formelleiste mit direkter Eingabe und Sprung zu Zelladressen.
+- Formelleiste mit direkter Eingabe und Sprung zu Zelladressen; das sichtbare 12×40-Zellenfenster folgt dem ausgewählten Zellbereich.
 - Arithmetik mit Zellbezügen sowie `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ABS`, `ROUND`, `SQRT` und `POWER`.
 - Begrenzte Zellbereichsauswertung, Erkennung zirkulärer Bezüge und Fehleranzeige.
 - Tabellenblätter hinzufügen, umbenennen und entfernen (mindestens eines bleibt erhalten).
@@ -160,7 +160,7 @@ StrudelSlides ist für die Erstellung und Vorführung von Präsentationen vorges
 - Textfelder, Rechtecke und Ellipsen einfügen, auswählen und verschieben.
 - Eigenschaften von Text- und Formobjekten bearbeiten.
 - Ebenenreihenfolge mit Vorwärts-/Rückwärts-Aktionen ändern.
-- Folientitel, Hintergrundfarbe und Referentennotizen bearbeiten.
+- Folientitel, Hintergrundfarbe, Folienbreite/-höhe und Referentennotizen bearbeiten.
 - Lokales Öffnen/Speichern, Rückgängig/Wiederholen und zuletzt geöffnete Präsentationen erneut öffnen.
 - Schutz vor dem Öffnen einer anderen Präsentation bei ungespeicherten Änderungen.
 
