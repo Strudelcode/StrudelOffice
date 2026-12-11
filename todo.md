@@ -7,6 +7,9 @@
 - [x] Add native-runner portable binary build workflow for all three desktop OS families.
 - [x] Add suite-wide German user handbook and platform build guide.
 - [ ] Add localization validation and dependency/license audit.
+- [x] Add shared product accent themes for Text (orange), Sheets (green) and Slides (violet).
+- [x] Add deferred, memory-budgeted text undo history and idle-time document counters.
+- [ ] Replace the text buffer with a rope/piece table and add incremental, viewport-based rendering.
 - [ ] Create the shared app shell and launchable binaries.
 - [ ] Implement locale selection and complete en/de/it resource bundles.
 - [ ] Implement safe local file open/save and crash recovery.
