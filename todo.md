@@ -48,7 +48,8 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] Implement autosave/recovery snapshots with retention limits.
 - [ ] Implement file type detection, extension validation and size limits.
 - [ ] Add cross-platform tests for open, save, overwrite, permissions, disk-full and corrupted files.
-- [x] Add shared bounded recent-file history service (15 entries, deduplication, remove/clear, atomic persistence and corruption reporting).\n- [ ] Integrate recent documents into each app's start screen and reopen-last-session behavior.
+- [x] Add shared bounded recent-file history service (15 entries, deduplication, remove/clear, atomic persistence and corruption reporting).
+- [ ] Integrate recent documents into each app's start screen and reopen-last-session behavior.
 
 ## Phase 2 — First complete workflow in each app
 - [ ] StrudelText: create, edit, save, close and reopen a basic document.
