@@ -14,7 +14,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Implement versioned presentation and slide data models with validated serialization.
 - [x] Add shape objects, bounds validation, object movement/removal and z-order operations.
 - [x] Add slide duplication and safe removal with a one-slide minimum.
-- [ ] Implement create/open/save/save-as and safe atomic writes.
+- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.\n- [ ] Connect save/open to the presentation window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent presentations and reopen-last-session.
 - [ ] Add file validation, size limits and useful error messages.
