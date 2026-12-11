@@ -16,6 +16,7 @@ pub struct SheetsApp {
     selected_cell: (u32, u32),
     formula_edit: String,
     formula_edit_address: String,
+    formula_edit_sheet: usize,
     name_box: String,
     sheet_name_edit: String,
     sheet_name_edit_index: usize,
@@ -42,6 +43,7 @@ impl SheetsApp {
             selected_cell: (1, 1),
             formula_edit: String::new(),
             formula_edit_address: "A1".into(),
+            formula_edit_sheet: 0,
             name_box: "A1".into(),
             sheet_name_edit: "Sheet1".into(),
             sheet_name_edit_index: 0,
@@ -120,6 +122,12 @@ impl SheetsApp {
                 self.redo.clear();
                 self.current_path = Some(path.clone());
                 self.selected_cell = (1, 1);
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = self.workbook.active_sheet;
+                self.formula_edit.clear();
+                self.name_box = "A1".into();
+                self.sheet_name_edit_index = self.workbook.active_sheet;
+                self.sheet_name_edit = self.workbook.active_sheet().name.clone();
                 self.dirty = false;
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
@@ -141,6 +149,7 @@ impl SheetsApp {
                 self.current_path = Some(path.clone());
                 self.selected_cell = (1, 1);
                 self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = self.workbook.active_sheet;
                 self.formula_edit.clear();
                 self.dirty = false;
                 self.status = format!("Opened {}", path.display());
@@ -360,6 +369,7 @@ impl eframe::App for SheetsApp {
                         Some((row, column)) => {
                             self.selected_cell = (row, column);
                             self.formula_edit_address = self.address();
+                            self.formula_edit_sheet = self.workbook.active_sheet;
                             self.formula_edit = self.input_text(row, column);
                             self.name_box = self.address();
                         }
@@ -409,8 +419,9 @@ impl eframe::App for SheetsApp {
 
 
         let selected_address = self.address();
-        if self.formula_edit_address != selected_address {
+        if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
             self.formula_edit_address = selected_address.clone();
+            self.formula_edit_sheet = self.workbook.active_sheet;
             self.name_box = selected_address;
             self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
         }
