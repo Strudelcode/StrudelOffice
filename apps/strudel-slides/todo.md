@@ -14,16 +14,20 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Implement versioned presentation and slide data models with validated serialization.
 - [x] Add shape objects, bounds validation, object movement/removal and z-order operations.
 - [x] Add slide duplication and safe removal with a one-slide minimum.
-- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.\n- [ ] Connect save/open to the presentation window and add Save As dialogs.
+- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.
+- [ ] Connect save/open to the presentation window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent presentations and reopen-last-session.
 - [ ] Add file validation, size limits and useful error messages.
 - [ ] Test corrupted, read-only, interrupted and large presentation files.
 
 ## Phase 2 — Core slide editor
-- [x] Add first slide canvas, thumbnail navigation and fit-to-window zoom.\n- [ ] Add zoom controls, guides and rulers.
-- [x] Add text boxes and basic shapes with selection, drag movement and z-order.\n- [ ] Add resize handles, multi-select, alignment and precise transforms.
-- [ ] Implement undo/redo command history.
+- [x] Add first slide canvas, thumbnail navigation and fit-to-window zoom.
+- [ ] Add zoom controls, guides and rulers.
+- [x] Add text boxes and basic shapes with selection, drag movement and z-order.
+- [ ] Add resize handles, multi-select, alignment and precise transforms.
+- [x] Add bounded presentation snapshot undo/redo for slide and object actions.
+- [ ] Replace snapshots with compact command-based history for large presentations.
 - [ ] Add object styling, fills, outlines and typography.
 - [ ] Add keyboard navigation, clipboard, duplicate and multi-select.
 
