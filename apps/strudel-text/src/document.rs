@@ -52,17 +52,52 @@ impl Document {
         serde_json::to_vec_pretty(self)
     }
 
+    pub fn validate(&self) -> Result<(), DocumentError> {
+        if self.format_version != DOCUMENT_FORMAT_VERSION {
+            return Err(DocumentError::UnsupportedVersion(self.format_version));
+        }
+        if self.title.len() > 4_096 {
+            return Err(DocumentError::InvalidData("Document title is too long".to_owned()));
+        }
+        if self.title.chars().any(char::is_control) {
+            return Err(DocumentError::InvalidData(
+                "Document title contains unsupported control characters".to_owned(),
+            ));
+        }
+        if self.body.len() as u64 > MAX_DOCUMENT_BYTES {
+            return Err(DocumentError::TooLarge);
+        }
+
+        let page = &self.page;
+        let dimensions_are_valid = page.width_mm.is_finite()
+            && page.height_mm.is_finite()
+            && (50.0..=2_000.0).contains(&page.width_mm)
+            && (50.0..=2_000.0).contains(&page.height_mm);
+        let margins_are_valid = [
+            page.margin_top_mm,
+            page.margin_right_mm,
+            page.margin_bottom_mm,
+            page.margin_left_mm,
+        ]
+        .into_iter()
+        .all(|margin| margin.is_finite() && (0.0..=500.0).contains(&margin))
+            && page.margin_left_mm + page.margin_right_mm < page.width_mm
+            && page.margin_top_mm + page.margin_bottom_mm < page.height_mm;
+        if !dimensions_are_valid || !margins_are_valid {
+            return Err(DocumentError::InvalidData(
+                "Page dimensions or margins are outside supported limits".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, DocumentError> {
         let document: Self = serde_json::from_slice(bytes)
             .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
         if document.format_version != DOCUMENT_FORMAT_VERSION {
             return Err(DocumentError::UnsupportedVersion(document.format_version));
         }
-        if document.title.len() > 4_096 {
-            return Err(DocumentError::InvalidData(
-                "Document title is too long".to_owned(),
-            ));
-        }
+        document.validate()?;
         Ok(document)
     }
 
@@ -76,6 +111,7 @@ impl Document {
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), DocumentError> {
+        self.validate()?;
         let bytes = self
             .encode()
             .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
@@ -167,6 +203,33 @@ mod tests {
         assert_eq!(document.word_count(), 3);
         assert_eq!(document.character_count(), 22);
         assert_eq!(document.line_count(), 2);
+    }
+
+    #[test]
+    fn rejects_invalid_page_geometry() {
+        let mut document = Document::default();
+        document.page.width_mm = f32::NAN;
+        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+
+        let mut document = Document::default();
+        document.page.margin_left_mm = 200.0;
+        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+    }
+
+    #[test]
+    fn rejects_control_characters_in_titles() {
+        let mut document = Document::default();
+        document.title = "Bad\u{0000}Title".to_owned();
+        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+    }
+
+    #[test]
+    fn accepts_supported_a4_and_letter_geometry() {
+        let mut document = Document::default();
+        assert!(document.validate().is_ok());
+        document.page.width_mm = 215.9;
+        document.page.height_mm = 279.4;
+        assert!(document.validate().is_ok());
     }
 
     #[test]
