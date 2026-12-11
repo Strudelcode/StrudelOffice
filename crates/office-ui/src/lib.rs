@@ -18,9 +18,9 @@ impl AppKind {
 
     fn accent(self) -> egui::Color32 {
         match self {
-            Self::Text => egui::Color32::from_rgb(55, 125, 220),
-            Self::Sheets => egui::Color32::from_rgb(35, 155, 95),
-            Self::Slides => egui::Color32::from_rgb(220, 115, 45),
+            Self::Text => egui::Color32::from_rgb(238, 105, 35),
+            Self::Sheets => egui::Color32::from_rgb(32, 180, 95),
+            Self::Slides => egui::Color32::from_rgb(112, 78, 225),
         }
     }
 
