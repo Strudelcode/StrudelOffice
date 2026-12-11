@@ -1,19 +1,7 @@
 # StrudelSlides
 
-**StrudelSlides is the presentation application in StrudelOffice.**
+StrudelSlides is the presentation application in StrudelOffice. Its target is a professional offline-first Rust presentation editor with slide layouts, object editing, themes, presenter mode and PPTX/ODP compatibility.
 
-It aims to provide a professional slide-authoring and presentation workflow with a clear canvas, precise object controls and dependable offline playback.
+Only the initial shared application shell currently exists. No real presentation model, slide canvas or format adapter is implemented yet.
 
-## Scope
-
-Slides, layouts, themes, masters, text, shapes, images, tables, charts, alignment, grouping, notes, transitions, animation timelines, slide sorter and presenter view.
-
-## Formats
-
-PPTX and ODP import/export; PDF export. Complex formatting, media and animation compatibility must be tested with representative fixtures.
-
-## Engineering
-
-The presentation model and editing/layout operations belong in domain crates (`slides-model`, `slides-engine`); this app owns composition and UI.
-
-See `todo.md`, `todo-completed.md` and `changelog.md`. Follow the repository's `instruction.md`.
+Read Analyse.md for the detailed feature and architecture analysis. Maintain todo.md, todo-completed.md and changelog.md as implementation progresses.
