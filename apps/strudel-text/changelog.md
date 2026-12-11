@@ -23,3 +23,5 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Integrated the shared StrudelText orange accent theme.
 
 - Added localized literal find/replace with replace-all and undo support.
+- Connected the selected language and theme to shared persistent settings.
+- Added recording of saved and opened documents to the shared recent-file history.
