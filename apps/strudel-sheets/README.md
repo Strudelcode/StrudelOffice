@@ -1,19 +1,7 @@
 # StrudelSheets
 
-**StrudelSheets is the spreadsheet application in StrudelOffice.**
+StrudelSheets is the spreadsheet application in StrudelOffice. Its target is a professional offline-first Rust workbook editor with formula calculation, data tools, charts and XLSX/ODS compatibility.
 
-It aims to provide reliable spreadsheet editing and calculation with a real formula engine, multi-sheet workbooks and offline-first file handling.
+Only the initial shared application shell currently exists. No real workbook model, formula engine or spreadsheet grid is implemented yet.
 
-## Scope
-
-Workbook and worksheet management, cell editing, formulas, formatting, references, sorting, filtering, validation, charts, print setup and staged data-analysis workflows.
-
-## Formats
-
-XLSX, ODS and CSV import/export; PDF export. Formula and formatting compatibility must be measured with real workbook fixtures.
-
-## Engineering
-
-The workbook model, formula parser/evaluator and spreadsheet operations belong in domain crates (`sheets-model`, `sheets-formula`, `sheets-engine`); this app owns composition and UI.
-
-See `todo.md`, `todo-completed.md` and `changelog.md`. Follow the repository's `instruction.md`.
+Read Analyse.md for the detailed feature and architecture analysis. Maintain todo.md, todo-completed.md and changelog.md as implementation progresses.
