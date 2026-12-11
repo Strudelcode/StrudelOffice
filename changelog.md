@@ -12,3 +12,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 
 - Added Windows/macOS/Linux CI and native-runner portable build workflows.
 - Added a German suite-wide user handbook and platform support/build guide.
+
+- Added shared app accent themes and a low-memory performance engineering plan.
