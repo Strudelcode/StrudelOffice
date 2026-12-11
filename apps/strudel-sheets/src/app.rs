@@ -436,13 +436,14 @@ impl eframe::App for SheetsApp {
             }
         }
 
+        let wants_keyboard_input = ctx.wants_keyboard_input();
         let (save_as_shortcut, save_shortcut, open_shortcut, new_shortcut, undo_shortcut, redo_shortcut) = ctx.input(|input| (
             input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S),
             input.modifiers.command && !input.modifiers.shift && input.key_pressed(egui::Key::S),
             input.modifiers.command && input.key_pressed(egui::Key::O),
             input.modifiers.command && input.key_pressed(egui::Key::N),
-            !ctx.wants_keyboard_input() && input.modifiers.command && input.key_pressed(egui::Key::Z),
-            !ctx.wants_keyboard_input() && input.modifiers.command && input.key_pressed(egui::Key::Y),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Z),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Y),
         ));
         if save_as_shortcut { self.save(true); }
         else if save_shortcut { self.save(false); }
