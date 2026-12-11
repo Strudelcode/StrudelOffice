@@ -24,3 +24,7 @@
 - Expanded StrudelSlides with ellipse shapes, z-order controls, editable slide title/background/speaker notes, recent presentation reopening, keyboard shortcuts and unsaved-change guards.
 - Added undo snapshots for slide metadata and object-inspector edits.
 - Added regression tests for formulas/ranges/nested functions, address and TSV parsing, worksheet lifecycle and slide metadata persistence. No tests are marked verified because the environment has no Rust toolchain and Actions were not started.
+
+- Added a bounded selected-cell grid window and distant cell-address navigation in StrudelSheets.
+- Added slide dimension editing and undo support in StrudelSlides.
+- Follow-up verification remains pending; no build or test run was started.
