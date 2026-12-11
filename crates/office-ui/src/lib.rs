@@ -26,27 +26,64 @@ impl AppKind {
 
     fn tabs(self, locale: Locale) -> &'static [&'static str] {
         match (self, locale) {
-            (Self::Text, Locale::English) => {
-                &["File", "Home", "Insert", "Layout", "References", "Review", "View"]
-            }
-            (Self::Text, Locale::German) => {
-                &["Datei", "Start", "Einfügen", "Layout", "Referenzen", "Überprüfen", "Ansicht"]
-            }
-            (Self::Text, Locale::Italian) => {
-                &["File", "Home", "Inserisci", "Layout", "Riferimenti", "Revisione", "Visualizza"]
-            }
-            (Self::Sheets, Locale::English) => {
-                &["File", "Home", "Insert", "Formulas", "Data", "Review", "View"]
-            }
-            (Self::Sheets, Locale::German) => {
-                &["Datei", "Start", "Einfügen", "Formeln", "Daten", "Überprüfen", "Ansicht"]
-            }
-            (Self::Sheets, Locale::Italian) => {
-                &["File", "Home", "Inserisci", "Formule", "Dati", "Revisione", "Visualizza"]
-            }
-            (Self::Slides, Locale::English) => {
-                &["File", "Home", "Insert", "Design", "Transitions", "Animations", "Slide Show", "View"]
-            }
+            (Self::Text, Locale::English) => &[
+                "File",
+                "Home",
+                "Insert",
+                "Layout",
+                "References",
+                "Review",
+                "View",
+            ],
+            (Self::Text, Locale::German) => &[
+                "Datei",
+                "Start",
+                "Einfügen",
+                "Layout",
+                "Referenzen",
+                "Überprüfen",
+                "Ansicht",
+            ],
+            (Self::Text, Locale::Italian) => &[
+                "File",
+                "Home",
+                "Inserisci",
+                "Layout",
+                "Riferimenti",
+                "Revisione",
+                "Visualizza",
+            ],
+            (Self::Sheets, Locale::English) => &[
+                "File", "Home", "Insert", "Formulas", "Data", "Review", "View",
+            ],
+            (Self::Sheets, Locale::German) => &[
+                "Datei",
+                "Start",
+                "Einfügen",
+                "Formeln",
+                "Daten",
+                "Überprüfen",
+                "Ansicht",
+            ],
+            (Self::Sheets, Locale::Italian) => &[
+                "File",
+                "Home",
+                "Inserisci",
+                "Formule",
+                "Dati",
+                "Revisione",
+                "Visualizza",
+            ],
+            (Self::Slides, Locale::English) => &[
+                "File",
+                "Home",
+                "Insert",
+                "Design",
+                "Transitions",
+                "Animations",
+                "Slide Show",
+                "View",
+            ],
             (Self::Slides, Locale::German) => &[
                 "Datei",
                 "Start",
@@ -57,9 +94,16 @@ impl AppKind {
                 "Bildschirmpräsentation",
                 "Ansicht",
             ],
-            (Self::Slides, Locale::Italian) => {
-                &["File", "Home", "Inserisci", "Progettazione", "Transizioni", "Animazioni", "Presentazione", "Visualizza"]
-            }
+            (Self::Slides, Locale::Italian) => &[
+                "File",
+                "Home",
+                "Inserisci",
+                "Progettazione",
+                "Transizioni",
+                "Animazioni",
+                "Presentazione",
+                "Visualizza",
+            ],
         }
     }
 }
