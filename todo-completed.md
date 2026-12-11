@@ -15,3 +15,12 @@
 - Added formula bar, address navigation, basic keyboard/clipboard workflow, worksheet rename/removal and recent workbook actions.
 - Added slide ellipse shape, z-order actions, slide metadata and speaker notes, plus recent presentation actions.
 - Authored regression tests; not marked as verified because no Rust compiler or manual Actions run was available.
+
+## 2026-12-11 — Further Sheets and Slides authoring workflows (implementation only; verification pending)
+- Added common spreadsheet aggregate and math functions: SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER, including bounded cell ranges and nested functions.
+- Added formula-bar editing, cell-address navigation, basic keyboard movement, single-cell copy, bounded TSV paste and a 500-entry cell-edit history cap.
+- Added worksheet rename/removal, precise worksheet errors, recent workbook reopening and clear-history controls, native new/open/save/save-as shortcuts and unsaved-change guards.
+- Hardened workbook decoding with cell-coordinate limits, normalized-address duplicate detection and formula-size validation.
+- Expanded StrudelSlides with ellipse shapes, z-order controls, editable slide title/background/speaker notes, recent presentation reopening, keyboard shortcuts and unsaved-change guards.
+- Added undo snapshots for slide metadata and object-inspector edits.
+- Added regression tests for formulas/ranges/nested functions, address and TSV parsing, worksheet lifecycle and slide metadata persistence. No tests are marked verified because the environment has no Rust toolchain and Actions were not started.
