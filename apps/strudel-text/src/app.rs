@@ -1,4 +1,4 @@
-use crate::document::{BodyFont, Document, DocumentError};
+use crate::document::{BodyFont, Document};
 use office_ui::runtime::{AppSettings, Language, StartupReport, ThemeMode};
 use office_ui::recent::RecentFiles;
 use eframe::egui;
@@ -542,17 +542,7 @@ impl StrudelTextApp {
                 || ext.eq_ignore_ascii_case("markdown")
         });
         let loaded = if is_plain_text {
-            std::fs::read_to_string(path)
-                .map(|body| Document {
-                    body,
-                    title: path
-                        .file_stem()
-                        .and_then(|v| v.to_str())
-                        .unwrap_or("Document")
-                        .to_owned(),
-                    ..Document::default()
-                })
-                .map_err(DocumentError::Io)
+            Document::import_text(path)
         } else {
             Document::load(path)
         };
