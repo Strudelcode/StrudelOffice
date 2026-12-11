@@ -1,3 +1,8 @@
+## 2026-12-11 — Further navigation and presentation controls
+- Made the StrudelSheets grid render a bounded 12 × 40 window around the selected cell block; the address box can jump to distant rows/columns without rendering an unbounded worksheet.
+- Ensured formula-bar/name-box edits commit on focus changes and refresh when the active worksheet changes.
+- Added adjustable StrudelSlides canvas width/height controls and included metadata changes in undo history.
+
 ## 2026-12-11 — Spreadsheet and presentation editing expansion
 - Expanded StrudelSheets with SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER functions, including bounded range references.
 - Added formula bar editing, cell-address navigation, basic keyboard movement, single-cell copy, bounded TSV paste and capped cell edit history.
