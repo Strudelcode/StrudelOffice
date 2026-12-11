@@ -8,7 +8,7 @@ use crate::runtime::{AppPaths, AppSettings, Language, StartupReport, ThemeMode};
 use crate::recent::RecentFiles;
 
 
-fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
+pub fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
     let visuals = match mode {
         ThemeMode::System => egui::Visuals::default(),
         ThemeMode::Light => egui::Visuals::light(),
