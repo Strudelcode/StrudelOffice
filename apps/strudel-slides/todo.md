@@ -11,7 +11,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add GUI smoke test for the main window.
 
 ## Phase 1 — Presentation lifecycle and safety
-- [ ] Implement versioned presentation, slide and theme data models.
+- [x] Implement versioned presentation and slide data models with validated serialization.\n- [x] Add shape objects, bounds validation, object movement/removal and z-order operations.\n- [x] Add slide duplication and safe removal with a one-slide minimum.
 - [ ] Implement create/open/save/save-as and safe atomic writes.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent presentations and reopen-last-session.
