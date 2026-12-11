@@ -1,4 +1,6 @@
-fn main() {
-    office_ui::launch(office_ui::AppKind::Text)
-        .expect("StrudelText failed to start");
+mod app;
+mod document;
+
+fn main() -> eframe::Result<()> {
+    app::launch()
 }
