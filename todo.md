@@ -49,12 +49,12 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] Implement file type detection, extension validation and size limits.
 - [ ] Add cross-platform tests for open, save, overwrite, permissions, disk-full and corrupted files.
 - [x] Add shared bounded recent-file history service (15 entries, deduplication, remove/clear, atomic persistence and corruption reporting).
-- [ ] Integrate recent documents into each app's start screen and reopen-last-session behavior.
+- [x] Integrate recent-file persistence into StrudelText save/open flows.\n- [ ] Integrate recent documents into Sheets/Slides start screens and implement reopen-last-session.
 
 ## Phase 2 — First complete workflow in each app
 - [ ] StrudelText: create, edit, save, close and reopen a basic document.
-- [ ] StrudelSheets: create workbook, edit cells, save, close and reopen.
-- [ ] StrudelSlides: create presentation, add slides/objects, save, close and reopen.
+- [x] Add versioned StrudelSheets workbook/worksheet/cell data model and deterministic arithmetic formula evaluator with references, precedence, division-by-zero and circular-reference errors.\n- [ ] StrudelSheets: connect workbook model to grid UI; create, edit, save, close and reopen.
+- [x] Add versioned StrudelSlides presentation/slide/object model with geometry validation, slide duplication/removal and object z-order operations.\n- [ ] StrudelSlides: connect presentation model to canvas UI; create, add slides/objects, save, close and reopen.
 - [ ] Add end-to-end UI tests for all three workflows.
 - [ ] Add export to PDF for each app.
 
