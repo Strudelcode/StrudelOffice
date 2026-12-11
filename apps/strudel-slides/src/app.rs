@@ -287,10 +287,13 @@ impl eframe::App for SlidesApp {
         });
 
         if let Some(selected_id) = self.selected_object {
+            let slide_index = self.presentation.active_slide;
+            let mut property_before = None;
+            let mut property_changed = false;
             egui::SidePanel::right("object_properties").default_width(250.0).resizable(true).show(ctx, |ui| {
                 ui.heading("Object properties");
-                let slide_index = self.presentation.active_slide;
                 if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
+                    property_before = Some(object.clone());
                     let mut changed = false;
                     ui.label(format!("Object #{}", object.id));
                     ui.separator();
@@ -321,11 +324,23 @@ impl eframe::App for SlidesApp {
                             changed |= ui.text_edit_singleline(alt_text).changed();
                         }
                     }
-                    if changed { self.dirty = true; }
+                    property_changed = changed;
                 } else {
                     ui.label("Select an object on the slide to edit its properties.");
                 }
             });
+            if property_changed {
+                if let Some(before) = property_before {
+                    let mut previous = self.presentation.clone();
+                    if let Some(object) = previous.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
+                        *object = before;
+                    }
+                    self.undo.push(previous);
+                    if self.undo.len() > 50 { self.undo.remove(0); }
+                    self.redo.clear();
+                    self.dirty = true;
+                }
+            }
         }
 
         egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(125.0).show(ctx, |ui| {
