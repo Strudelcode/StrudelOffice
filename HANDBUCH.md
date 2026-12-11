@@ -137,7 +137,7 @@ StrudelSheets ist für Tabellen, Berechnungen und Datenanalyse vorgesehen.
 - Grundlegende Tastaturnavigation, Einzelzellen-Kopieren und begrenztes TSV-Einfügen.
 - Zuletzt geöffnete Arbeitsmappen erneut öffnen und Verlauf löschen.
 
-**Noch nicht fertig:** Zellformatierung, Bereichsauswahl, vollständige Zwischenablage, relative/absolute Bezüge, logische/Text-/Datums-/Suchfunktionen, Sortieren, Filtern, Diagramme, XLSX/ODS und Druck/PDF. Die neuen Tests sind geschrieben, aber noch nicht ausgeführt; die Funktionen sind daher nicht als verifiziert freigegeben.
+**Noch nicht fertig:** Zellformatierung, Bereichsauswahl, vollständige Zwischenablage, relative/absolute Bezüge, logische/Text-/Datums-/Suchfunktionen, Sortieren, Filtern, Diagramme, XLSX/ODS und Druck/PDF. Die neuen Tests sind geschrieben, aber noch nicht ausgeführt; die Funktionen sind daher nicht als verifiziert freigegeben. Speichern: Ctrl/Cmd+S, Speichern unter: Ctrl/Cmd+Shift+S, Öffnen: Ctrl/Cmd+O, Neu: Ctrl/Cmd+N.
 
 ## 5. StrudelSlides – Präsentationen
 
