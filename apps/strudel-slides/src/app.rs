@@ -213,7 +213,7 @@ impl eframe::App for SlidesApp {
                         SlideObject::TextBox { text, font_size, bold, italic } => {
                             let font = egui::FontId::new(font_size * scale, egui::FontFamily::Proportional);
                             painter.text(rect.left_top(), egui::Align2::LEFT_TOP, text, font, egui::Color32::from_rgb(25, 25, 35));
-                            let _ = italic;
+                            let _ = (bold, italic);
                         }
                         SlideObject::Rectangle { fill, outline, outline_width } => {
                             painter.rect_filled(rect, 0.0, parse_color(fill));
