@@ -17,3 +17,4 @@
 
 ## Compatibility note
 This is an early plain-text editing slice. Rich-text formatting, true multi-page layout and Microsoft Office file compatibility are not implemented yet.
+\n- Added deferred/coalesced undo snapshots and a bounded history memory budget to avoid cloning the full document for every keystroke.\n- Cached word, character and line counts and refresh them after typing pauses instead of recalculating every frame.\n- Integrated the shared StrudelText orange accent theme.\n
