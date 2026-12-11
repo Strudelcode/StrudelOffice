@@ -1,9 +1,7 @@
-# StrudelOffice app artwork
+# Application artwork
 
-These are the original, scalable vector marks supplied for the three applications:
+The original StrudelText, StrudelSheets and StrudelSlides logos are not yet stored in this directory.
 
-- `strudeltext.svg` — StrudelText (orange)
-- `strudelsheets.svg` — StrudelSheets (green)
-- `strudelslides.svg` — StrudelSlides (violet)
+A previous draft contained reconstructed artwork that did not match the user's supplied logos. Those files were removed. Do not create substitutes, trace or recolor the marks. Add the exact original image assets supplied by the user when their source files are available.
 
-Keep these master SVGs as the source of truth. Export raster sizes from them when a platform requires PNG/ICO/ICNS assets. Do not redraw, recolor or replace the marks without approval.
+Keep supplied originals unchanged. Generate platform-specific icon sizes from the originals only when needed.
