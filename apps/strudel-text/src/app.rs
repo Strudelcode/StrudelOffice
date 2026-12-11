@@ -419,7 +419,7 @@ impl StrudelTextApp {
             TextCleanup::CollapseBlankLines => {
                 let mut output = Vec::new();
                 let mut previous_blank = false;
-                for line in self.document.body.lines() {
+                for line in self.document.body.split('\\n') {
                     let blank = line.trim().is_empty();
                     if !blank || !previous_blank {
                         output.push(line);
@@ -668,10 +668,10 @@ impl eframe::App for StrudelTextApp {
         let labels = Labels::for_locale(self.locale);
         let now = ctx.input(|input| input.time);
         let command = egui::Modifiers::COMMAND;
-        if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) {
-            self.save(false, &labels);
-        } else if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) {
+        if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) {
             self.save(true, &labels);
+        } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) {
+            self.save(false, &labels);
         } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::N)) {
             self.request_action(PendingAction::New);
         } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) {
