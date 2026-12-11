@@ -9,7 +9,7 @@
 - [x] Add word, character and line counters, zoom and font-size display.
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
 - [x] Derive page content dimensions from the selected paper size and configured margins.
-- [ ] Verify file replacement behavior on Windows and Linux CI.
+- [x] Add cross-platform regression tests for replacing an existing file and preserving it after invalid save attempts.
 - [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.
 - [x] Add regression tests for undo, redo, branch invalidation and history bounds.
 - [ ] Add recovery snapshots and recent documents.
