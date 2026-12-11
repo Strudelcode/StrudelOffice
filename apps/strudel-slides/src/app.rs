@@ -1,0 +1,240 @@
+use crate::presentation::{Presentation, Rect, SlideObject};
+use eframe::egui;
+use std::path::PathBuf;
+
+pub struct SlidesApp {
+    presentation: Presentation,
+    current_path: Option<PathBuf>,
+    selected_object: Option<u64>,
+    dirty: bool,
+    status: String,
+    recent_path: PathBuf,
+    recent: office_ui::recent::RecentFiles,
+}
+
+impl SlidesApp {
+    fn new(report: office_ui::runtime::StartupReport) -> Self {
+        let recent_path = report.paths.data.join("recent.json");
+        let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
+        Self { presentation: Presentation::default(), current_path: None, selected_object: None, dirty: false,
+            status: "Ready · Stored locally".into(), recent_path, recent }
+    }
+
+    fn save(&mut self, save_as: bool) {
+        let path = if save_as { None } else { self.current_path.clone() }.or_else(|| {
+            rfd::FileDialog::new().add_filter("StrudelSlides presentation", &["slides"])
+                .set_file_name("Presentation.slides").save_file()
+        });
+        let Some(path) = path else { return; };
+        match self.presentation.save_atomic(&path) {
+            Ok(()) => {
+                self.current_path = Some(path.clone());
+                self.dirty = false;
+                self.status = format!("Saved {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Save failed: {error}"),
+        }
+    }
+
+    fn open(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("StrudelSlides presentation", &["slides"]).pick_file() else { return; };
+        match Presentation::load(&path) {
+            Ok(presentation) => {
+                self.presentation = presentation;
+                self.current_path = Some(path.clone());
+                self.selected_object = None;
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Open failed: {error}"),
+        }
+    }
+
+    fn record_recent(&mut self, path: &std::path::Path) {
+        self.recent.record_open(path);
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not update recent files: {error}");
+        }
+    }
+
+    fn add_text(&mut self) {
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 100.0, y: 100.0, width: 600.0, height: 110.0 },
+            SlideObject::TextBox { text: "Click to edit this text".into(), font_size: 42.0, bold: true, italic: false }) {
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn add_rectangle(&mut self) {
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 180.0, y: 180.0, width: 320.0, height: 180.0 },
+            SlideObject::Rectangle { fill: "#E8E8EF".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+}
+
+impl eframe::App for SlidesApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let accent = office_ui::AppKind::Slides.accent_color();
+        let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled presentation");
+
+        egui::TopBottomPanel::top("slides_title").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("StrudelSlides").strong().size(18.0).color(accent));
+                ui.separator();
+                ui.label(title);
+                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+            });
+        });
+
+        egui::TopBottomPanel::top("slides_toolbar").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Open").clicked() { self.open(); }
+                if ui.button("Save").clicked() { self.save(false); }
+                if ui.button("Save as").clicked() { self.save(true); }
+                ui.separator();
+                if ui.button("Add slide").clicked() {
+                    let index = self.presentation.add_slide();
+                    self.presentation.active_slide = index;
+                    self.selected_object = None;
+                    self.dirty = true;
+                }
+                if ui.button("Duplicate slide").clicked() {
+                    match self.presentation.duplicate_slide(self.presentation.active_slide) {
+                        Ok(index) => { self.presentation.active_slide = index; self.selected_object = None; self.dirty = true; }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.button("Delete slide").clicked() {
+                    match self.presentation.remove_slide(self.presentation.active_slide) {
+                        Ok(()) => { self.selected_object = None; self.dirty = true; }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                ui.separator();
+                if ui.button("Text box").clicked() { self.add_text(); }
+                if ui.button("Rectangle").clicked() { self.add_rectangle(); }
+                if ui.button("Delete object").clicked() {
+                    if let Some(id) = self.selected_object.take() {
+                        self.presentation.slides[self.presentation.active_slide].remove_object(id);
+                        self.dirty = true;
+                    }
+                }
+            });
+        });
+
+        egui::SidePanel::left("slide_thumbnails").default_width(170.0).resizable(true).show(ctx, |ui| {
+            ui.heading("Slides");
+            ui.separator();
+            for (index, slide) in self.presentation.slides.iter().enumerate() {
+                let selected = self.presentation.active_slide == index;
+                if ui.selectable_label(selected, format!("{:02}  {}", index + 1, slide.title)).clicked() {
+                    self.presentation.active_slide = index;
+                    self.selected_object = None;
+                }
+            }
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let available = ui.available_size();
+            let scale = (available.x / self.presentation.page_size.width)
+                .min(available.y / self.presentation.page_size.height).max(0.1);
+            let canvas_size = egui::vec2(self.presentation.page_size.width * scale, self.presentation.page_size.height * scale);
+            ui.vertical_centered(|ui| {
+                let (canvas, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
+                let painter = ui.painter_at(canvas);
+                painter.rect_filled(canvas, 2.0, egui::Color32::WHITE);
+                painter.rect_stroke(canvas, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(190)), egui::StrokeKind::Inside);
+
+                let slide_index = self.presentation.active_slide;
+                let slide = &self.presentation.slides[slide_index];
+                let mut moves = Vec::new();
+                for object in &slide.objects {
+                    let bounds = object.bounds;
+                    let rect = egui::Rect::from_min_size(
+                        canvas.min + egui::vec2(bounds.x * scale, bounds.y * scale),
+                        egui::vec2(bounds.width * scale, bounds.height * scale),
+                    );
+                    let id = egui::Id::new(("slide_object", slide.id, object.id));
+                    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+                    if response.clicked() { self.selected_object = Some(object.id); }
+                    if response.dragged() {
+                        moves.push((object.id, Rect {
+                            x: (bounds.x + response.drag_delta().x / scale).max(0.0),
+                            y: (bounds.y + response.drag_delta().y / scale).max(0.0),
+                            width: bounds.width, height: bounds.height,
+                        }));
+                    }
+                    match &object.object {
+                        SlideObject::TextBox { text, font_size, bold, italic } => {
+                            let mut style = egui::RichText::new(text).size(font_size * scale)
+                                .color(egui::Color32::from_rgb(25, 25, 35));
+                            if *bold { style = style.strong(); }
+                            if *italic { style = style.italics(); }
+                            painter.text(rect.left_top(), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(font_size * scale), egui::Color32::from_rgb(25, 25, 35));
+                            let _ = style;
+                        }
+                        SlideObject::Rectangle { fill, outline, outline_width } => {
+                            painter.rect_filled(rect, 0.0, parse_color(fill));
+                            painter.rect_stroke(rect, 0.0, egui::Stroke::new(outline_width * scale, parse_color(outline)), egui::StrokeKind::Inside);
+                        }
+                        SlideObject::Ellipse { fill, outline, outline_width } => {
+                            painter.circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, parse_color(fill));
+                            painter.circle_stroke(rect.center(), rect.width().min(rect.height()) / 2.0, egui::Stroke::new(outline_width * scale, parse_color(outline)));
+                        }
+                        SlideObject::Image { alt_text, .. } => {
+                            painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("Image: {alt_text}"), egui::FontId::proportional(16.0), egui::Color32::DARK_GRAY);
+                        }
+                    }
+                    if self.selected_object == Some(object.id) {
+                        painter.rect_stroke(rect.expand(2.0), 0.0, egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+                    }
+                }
+                for (id, bounds) in moves {
+                    if let Err(error) = self.presentation.slides[slide_index].move_object(id, bounds) {
+                        self.status = error.to_string();
+                    } else { self.dirty = true; }
+                }
+            });
+        });
+
+        egui::TopBottomPanel::bottom("slides_status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.status);
+                ui.separator();
+                ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
+                ui.separator();
+                ui.label("Offline · Local file");
+            });
+        });
+    }
+}
+
+fn parse_color(value: &str) -> egui::Color32 {
+    let hex = value.trim_start_matches('#');
+    if hex.len() == 6 {
+        if let Ok(rgb) = u32::from_str_radix(hex, 16) {
+            return egui::Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+        }
+    }
+    egui::Color32::LIGHT_GRAY
+}
+
+pub fn launch() -> eframe::Result<()> {
+    let report = office_ui::runtime::StartupReport::initialize("StrudelSlides")
+        .unwrap_or_else(|error| panic!("[StrudelSlides] startup failed: {error}"));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([900.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native("StrudelSlides", options, Box::new(move |context| {
+        office_ui::apply_theme_mode(&context.egui_ctx, report.settings.theme);
+        office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Slides);
+        Ok(Box::new(SlidesApp::new(report)))
+    }))
+}
