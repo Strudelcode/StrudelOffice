@@ -1,0 +1,369 @@
+use crate::document::{Document, DocumentError};
+use eframe::egui;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Locale { English, German, Italian }
+
+struct Labels {
+    file: &'static str,
+    new: &'static str,
+    open: &'static str,
+    save: &'static str,
+    save_as: &'static str,
+    export_txt: &'static str,
+    home: &'static str,
+    insert: &'static str,
+    layout: &'static str,
+    review: &'static str,
+    view: &'static str,
+    font_size: &'static str,
+    zoom: &'static str,
+    words: &'static str,
+    characters: &'static str,
+    lines: &'static str,
+    page: &'static str,
+    unsaved: &'static str,
+    saved: &'static str,
+    offline: &'static str,
+    welcome: &'static str,
+    hint: &'static str,
+    save_error: &'static str,
+    open_error: &'static str,
+    discard_title: &'static str,
+    discard_message: &'static str,
+    cancel: &'static str,
+    discard: &'static str,
+}
+
+impl Labels {
+    fn for_locale(locale: Locale) -> Self {
+        match locale {
+            Locale::English => Self {
+                file:"File", new:"New", open:"Open…", save:"Save", save_as:"Save as…",
+                export_txt:"Export as TXT…", home:"Home", insert:"Insert", layout:"Layout",
+                review:"Review", view:"View", font_size:"Font size", zoom:"Zoom",
+                words:"Words", characters:"Characters", lines:"Lines", page:"Page 1 of 1",
+                unsaved:"Unsaved changes", saved:"All changes saved", offline:"Offline · Stored locally",
+                welcome:"Start writing", hint:"Your document is stored on this device. Use File → Save to keep your work.",
+                save_error:"Could not save the document", open_error:"Could not open the document",
+                discard_title:"Unsaved changes", discard_message:"Your document has unsaved changes. Discard them?",
+                cancel:"Cancel", discard:"Discard",
+            },
+            Locale::German => Self {
+                file:"Datei", new:"Neu", open:"Öffnen…", save:"Speichern", save_as:"Speichern unter…",
+                export_txt:"Als TXT exportieren…", home:"Start", insert:"Einfügen", layout:"Layout",
+                review:"Überprüfen", view:"Ansicht", font_size:"Schriftgröße", zoom:"Zoom",
+                words:"Wörter", characters:"Zeichen", lines:"Zeilen", page:"Seite 1 von 1",
+                unsaved:"Nicht gespeicherte Änderungen", saved:"Alle Änderungen gespeichert",
+                offline:"Offline · Lokal gespeichert", welcome:"Schreib etwas",
+                hint:"Dein Dokument bleibt auf diesem Gerät. Nutze Datei → Speichern, um deine Arbeit zu sichern.",
+                save_error:"Dokument konnte nicht gespeichert werden", open_error:"Dokument konnte nicht geöffnet werden",
+                discard_title:"Ungespeicherte Änderungen", discard_message:"Dein Dokument enthält ungespeicherte Änderungen. Verwerfen?",
+                cancel:"Abbrechen", discard:"Verwerfen",
+            },
+            Locale::Italian => Self {
+                file:"File", new:"Nuovo", open:"Apri…", save:"Salva", save_as:"Salva con nome…",
+                export_txt:"Esporta come TXT…", home:"Home", insert:"Inserisci", layout:"Layout",
+                review:"Revisione", view:"Visualizza", font_size:"Dimensione carattere", zoom:"Zoom",
+                words:"Parole", characters:"Caratteri", lines:"Righe", page:"Pagina 1 di 1",
+                unsaved:"Modifiche non salvate", saved:"Tutte le modifiche salvate",
+                offline:"Offline · Salvato in locale", welcome:"Inizia a scrivere",
+                hint:"Il documento resta su questo dispositivo. Usa File → Salva per conservare il lavoro.",
+                save_error:"Impossibile salvare il documento", open_error:"Impossibile aprire il documento",
+                discard_title:"Modifiche non salvate", discard_message:"Il documento contiene modifiche non salvate. Eliminarle?",
+                cancel:"Annulla", discard:"Elimina",
+            },
+        }
+    }
+}
+
+struct StrudelTextApp {
+    document: Document,
+    current_path: Option<PathBuf>,
+    dirty: bool,
+    locale: Locale,
+    zoom: f32,
+    font_size: f32,
+    status: String,
+    show_file_menu: bool,
+    show_discard_dialog: bool,
+    pending_action: PendingAction,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PendingAction { None, New, Open }
+
+impl Default for StrudelTextApp {
+    fn default() -> Self {
+        Self {
+            document: Document::default(),
+            current_path: None,
+            dirty: false,
+            locale: Locale::English,
+            zoom: 1.0,
+            font_size: 12.0,
+            status: String::new(),
+            show_file_menu: false,
+            show_discard_dialog: false,
+            pending_action: PendingAction::None,
+        }
+    }
+}
+
+impl StrudelTextApp {
+    fn mark_changed(&mut self) { self.dirty = true; }
+
+    fn new_document(&mut self) {
+        self.document = Document::default();
+        self.current_path = None;
+        self.dirty = false;
+        self.status.clear();
+    }
+
+    fn save(&mut self, save_as: bool, labels: &Labels) {
+        let selected = if save_as { None } else { self.current_path.clone() };
+        let path = selected.or_else(|| {
+            rfd::FileDialog::new()
+                .add_filter("StrudelText document", &["stext"])
+                .set_file_name("Document.stext")
+                .save_file()
+        });
+        let Some(path) = path else { return; };
+        match self.document.save_atomic(&path) {
+            Ok(()) => {
+                self.current_path = Some(path);
+                self.dirty = false;
+                self.status = labels.saved.to_owned();
+            }
+            Err(error) => self.status = format!("{}: {error}", labels.save_error),
+        }
+    }
+
+    fn open(&mut self, labels: &Labels) {
+        let path = rfd::FileDialog::new()
+            .add_filter("StrudelText document", &["stext"])
+            .add_filter("Text file", &["txt"])
+            .pick_file();
+        let Some(path) = path else { return; };
+        self.open_path(&path, labels);
+    }
+
+    fn open_path(&mut self, path: &Path, labels: &Labels) {
+        let loaded = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) {
+            std::fs::read_to_string(path)
+                .map(|body| Document { body, title: path.file_stem().and_then(|v| v.to_str()).unwrap_or("Document").to_owned(), ..Document::default() })
+                .map_err(|error| DocumentError::Io(error))
+        } else {
+            Document::load(path)
+        };
+        match loaded {
+            Ok(document) => {
+                self.document = document;
+                self.current_path = Some(path.to_path_buf());
+                self.dirty = false;
+                self.status = labels.saved.to_owned();
+            }
+            Err(error) => self.status = format!("{}: {error}", labels.open_error),
+        }
+    }
+
+    fn export_text(&mut self) {
+        let path = rfd::FileDialog::new()
+            .add_filter("Plain text", &["txt"])
+            .set_file_name(format!("{}.txt", self.document.title))
+            .save_file();
+        if let Some(path) = path {
+            match self.document.export_text(&path) {
+                Ok(()) => self.status = format!("Exported {}", path.display()),
+                Err(error) => self.status = error.to_string(),
+            }
+        }
+    }
+
+    fn request_action(&mut self, action: PendingAction) {
+        if self.dirty {
+            self.pending_action = action;
+            self.show_discard_dialog = true;
+        } else {
+            self.perform_action(action);
+        }
+    }
+
+    fn perform_action(&mut self, action: PendingAction) {
+        match action {
+            PendingAction::New => self.new_document(),
+            PendingAction::Open => {
+                let labels = Labels::for_locale(self.locale);
+                self.open(&labels);
+            }
+            PendingAction::None => {}
+        }
+        self.pending_action = PendingAction::None;
+    }
+}
+
+impl eframe::App for StrudelTextApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let labels = Labels::for_locale(self.locale);
+        let accent = egui::Color32::from_rgb(238, 105, 35);
+        let file_name = self.current_path.as_ref()
+            .and_then(|path| path.file_name())
+            .and_then(|name| name.to_str())
+            .unwrap_or("Untitled document")
+            .to_owned();
+
+        egui::TopBottomPanel::top("strudeltext_title").show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.label(egui::RichText::new("StrudelText").strong().size(18.0).color(accent));
+                ui.separator();
+                ui.label(egui::RichText::new(file_name).size(13.0));
+                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("strudeltext_locale")
+                        .selected_text(match self.locale { Locale::English=>"English", Locale::German=>"Deutsch", Locale::Italian=>"Italiano" })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.locale, Locale::English, "English");
+                            ui.selectable_value(&mut self.locale, Locale::German, "Deutsch");
+                            ui.selectable_value(&mut self.locale, Locale::Italian, "Italiano");
+                        });
+                });
+            });
+        });
+
+        egui::TopBottomPanel::top("strudeltext_ribbon").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(self.show_file_menu, labels.file).clicked() {
+                    self.show_file_menu = !self.show_file_menu;
+                }
+                for tab in [labels.home, labels.insert, labels.layout, labels.review, labels.view] {
+                    ui.selectable_label(false, tab);
+                }
+            });
+            ui.separator();
+            if self.show_file_menu {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(labels.new).clicked() { self.request_action(PendingAction::New); self.show_file_menu = false; }
+                    if ui.button(labels.open).clicked() { self.request_action(PendingAction::Open); self.show_file_menu = false; }
+                    if ui.button(labels.save).clicked() { self.save(false, &labels); }
+                    if ui.button(labels.save_as).clicked() { self.save(true, &labels); }
+                    if ui.button(labels.export_txt).clicked() { self.export_text(); }
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(labels.font_size);
+                    egui::ComboBox::from_id_salt("font_size")
+                        .selected_text(format!("{:.0} pt", self.font_size))
+                        .width(76.0)
+                        .show_ui(ui, |ui| {
+                            for size in [9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0] {
+                                ui.selectable_value(&mut self.font_size, size, format!("{size:.0} pt"));
+                            }
+                        });
+                    ui.separator();
+                    ui.label(labels.zoom);
+                    if ui.small_button("−").clicked() { self.zoom = (self.zoom - 0.1).clamp(0.6, 1.8); }
+                    ui.label(format!("{:.0}%", self.zoom * 100.0));
+                    if ui.small_button("+").clicked() { self.zoom = (self.zoom + 0.1).clamp(0.6, 1.8); }
+                    if ui.button(labels.save).clicked() { self.save(false, &labels); }
+                });
+            }
+        });
+
+        egui::CentralPanel::default().frame(egui::Frame::default().fill(egui::Color32::from_rgb(238, 240, 243))).show(ctx, |ui| {
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(28.0);
+                ui.horizontal_centered(|ui| {
+                    ui.add_space(30.0);
+                    let page_width = (794.0 * self.zoom).max(420.0);
+                    let page_height = (1123.0 * self.zoom).max(600.0);
+                    egui::Frame::new()
+                        .fill(egui::Color32::WHITE)
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(218, 220, 224)))
+                        .inner_margin(egui::Margin::same((64.0 * self.zoom) as i8))
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(page_width - 128.0 * self.zoom, page_height - 128.0 * self.zoom));
+                            ui.add(egui::TextEdit::singleline(&mut self.document.title)
+                                .font(egui::FontId::proportional(24.0 * self.zoom))
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Document title"));
+                            ui.add_space(22.0 * self.zoom);
+                            let body_font = egui::FontId::proportional(self.font_size * 96.0 / 72.0 * self.zoom);
+                            let response = ui.add_sized(
+                                egui::vec2(ui.available_width(), ui.available_height()),
+                                egui::TextEdit::multiline(&mut self.document.body)
+                                    .font(body_font)
+                                    .desired_width(f32::INFINITY)
+                                    .frame(false)
+                                    .hint_text(if self.document.body.is_empty() { labels.welcome } else { "" }),
+                            );
+                            if response.changed() { self.mark_changed(); }
+                        });
+                });
+                ui.add_space(28.0);
+            });
+        });
+
+        egui::TopBottomPanel::bottom("strudeltext_status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("{}: {}", labels.words, self.document.word_count()));
+                ui.separator();
+                ui.label(format!("{}: {}", labels.characters, self.document.character_count()));
+                ui.separator();
+                ui.label(format!("{}: {}", labels.lines, self.document.line_count()));
+                ui.separator();
+                ui.label(labels.page);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(if self.dirty { labels.unsaved } else { labels.saved }).small());
+                    ui.separator();
+                    ui.label(egui::RichText::new(labels.offline).small().weak());
+                });
+            });
+            if !self.status.is_empty() { ui.label(egui::RichText::new(&self.status).small()); }
+        });
+
+        if self.show_discard_dialog {
+            egui::Window::new(labels.discard_title)
+                .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(labels.discard_message);
+                    ui.horizontal(|ui| {
+                        if ui.button(labels.cancel).clicked() {
+                            self.show_discard_dialog = false;
+                            self.pending_action = PendingAction::None;
+                        }
+                        if ui.button(labels.discard).clicked() {
+                            let action = self.pending_action;
+                            self.show_discard_dialog = false;
+                            self.perform_action(action);
+                        }
+                    });
+                });
+        }
+
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::S)) {
+            self.save(false, &labels);
+        }
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::N)) {
+            self.request_action(PendingAction::New);
+        }
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::O)) {
+            self.request_action(PendingAction::Open);
+        }
+    }
+}
+
+pub fn launch() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("StrudelText")
+            .with_inner_size([1280.0, 860.0])
+            .with_min_inner_size([900.0, 650.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "StrudelText",
+        options,
+        Box::new(|_context| Ok(Box::<StrudelTextApp>::default())),
+    )
+}
