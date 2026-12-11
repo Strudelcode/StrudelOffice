@@ -478,7 +478,10 @@ impl eframe::App for SheetsApp {
                 self.selected_cell = (1, 1);
                 self.formula_edit.clear();
                 self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = 0;
                 self.name_box = "A1".into();
+                self.sheet_name_edit_index = 0;
+                self.sheet_name_edit = "Sheet1".into();
                 self.undo.clear();
                 self.redo.clear();
                 self.dirty = false;
