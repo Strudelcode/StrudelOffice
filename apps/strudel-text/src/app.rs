@@ -536,11 +536,12 @@ impl StrudelTextApp {
     }
 
     fn open_path(&mut self, path: &Path, labels: &Labels) {
-        let loaded = if path
-            .extension()
-            .and_then(|ext| ext.to_str())
-             .is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
-        {
+        let is_plain_text = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("txt")
+                || ext.eq_ignore_ascii_case("md")
+                || ext.eq_ignore_ascii_case("markdown")
+        });
+        let loaded = if is_plain_text {
             std::fs::read_to_string(path)
                 .map(|body| Document {
                     body,
@@ -559,11 +560,7 @@ impl StrudelTextApp {
             Ok(document) => {
                 self.document = document;
                 self.reset_history();
-                self.current_path = if path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
-                {
+                self.current_path = if is_plain_text {
                     None
                 } else {
                     Some(path.to_path_buf())
