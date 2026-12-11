@@ -8,7 +8,8 @@
 - [x] Add first-pass English, German and Italian strings.
 - [x] Add word, character and line counters, zoom and font-size display.
 - [ ] Verify file replacement behavior on Windows and Linux CI.
-- [ ] Add model-level undo/redo transactions.
+- [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.
+- [x] Add regression tests for undo, redo, branch invalidation and history bounds.
 - [ ] Add recovery snapshots and recent documents.
 - [ ] Add cursor/selection model independent from egui TextEdit.
 
