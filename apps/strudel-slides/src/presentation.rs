@@ -77,6 +77,13 @@ impl Slide {
         Ok(())
     }
 
+    pub fn send_to_back(&mut self, id: u64) -> Result<(), PresentationError> {
+        let index = self.objects.iter().position(|object| object.id == id).ok_or(PresentationError::ObjectNotFound)?;
+        let object = self.objects.remove(index);
+        self.objects.insert(0, object);
+        Ok(())
+    }
+
     pub fn bring_to_front(&mut self, id: u64) -> Result<(), PresentationError> {
         let index = self.objects.iter().position(|object| object.id == id).ok_or(PresentationError::ObjectNotFound)?;
         let object = self.objects.remove(index);
@@ -267,6 +274,8 @@ mod tests {
         let second = slide.add_object(bounds, SlideObject::Ellipse { fill: "#eee".into(), outline: "#111".into(), outline_width: 2.0 }).unwrap();
         slide.bring_to_front(first).unwrap();
         assert_eq!(slide.objects.last().unwrap().id, first);
+        slide.send_to_back(first).unwrap();
+        assert_eq!(slide.objects.first().unwrap().id, first);
         slide.move_object(second, Rect { x: 10.0, y: 10.0, width: 50.0, height: 50.0 }).unwrap();
         assert!(slide.remove_object(first));
         assert!(!slide.remove_object(first));
