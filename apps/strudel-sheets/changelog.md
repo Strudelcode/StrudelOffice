@@ -5,3 +5,9 @@
 - Added initial interactive spreadsheet grid (12 columns × 40 rows), sheet creation/switching, cell editing, formula result display, open/save/save-as and cell-level undo/redo.
 - Added versioned workbook serialization and safe shared file persistence.
 - Added arithmetic formulas with precedence, parentheses, unary operators and cell references; explicit division-by-zero, circular-reference and invalid-value errors.
+
+- Added SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER formula functions, including bounded range references.
+- Added an editable formula bar and cell-address navigation box.
+- Added basic keyboard navigation, single-cell copy, bounded TSV paste and a capped cell-edit history.
+- Added worksheet rename/removal and recent workbook reopen/clear-history controls.
+- Protected unsaved workbook changes before opening another workbook or replacing a worksheet from CSV.
