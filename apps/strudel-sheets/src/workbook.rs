@@ -35,15 +35,13 @@ impl Worksheet {
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
         let key = normalize_address(address)?;
-        if matches!(input, CellInput::Blank) {
-            self.cells.remove(&key);
-        } else {
-            if let CellInput::Number(value) = input {
+        match input {
+            CellInput::Blank => { self.cells.remove(&key); }
+            CellInput::Number(value) => {
                 if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
                 self.cells.insert(key, Cell { input: CellInput::Number(value) });
-            } else {
-                self.cells.insert(key, Cell { input });
             }
+            other => { self.cells.insert(key, Cell { input: other }); }
         }
         Ok(())
     }
