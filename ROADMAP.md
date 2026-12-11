@@ -6,8 +6,9 @@ This roadmap is ordered by dependency. Dates are intentionally not promised.
 - [x] Define product vision, app names and project rules.
 - [x] Define Rust-only, offline-first and no-AI requirements.
 - [x] Define workspace boundaries and application scopes.
-- [ ] Create Cargo workspace and three runnable app shells.
-- [ ] Add CI for formatting, clippy, tests, localization and license checks.
+- [x] Create Cargo workspace and three runnable app shells.
+- [x] Add CI for formatting, workspace checks, tests and Clippy.
+- [ ] Add localization validation, dependency/license audit and security scanning.
 - [x] Validate UI framework with a Rust-native eframe prototype.
 - [x] Add Windows, macOS and Linux CI matrix for formatting, workspace checks, tests and Clippy.
 - [x] Add native-runner portable binary build workflow for all three desktop OS families.
