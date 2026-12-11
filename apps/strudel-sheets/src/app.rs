@@ -368,7 +368,7 @@ impl eframe::App for SheetsApp {
             ui.separator();
             ui.horizontal(|ui| {
                 let name_response = ui.add_sized([72.0, 26.0], egui::TextEdit::singleline(&mut self.name_box).hint_text("A1"));
-                if name_response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                if name_response.lost_focus() {
                     match parse_cell_address(&self.name_box) {
                         Some((row, column)) => {
                             self.selected_cell = (row, column);
