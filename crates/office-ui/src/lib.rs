@@ -284,3 +284,16 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
         Box::new(|creation_context| Ok(Box::new(OfficeShell::new(creation_context, kind)))),
     )
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_app_keeps_its_own_brand_accent() {
+        assert_eq!(AppKind::Text.accent_color(), egui::Color32::from_rgb(238, 105, 35));
+        assert_eq!(AppKind::Sheets.accent_color(), egui::Color32::from_rgb(32, 180, 95));
+        assert_eq!(AppKind::Slides.accent_color(), egui::Color32::from_rgb(112, 78, 225));
+    }
+}
