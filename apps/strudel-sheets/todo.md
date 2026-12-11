@@ -59,3 +59,4 @@ Formula results must be deterministic and tested. Never display a successful cal
 - Recent-workbook menu with reopen and clear-history actions.
 - CSV import/export toolbar actions for the active worksheet; importing is blocked while unsaved workbook changes exist.
 - [ ] Verify keyboard shortcuts, formula bar, range functions, TSV clipboard, recent-file actions and worksheet lifecycle on a compiled build.
+- [ ] Verify selected-cell block viewport, formula/name-box focus commits and formula refresh when switching worksheets.
