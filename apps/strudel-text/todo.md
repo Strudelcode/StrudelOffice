@@ -1,52 +1,68 @@
 # StrudelText TODO
 
-## P0 — First reliable editor
-- [x] Add a Rust-native application entry point separate from the generic shell.
+Follow this order. StrudelText must first start reliably, load its resources and protect files before advanced Word-style editing is added.
+
+## Phase 0 — App startup and loading
+- [x] Add Rust application entry point.
+- [ ] Verify startup on Windows, macOS and Linux.
+- [ ] Use shared startup/runtime initialization for logging, settings, paths, localization, theme and document services.
+- [ ] Load original StrudelText logo, app icon and bundled resources; show a useful error if a required resource is missing.
+- [ ] Add first-run welcome screen and recent documents.
+- [ ] Add About/version information and startup diagnostics.
+- [ ] Add GUI smoke test that launches StrudelText and checks the main window.
+
+## Phase 1 — Reliable document lifecycle
 - [x] Add versioned document data and serialization tests.
-- [x] Add local open/save and plain-text import/export.
+- [x] Add local open/save and plain-text import/export prototype.
 - [x] Add size guard, typed errors and temporary-file save flow.
-- [x] Add first-pass English, German and Italian strings.
-- [x] Add word, character and line counters, zoom and font-size display.
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
-- [x] Derive page content dimensions from the selected paper size and configured margins.
-- [x] Add cross-platform regression tests for replacing an existing file and preserving it after invalid save attempts.
-- [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.
-- [x] Coalesce undo snapshots during continuous typing and enforce a 32 MiB history budget.
-- [x] Cache word/character/line counts and refresh after an idle interval instead of recalculating every frame.
-- [x] Add regression tests for undo, redo, branch invalidation and history bounds.
-- [ ] Add recovery snapshots and recent documents.
-- [ ] Add cursor/selection model independent from egui TextEdit.
+- [ ] Integrate with shared file service and platform-specific document paths.
+- [ ] Add recent files and reopen-last-document.
+- [ ] Add autosave/recovery snapshots and crash recovery.
+- [ ] Add unsaved-change protection on close/new/open.
+- [ ] Test read-only files, invalid files, interrupted writes, disk-full and permissions.
 
-## P1 — Rich text and layout
-- [ ] Replace the contiguous text buffer with a rope or piece-table model and incremental editing commands.
-- [ ] Add viewport-based line rendering and incremental page-layout invalidation.
-- [ ] Structured paragraphs/runs with character and paragraph styles.
-- [ ] Selection-aware bold, italic, underline, color and font-family commands.
-- [ ] Named styles and style inheritance.
-- [ ] Bullets, numbering, indentation, tabs and paragraph spacing.
-- [ ] Real page geometry, page breaks, pagination and rulers.
-- [ ] Headers, footers and page numbering.
-- [x] Literal find/replace dialog with Ctrl/Cmd+H and replace-all undo support.
-- [ ] Selection-aware next/previous match navigation and navigation pane.
+## Phase 2 — Basic editing reliability
+- [x] Add word, character and line counters, zoom and font-size display.
+- [x] Add bounded undo/redo history with typing coalescing and memory budget.
+- [x] Add literal find/replace with undo support.
+- [ ] Add independent cursor and selection model.
+- [ ] Add keyboard navigation, selection, clipboard and multi-cursor-safe editing commands.
+- [ ] Add command-based undo/redo independent of UI widget state.
+- [ ] Add robust large-document tests and performance baselines.
 
-## P2 — Document objects
-- [ ] Tables with row/column/cell editing and styles.
-- [ ] Images with crop, anchor, wrap, alt text and captions.
-- [ ] Shapes, text boxes, hyperlinks, bookmarks and fields.
-- [ ] Footnotes, endnotes, equations and symbols.
+## Phase 3 — Word document engine
+- [ ] Replace contiguous text buffer with rope/piece-table storage.
+- [ ] Add structured paragraphs, text runs and character/paragraph styles.
+- [ ] Add selection-aware bold, italic, underline, color and font-family commands.
+- [ ] Add named styles, style inheritance, headings and theme fonts.
+- [ ] Add bullets, numbering, indentation, tabs and paragraph spacing.
+- [ ] Add incremental line layout and viewport-based rendering.
+- [ ] Add real pagination, page breaks, rulers and multi-page navigation.
+- [ ] Add headers, footers and page numbering.
 
-## P3 — Interoperability and output
-- [ ] TXT/RTF compatibility fixtures.
-- [ ] DOCX import/export and unknown-part preservation.
-- [ ] ODT import/export.
-- [ ] PDF export and print preview.
-- [ ] Platform printing and document metadata inspection.
+## Phase 4 — Document objects and authoring
+- [ ] Add tables with row/column/cell editing and styles.
+- [ ] Add images with crop, anchor, wrap, alt text and captions.
+- [ ] Add shapes, text boxes, hyperlinks, bookmarks and fields.
+- [ ] Add footnotes, endnotes, equations and symbols.
+- [ ] Add table of contents, index, citations and cross-references.
+- [ ] Add comments, tracked changes and document comparison.
 
-## P4 — Professional authoring
-- [ ] Table of contents, index, citations and cross-references.
-- [ ] Comments, tracked changes and document comparison.
-- [ ] Offline spell-check dictionaries and accessibility audit.
-- [ ] Templates, themes and document inspector.
+## Phase 5 — Formats and output
+- [ ] Add robust TXT/RTF compatibility fixtures.
+- [ ] Add DOCX import/export and unknown-part preservation.
+- [ ] Add ODT import/export.
+- [ ] Add PDF export, print preview and platform printing.
+- [ ] Add document metadata inspection and compatibility reports.
+- [ ] Add round-trip and malformed-file regression corpus.
+
+## Phase 6 — Professional polish
+- [ ] Add offline spell-check dictionaries.
+- [ ] Add templates, themes and document inspector.
+- [ ] Complete accessibility and keyboard-only audit.
+- [ ] Benchmark 1-page, 100-page and 500-page documents.
+- [ ] Complete en/de/it localization and feature documentation.
 
 ## Acceptance rule
-A task is complete only when it works in the running app, persists through save/reopen, has en/de/it strings and automated regression tests. The analysis file defines the target; this checklist tracks actual implementation.
+A task is complete only when it works in the running app, persists through save/reopen, has en/de/it strings where user-facing, handles errors and has automated regression coverage.
