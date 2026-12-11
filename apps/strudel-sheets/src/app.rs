@@ -376,6 +376,7 @@ impl eframe::App for SheetsApp {
                 ui.separator();
                 ui.label(egui::RichText::new(self.cell_value_label()).color(accent).strong());
             });
+            ui.label(egui::RichText::new("Functions: SUM · AVERAGE · MIN · MAX · COUNT · ABS · ROUND · SQRT · POWER").weak().small());
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
