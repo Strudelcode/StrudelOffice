@@ -1,5 +1,6 @@
+pub mod app;
 pub mod presentation;
 
 fn main() {
-    office_ui::launch(office_ui::AppKind::Slides).expect("StrudelSlides failed to start");
+    app::launch().expect("StrudelSlides failed to start");
 }
