@@ -1,5 +1,6 @@
+pub mod app;
 pub mod workbook;
 
 fn main() {
-    office_ui::launch(office_ui::AppKind::Sheets).expect("StrudelSheets failed to start");
+    app::launch().expect("StrudelSheets failed to start");
 }
