@@ -157,6 +157,41 @@ impl Document {
         Ok(())
     }
 
+    pub fn export_html(&self, path: &Path) -> Result<(), DocumentError> {
+        fn escape_html(value: &str) -> String {
+            value.chars().map(|character| match character {
+                '&' => "&amp;".to_owned(),
+                '<' => "&lt;".to_owned(),
+                '>' => "&gt;".to_owned(),
+                '"' => "&quot;".to_owned(),
+                '\'' => "&#39;".to_owned(),
+                other => other.to_string(),
+            }).collect()
+        }
+
+        self.validate()?;
+        let title = escape_html(&self.title);
+        let body = escape_html(&self.body);
+        let family = match self.body_font {
+            BodyFont::Proportional => "Arial, Helvetica, sans-serif",
+            BodyFont::Monospace => "Consolas, monospace",
+        };
+        let html = format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>body{{max-width:800px;margin:48px auto;padding:0 24px;color:#202124;font-family:{family};font-size:{size}pt;line-height:1.55}}h1{{font-size:1.8em}}main{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>\n</head>\n<body>\n<h1>{title}</h1>\n<main>{body}</main>\n</body>\n</html>\n",
+            size = self.font_size_pt,
+        );
+        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut temporary = tempfile::Builder::new()
+            .prefix(".strudeltext-html-")
+            .tempfile_in(parent)
+            .map_err(DocumentError::Io)?;
+        temporary.write_all(html.as_bytes()).map_err(DocumentError::Io)?;
+        temporary.as_file().sync_all().map_err(DocumentError::Io)?;
+        temporary.persist(path).map_err(|error| DocumentError::Io(error.error))?;
+        Ok(())
+    }
+
     pub fn export_text(&self, path: &Path) -> Result<(), DocumentError> {
         std::fs::write(path, self.body.as_bytes()).map_err(DocumentError::Io)
     }
@@ -348,6 +383,23 @@ mod tests {
 
         let loaded = Document::load(&path).expect("original file should remain readable");
         assert_eq!(loaded, original);
+    }
+
+    #[test]
+    fn html_export_escapes_markup_and_preserves_line_breaks() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("export.html");
+        let document = Document {
+            title: "A <safe> & title".to_owned(),
+            body: "<script>alert('x')</script>\nSecond line".to_owned(),
+            ..Document::default()
+        };
+        document.export_html(&path).expect("HTML should export");
+        let html = std::fs::read_to_string(path).expect("HTML should be readable");
+        assert!(html.contains("A &lt;safe&gt; &amp; title"));
+        assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"));
+        assert!(html.contains("Second line"));
+        assert!(!html.contains("<script>"));
     }
 
     #[test]
