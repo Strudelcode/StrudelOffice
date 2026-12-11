@@ -41,6 +41,7 @@ impl Worksheet {
                 if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
                 self.cells.insert(key, Cell { input: CellInput::Number(value) });
             }
+            CellInput::Formula(formula) if formula.len() > 8_192 => return Err(FormulaError::InvalidFormula),
             other => { self.cells.insert(key, Cell { input: other }); }
         }
         Ok(())
