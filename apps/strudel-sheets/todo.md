@@ -15,30 +15,30 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.
 - [ ] Connect save/open to the spreadsheet window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
-- [ ] Add recent workbooks and reopen-last-session.
+- [ ] Add reopen-last-session and test recent-workbook recovery (recent-file reopen and clear-history controls are implemented; execution is pending).
 - [ ] Add file validation, size limits and useful error messages.
 - [ ] Test corrupted, read-only, interrupted and large workbook files.
 
 ## Phase 2 — Core spreadsheet engine
 - [ ] Implement cells, ranges, rows, columns and styles.
 - [x] Add initial editable grid, cell selection and 12-column/40-row viewport.
-- [ ] Add keyboard navigation, selection ranges and clipboard.
+- [ ] Add range selection and robust multi-cell clipboard integration (single-cell copy, TSV paste and basic navigation are implemented; verification pending).
 - [x] Add cell-level undo/redo command history to the grid editor.
 - [ ] Add bounded/coalesced undo history for multi-cell operations and formatting.
 - [x] Implement arithmetic formula parser with precedence, parentheses, unary operators and cell references.
 - [x] Detect circular references, division by zero, invalid references and text arithmetic.
-- [ ] Add formula bar and expand tokenizer/parser for ranges and functions.
+- [ ] Verify formula bar, range references and common formula functions with passing tests (implementation and regression tests are present).
 - [ ] Implement arithmetic, cell references and dependency graph.
 - [ ] Implement deterministic recalculation and common error values.
 - [ ] Add formula engine unit and property tests.
 
 ## Phase 3 — Everyday spreadsheet workflows
 - [ ] Relative, absolute and mixed references.
-- [ ] Common math, logical, text, date/time, statistical and lookup functions.
+- [ ] Add logical, text, date/time and lookup functions; common math/statistical functions SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER are implemented with tests pending.
 - [ ] Number formats, borders, fills, alignment and conditional formatting.
-- [ ] Multiple sheets, row/column operations and freeze panes.
+- [ ] Add row/column operations and freeze panes (multiple-sheet add, rename and removal controls are implemented; verification pending).
 - [ ] Sorting, filtering, tables, named ranges and data validation.
-- [ ] CSV import/export and initial XLSX/ODS support.
+- [ ] Verify CSV import/export tests; implement XLSX/ODS support.
 - [ ] Charts, print setup and PDF export.
 
 ## Phase 4 — Advanced analysis and compatibility
@@ -50,3 +50,11 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Acceptance rule
 Formula results must be deterministic and tested. Never display a successful calculation for an unsupported or invalid formula. A feature must save and reopen correctly.
+
+## Implemented in the current development branch (verification pending)
+- Formula bar with cell-address jump box and direct value/formula editing.
+- Common aggregate and scalar math functions, including bounded cell-range evaluation.
+- Basic arrow/Tab/Enter navigation, single-cell copy and bounded TSV paste; edit history is capped at 500 cell changes.
+- Worksheet rename/removal with a one-sheet minimum and active-index correction.
+- Recent-workbook menu with reopen and clear-history actions.
+- CSV import/export toolbar actions for the active worksheet; importing is blocked while unsaved workbook changes exist.
