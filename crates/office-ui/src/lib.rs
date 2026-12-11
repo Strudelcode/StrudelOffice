@@ -219,7 +219,7 @@ impl eframe::App for OfficeShell {
                     if selected {
                         ui.painter().line_segment(
                             [response.rect.left_bottom(), response.rect.right_bottom()],
-                            egui::Stroke::new(2.0, accent),
+                            egui::Stroke::new(2.0_f32, accent),
                         );
                     }
                 }
