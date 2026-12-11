@@ -27,4 +27,5 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added local recovery autosaves after editing pauses, a startup recovery/discard prompt and cleanup after successful saves or new documents.
 - Added a recent-document list to the File workspace; reopening a recent file now respects unsaved-change protection.
 - Added custom page width/height controls and portrait/landscape swapping; custom dimensions are no longer mislabeled as Letter.
+- Added persistent document-wide Sans serif/Monospace and font-size defaults, with backward-compatible defaults for existing .stext documents.
 - Added recording of saved and opened documents to the shared recent-file history.
