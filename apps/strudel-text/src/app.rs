@@ -419,7 +419,7 @@ impl eframe::App for StrudelTextApp {
                             egui::Frame::new()
                                 .fill(egui::Color32::WHITE)
                                 .stroke(egui::Stroke::new(
-                                    1.0,
+                                    1.0_f32,
                                     egui::Color32::from_rgb(218, 220, 224),
                                 ))
                                 .inner_margin(egui::Margin::same((64.0 * self.zoom) as i8))
@@ -438,6 +438,7 @@ impl eframe::App for StrudelTextApp {
                                         self.mark_changed();
                                     }
                                     ui.add_space(22.0 * self.zoom);
+                                    let body_is_empty = self.document.body.is_empty();
                                     let body_font = egui::FontId::proportional(
                                         self.font_size * 96.0 / 72.0 * self.zoom,
                                     );
@@ -447,7 +448,7 @@ impl eframe::App for StrudelTextApp {
                                             .font(body_font)
                                             .desired_width(f32::INFINITY)
                                             .frame(false)
-                                            .hint_text(if self.document.body.is_empty() {
+                                            .hint_text(if body_is_empty {
                                                 labels.welcome
                                             } else {
                                                 ""
