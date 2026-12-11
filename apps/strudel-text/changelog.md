@@ -15,3 +15,4 @@
 
 ## Compatibility note
 This is an early plain-text editing slice. Rich-text formatting, true page layout and Microsoft Office file compatibility are not implemented yet.
+- Added strict native-document validation for metadata, text size, page dimensions and margins on load/save.\n
