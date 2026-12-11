@@ -17,11 +17,11 @@ Professional, restrained and desktop-first. The document canvas is the primary s
 ## Application accents
 
 Use restrained, distinct accents for application identity:
-- StrudelText: blue.
-- StrudelSheets: green.
-- StrudelSlides: warm orange.
+- StrudelText: orange (matching its supplied logo).
+- StrudelSheets: green (matching its supplied logo).
+- StrudelSlides: violet (matching its supplied logo).
 
-Accents must not replace semantic colors or reduce accessibility.
+Accents must not replace semantic colors or reduce accessibility. Use accents only for app identity and restrained interaction states, not as large background fills. Keep the shared base surfaces neutral.
 
 ## Interaction
 
