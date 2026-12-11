@@ -343,8 +343,12 @@ impl eframe::App for SlidesApp {
             }
         }
 
+        let metadata_slide_index = self.presentation.active_slide;
+        let mut metadata_before = None;
+        let mut metadata_changed = false;
         egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(125.0).show(ctx, |ui| {
-            let slide = &mut self.presentation.slides[self.presentation.active_slide];
+            let slide = &mut self.presentation.slides[metadata_slide_index];
+            metadata_before = Some(slide.clone());
             let mut changed = false;
             ui.horizontal(|ui| {
                 ui.label("Slide title");
@@ -355,8 +359,18 @@ impl eframe::App for SlidesApp {
             });
             ui.label("Speaker notes");
             changed |= ui.add(egui::TextEdit::multiline(&mut slide.notes).desired_rows(3).hint_text("Notes for the presenter…")).changed();
-            if changed { self.dirty = true; }
+            metadata_changed = changed;
         });
+        if metadata_changed {
+            if let Some(before) = metadata_before {
+                let mut previous = self.presentation.clone();
+                previous.slides[metadata_slide_index] = before;
+                self.undo.push(previous);
+                if self.undo.len() > 50 { self.undo.remove(0); }
+                self.redo.clear();
+                self.dirty = true;
+            }
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             let available = ui.available_size();
