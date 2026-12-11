@@ -337,7 +337,7 @@ impl<'a> Parser<'a> {
                             let end_column = self.identifier()?;
                             let end_address = self.reference_address_after_column(&end_column)?;
                             values.extend(self.range_values(&address, &end_address)?);
-                        } else {
+                        } else if !matches!(self.sheet.input(&address)?, CellInput::Blank | CellInput::Text(_)) {
                             values.push(self.evaluate_reference(&address)?);
                         }
                     } else {
