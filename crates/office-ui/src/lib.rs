@@ -239,8 +239,7 @@ impl eframe::App for OfficeShell {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let copy = Copy::for_locale(self.locale);
         let accent = self.kind.accent_color();
-        let old_language = self.settings.language;
-        let old_theme = self.settings.theme;
+        let old_settings = self.settings.clone();
         let tabs = self.kind.tabs(self.locale);
 
         egui::TopBottomPanel::top("title_bar").show(ctx, |ui| {
@@ -313,19 +312,12 @@ impl eframe::App for OfficeShell {
             });
         }
 
-        if old_language != self.settings.language {
-            self.locale = match self.settings.language {
-                Language::English => Locale::English,
-                Language::German => Locale::German,
-                Language::Italian => Locale::Italian,
-            };
-        }
         self.settings.language = match self.locale {
             Locale::English => Language::English,
             Locale::German => Language::German,
             Locale::Italian => Language::Italian,
         };
-        if old_language != self.settings.language || old_theme != self.settings.theme {
+        if old_settings != self.settings {
             let _ = runtime::save_settings(&self.paths.settings_file, &self.settings);
             apply_theme_mode(ctx, self.settings.theme);
             apply_theme(ctx, self.kind);
