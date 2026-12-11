@@ -61,6 +61,35 @@ impl SlidesApp {
         }
     }
 
+    fn open_recent(&mut self, path: PathBuf) {
+        if self.dirty {
+            self.status = "Save the current presentation before opening a recent file".into();
+            return;
+        }
+        match Presentation::load(&path) {
+            Ok(presentation) => {
+                self.presentation = presentation;
+                self.undo.clear();
+                self.redo.clear();
+                self.current_path = Some(path.clone());
+                self.selected_object = None;
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Could not open recent presentation: {error}"),
+        }
+    }
+
+    fn clear_recent(&mut self) {
+        self.recent.clear();
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not clear recent files: {error}");
+        } else {
+            self.status = "Recent presentation history cleared".into();
+        }
+    }
+
     fn record_recent(&mut self, path: &std::path::Path) {
         self.recent.record_open(path);
         if let Err(error) = self.recent.save_atomic(&self.recent_path) {
@@ -173,6 +202,16 @@ impl eframe::App for SlidesApp {
         egui::TopBottomPanel::top("slides_toolbar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Open").clicked() { self.open(); }
+                egui::ComboBox::from_id_salt("recent_presentations").selected_text("Recent")
+                    .show_ui(ui, |ui| {
+                        for entry in self.recent.entries.clone() {
+                            if ui.selectable_label(false, entry.display_name()).clicked() {
+                                self.open_recent(entry.path);
+                            }
+                        }
+                        if self.recent.entries.is_empty() { ui.label("No recent presentations"); }
+                        if ui.button("Clear history").clicked() { self.clear_recent(); }
+                    });
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
