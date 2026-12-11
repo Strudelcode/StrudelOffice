@@ -56,3 +56,4 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - Reopen recent presentations and clear recent history.
 - Protect unsaved presentation changes when opening another file.
 - [ ] Verify keyboard shortcuts, recent-file actions, metadata editing and undo snapshots on a compiled build.
+- [ ] Verify custom slide dimensions and metadata undo on a compiled build.
