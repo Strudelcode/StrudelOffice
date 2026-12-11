@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::Path;
 
 pub const DOCUMENT_FORMAT_VERSION: u32 = 1;
@@ -79,17 +80,15 @@ impl Document {
             return Err(DocumentError::TooLarge);
         }
 
-        let file_name = path.file_name()
-            .ok_or_else(|| DocumentError::InvalidPath)?;
-        let mut temporary_name = file_name.to_os_string();
-        temporary_name.push(".tmp");
-        let temporary_path = path.with_file_name(temporary_name);
-
-        std::fs::write(&temporary_path, bytes).map_err(DocumentError::Io)?;
-        if let Err(error) = std::fs::rename(&temporary_path, path) {
-            let _ = std::fs::remove_file(&temporary_path);
-            return Err(DocumentError::Io(error));
-        }
+        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut temporary = tempfile::Builder::new()
+            .prefix(".strudeltext-save-")
+            .tempfile_in(parent)
+            .map_err(DocumentError::Io)?;
+        temporary.write_all(&bytes).map_err(DocumentError::Io)?;
+        temporary.as_file().sync_all().map_err(DocumentError::Io)?;
+        temporary.persist(path).map_err(|error| DocumentError::Io(error.error))?;
         Ok(())
     }
 
