@@ -10,13 +10,13 @@
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
 - [x] Derive page content dimensions from the selected paper size and configured margins.
 - [x] Add cross-platform regression tests for replacing an existing file and preserving it after invalid save attempts.
-- [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.
+- [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.\n- [x] Coalesce undo snapshots during continuous typing and enforce a 32 MiB history budget.\n- [x] Cache word/character/line counts and refresh after an idle interval instead of recalculating every frame.
 - [x] Add regression tests for undo, redo, branch invalidation and history bounds.
 - [ ] Add recovery snapshots and recent documents.
 - [ ] Add cursor/selection model independent from egui TextEdit.
 
 ## P1 — Rich text and layout
-- [ ] Structured paragraphs/runs with character and paragraph styles.
+- [ ] Replace the contiguous text buffer with a rope or piece-table model and incremental editing commands.\n- [ ] Add viewport-based line rendering and incremental page-layout invalidation.\n- [ ] Structured paragraphs/runs with character and paragraph styles.
 - [ ] Selection-aware bold, italic, underline, color and font-family commands.
 - [ ] Named styles and style inheritance.
 - [ ] Bullets, numbering, indentation, tabs and paragraph spacing.
