@@ -204,12 +204,14 @@ impl<'a> Parser<'a> {
     fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<String>) -> Self {
         Self { bytes: formula.as_bytes(), position: usize::from(formula.starts_with('=')), sheet, visiting }
     }
+
     fn parse(mut self) -> Result<f64, FormulaError> {
         let value = self.expression()?;
         self.whitespace();
         if self.position != self.bytes.len() { return Err(FormulaError::InvalidFormula); }
         if value.is_finite() { Ok(value) } else { Err(FormulaError::InvalidNumber) }
     }
+
     fn expression(&mut self) -> Result<f64, FormulaError> {
         let mut value = self.term()?;
         loop {
@@ -221,6 +223,7 @@ impl<'a> Parser<'a> {
             }
         }
     }
+
     fn term(&mut self) -> Result<f64, FormulaError> {
         let mut value = self.factor()?;
         loop {
@@ -237,6 +240,7 @@ impl<'a> Parser<'a> {
             }
         }
     }
+
     fn factor(&mut self) -> Result<f64, FormulaError> {
         self.whitespace();
         match self.peek() {
@@ -251,31 +255,174 @@ impl<'a> Parser<'a> {
                 Ok(value)
             }
             Some(byte) if byte.is_ascii_digit() || byte == b'.' => self.number(),
-            Some(byte) if byte.is_ascii_alphabetic() => self.reference(),
+            Some(byte) if byte.is_ascii_alphabetic() => {
+                let name = self.identifier()?;
+                self.whitespace();
+                if self.peek() == Some(b'(') {
+                    self.position += 1;
+                    self.function(&name)
+                } else {
+                    self.reference_after_column(&name)
+                }
+            }
             _ => Err(FormulaError::InvalidFormula),
         }
     }
+
+    fn function(&mut self, name: &str) -> Result<f64, FormulaError> {
+        let mut values = Vec::new();
+        let mut argument_count = 0usize;
+        self.whitespace();
+        if self.peek() != Some(b')') {
+            loop {
+                self.whitespace();
+                if self.peek().is_some_and(|byte| byte.is_ascii_alphabetic()) {
+                    let saved = self.position;
+                    let column = self.identifier()?;
+                    self.whitespace();
+                    if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
+                        let address = self.reference_after_column(&column)?;
+                        self.whitespace();
+                        if self.peek() == Some(b':') {
+                            self.position += 1;
+                            self.whitespace();
+                            let end_column = self.identifier()?;
+                            let end_address = self.reference_after_column(&end_column)?;
+                            values.extend(self.range_values(&address, &end_address)?);
+                        } else {
+                            values.push(address);
+                        }
+                    } else {
+                        self.position = saved;
+                        values.push(self.expression()?);
+                    }
+                } else {
+                    values.push(self.expression()?);
+                }
+                argument_count += 1;
+                if argument_count > 256 || values.len() > 10_000 {
+                    return Err(FormulaError::InvalidFormula);
+                }
+                self.whitespace();
+                match self.peek() {
+                    Some(b',') => { self.position += 1; }
+                    Some(b')') => break,
+                    _ => return Err(FormulaError::InvalidFormula),
+                }
+            }
+        }
+        if self.peek() != Some(b')') { return Err(FormulaError::InvalidFormula); }
+        self.position += 1;
+        let result = match name {
+            "SUM" => values.iter().sum(),
+            "AVERAGE" if !values.is_empty() => values.iter().sum::<f64>() / values.len() as f64,
+            "AVERAGE" => return Err(FormulaError::InvalidFormula),
+            "MIN" if !values.is_empty() => values.iter().copied().fold(f64::INFINITY, f64::min),
+            "MIN" => return Err(FormulaError::InvalidFormula),
+            "MAX" if !values.is_empty() => values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            "MAX" => return Err(FormulaError::InvalidFormula),
+            "COUNT" => values.len() as f64,
+            "ABS" if values.len() == 1 => values[0].abs(),
+            "ROUND" if values.len() == 1 => values[0].round(),
+            "ROUND" if values.len() == 2 => {
+                let factor = 10_f64.powf(values[1].clamp(-12.0, 12.0));
+                (values[0] * factor).round() / factor
+            }
+            "SQRT" if values.len() == 1 && values[0] >= 0.0 => values[0].sqrt(),
+            "SQRT" if values.len() == 1 => return Err(FormulaError::InvalidNumber),
+            "POWER" if values.len() == 2 => values[0].powf(values[1]),
+            _ => return Err(FormulaError::InvalidFormula),
+        };
+        if result.is_finite() { Ok(result) } else { Err(FormulaError::InvalidNumber) }
+    }
+
+    fn range_values(&mut self, start: &str, end: &str) -> Result<Vec<f64>, FormulaError> {
+        let (start_row, start_col) = split_address(start)?;
+        let (end_row, end_col) = split_address(end)?;
+        let row_min = start_row.min(end_row);
+        let row_max = start_row.max(end_row);
+        let col_min = start_col.min(end_col);
+        let col_max = start_col.max(end_col);
+        let count = (row_max - row_min + 1).saturating_mul(col_max - col_min + 1);
+        if count > 10_000 { return Err(FormulaError::InvalidFormula); }
+        let mut values = Vec::with_capacity(count);
+        for row in row_min..=row_max {
+            for column in col_min..=col_max {
+                let address = format!("{}{}", column_label(column), row);
+                match self.sheet.evaluate_cell(&address, self.visiting)? {
+                    CellValue::Number(value) => {
+                        if !matches!(self.sheet.input(&address)?, CellInput::Blank) {
+                            values.push(value);
+                        }
+                    }
+                    CellValue::Text(_) => {}
+                }
+            }
+        }
+        Ok(values)
+    }
+
     fn number(&mut self) -> Result<f64, FormulaError> {
         let start = self.position;
-        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit() || byte == b'.') { self.position += 1; }
-        std::str::from_utf8(&self.bytes[start..self.position]).map_err(|_| FormulaError::InvalidFormula)?
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit() || byte == b'.') {
+            self.position += 1;
+        }
+        std::str::from_utf8(&self.bytes[start..self.position])
+            .map_err(|_| FormulaError::InvalidFormula)?
             .parse::<f64>().map_err(|_| FormulaError::InvalidFormula)
     }
-    fn reference(&mut self) -> Result<f64, FormulaError> {
+
+    fn identifier(&mut self) -> Result<String, FormulaError> {
         let start = self.position;
-        while matches!(self.peek(), Some(byte) if byte.is_ascii_alphabetic()) { self.position += 1; }
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_alphabetic()) {
+            self.position += 1;
+        }
+        if start == self.position { return Err(FormulaError::InvalidFormula); }
+        Ok(std::str::from_utf8(&self.bytes[start..self.position])
+            .map_err(|_| FormulaError::InvalidFormula)?.to_ascii_uppercase())
+    }
+
+    fn reference_after_column(&mut self, column: &str) -> Result<f64, FormulaError> {
         let digits = self.position;
-        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) { self.position += 1; }
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) {
+            self.position += 1;
+        }
         if digits == self.position { return Err(FormulaError::InvalidReference); }
-        let raw = std::str::from_utf8(&self.bytes[start..self.position]).map_err(|_| FormulaError::InvalidReference)?;
-        let address = normalize_address(raw)?;
+        let raw_digits = std::str::from_utf8(&self.bytes[digits..self.position])
+            .map_err(|_| FormulaError::InvalidReference)?;
+        let address = normalize_address(&format!("{column}{raw_digits}"))?;
         match self.sheet.evaluate_cell(&address, self.visiting)? {
             CellValue::Number(value) => Ok(value),
             CellValue::Text(_) => Err(FormulaError::Value),
         }
     }
-    fn whitespace(&mut self) { while matches!(self.peek(), Some(byte) if byte.is_ascii_whitespace()) { self.position += 1; } }
+
+    fn whitespace(&mut self) {
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_whitespace()) {
+            self.position += 1;
+        }
+    }
     fn peek(&self) -> Option<u8> { self.bytes.get(self.position).copied() }
+}
+
+fn split_address(address: &str) -> Result<(u32, u32), FormulaError> {
+    let split = address.bytes().position(|byte| byte.is_ascii_digit()).ok_or(FormulaError::InvalidReference)?;
+    let column = address[..split].bytes().try_fold(0u32, |value, byte| {
+        value.checked_mul(26)?.checked_add((byte.to_ascii_uppercase() - b'A' + 1) as u32)
+    }).ok_or(FormulaError::InvalidReference)?;
+    let row = address[split..].parse::<u32>().map_err(|_| FormulaError::InvalidReference)?;
+    if row == 0 || column == 0 { return Err(FormulaError::InvalidReference); }
+    Ok((row, column))
+}
+
+fn column_label(mut column: u32) -> String {
+    let mut label = String::new();
+    while column > 0 {
+        let remainder = (column - 1) % 26;
+        label.insert(0, char::from(b'A' + remainder as u8));
+        column = (column - 1) / 26;
+    }
+    label
 }
 
 #[cfg(test)]
