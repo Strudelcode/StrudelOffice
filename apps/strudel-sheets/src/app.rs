@@ -463,8 +463,8 @@ fn parse_cell_address(address: &str) -> Option<(u32, u32)> {
 }
 
 fn parse_tsv(text: &str) -> Vec<Vec<String>> {
-    text.trim_end_matches(['\r', '\n'])
-        .split(['\r', '\n'])
+    text.trim_end_matches(|ch| ch == '\r' || ch == '\n')
+        .split(|ch| ch == '\r' || ch == '\n')
         .filter(|line| !line.is_empty())
         .map(|line| line.split('\t').map(str::to_owned).collect())
         .collect()
