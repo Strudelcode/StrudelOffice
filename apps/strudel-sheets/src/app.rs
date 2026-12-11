@@ -14,6 +14,8 @@ pub struct SheetsApp {
     workbook: Workbook,
     current_path: Option<PathBuf>,
     selected_cell: (u32, u32),
+    formula_edit: String,
+    formula_edit_address: String,
     dirty: bool,
     status: String,
     locale: office_ui::runtime::Language,
@@ -35,6 +37,8 @@ impl SheetsApp {
             workbook: Workbook::default(),
             current_path: None,
             selected_cell: (1, 1),
+            formula_edit: String::new(),
+            formula_edit_address: "A1".into(),
             dirty: false,
             status: "Ready · Stored locally".into(),
             locale: report.settings.language,
@@ -247,7 +251,11 @@ impl eframe::App for SheetsApp {
                 ui.label(egui::RichText::new(self.address()).strong());
                 ui.separator();
                 ui.label("fx");
-                ui.label(self.input_text(self.selected_cell.0, self.selected_cell.1));
+                let formula_response = ui.add_sized([360.0, 26.0], egui::TextEdit::singleline(&mut self.formula_edit).hint_text("Enter a value or formula…"));
+                if formula_response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                    self.set_input(self.selected_cell.0, self.selected_cell.1, self.formula_edit.clone());
+                    self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+                }
                 ui.separator();
                 ui.label(egui::RichText::new(self.cell_value_label()).color(accent).strong());
             });
@@ -280,6 +288,24 @@ impl eframe::App for SheetsApp {
                 });
             });
         });
+
+
+        let selected_address = self.address();
+        if self.formula_edit_address != selected_address {
+            self.formula_edit_address = selected_address;
+            self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+        }
+
+        if !ctx.wants_keyboard_input() {
+            ctx.input(|input| {
+                if input.key_pressed(egui::Key::ArrowUp) { self.selected_cell.0 = self.selected_cell.0.saturating_sub(1).max(1); }
+                if input.key_pressed(egui::Key::ArrowDown) { self.selected_cell.0 = self.selected_cell.0.saturating_add(1).min(1_000_000); }
+                if input.key_pressed(egui::Key::ArrowLeft) { self.selected_cell.1 = self.selected_cell.1.saturating_sub(1).max(1); }
+                if input.key_pressed(egui::Key::ArrowRight) { self.selected_cell.1 = self.selected_cell.1.saturating_add(1).min(16_384); }
+                if input.key_pressed(egui::Key::Tab) { self.selected_cell.1 = self.selected_cell.1.saturating_add(1).min(16_384); }
+                if input.key_pressed(egui::Key::Enter) { self.selected_cell.0 = self.selected_cell.0.saturating_add(1).min(1_000_000); }
+            });
+        }
 
         egui::TopBottomPanel::bottom("sheets_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
