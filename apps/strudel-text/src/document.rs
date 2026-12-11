@@ -1,0 +1,169 @@
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub const DOCUMENT_FORMAT_VERSION: u32 = 1;
+pub const MAX_DOCUMENT_BYTES: u64 = 25 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Document {
+    pub format_version: u32,
+    pub title: String,
+    pub body: String,
+    pub page: PageSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PageSettings {
+    pub width_mm: f32,
+    pub height_mm: f32,
+    pub margin_top_mm: f32,
+    pub margin_right_mm: f32,
+    pub margin_bottom_mm: f32,
+    pub margin_left_mm: f32,
+}
+
+impl Default for PageSettings {
+    fn default() -> Self {
+        Self {
+            width_mm: 210.0,
+            height_mm: 297.0,
+            margin_top_mm: 25.4,
+            margin_right_mm: 25.4,
+            margin_bottom_mm: 25.4,
+            margin_left_mm: 25.4,
+        }
+    }
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            format_version: DOCUMENT_FORMAT_VERSION,
+            title: "Untitled document".to_owned(),
+            body: String::new(),
+            page: PageSettings::default(),
+        }
+    }
+}
+
+impl Document {
+    pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec_pretty(self)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, DocumentError> {
+        let document: Self = serde_json::from_slice(bytes)
+            .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
+        if document.format_version != DOCUMENT_FORMAT_VERSION {
+            return Err(DocumentError::UnsupportedVersion(document.format_version));
+        }
+        if document.title.len() > 4_096 {
+            return Err(DocumentError::InvalidData("Document title is too long".to_owned()));
+        }
+        Ok(document)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, DocumentError> {
+        let metadata = std::fs::metadata(path).map_err(DocumentError::Io)?;
+        if metadata.len() > MAX_DOCUMENT_BYTES {
+            return Err(DocumentError::TooLarge);
+        }
+        let bytes = std::fs::read(path).map_err(DocumentError::Io)?;
+        Self::decode(&bytes)
+    }
+
+    pub fn save_atomic(&self, path: &Path) -> Result<(), DocumentError> {
+        let bytes = self.encode()
+            .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
+        if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+            return Err(DocumentError::TooLarge);
+        }
+
+        let file_name = path.file_name()
+            .ok_or_else(|| DocumentError::InvalidPath)?;
+        let mut temporary_name = file_name.to_os_string();
+        temporary_name.push(".tmp");
+        let temporary_path = path.with_file_name(temporary_name);
+
+        std::fs::write(&temporary_path, bytes).map_err(DocumentError::Io)?;
+        if let Err(error) = std::fs::rename(&temporary_path, path) {
+            let _ = std::fs::remove_file(&temporary_path);
+            return Err(DocumentError::Io(error));
+        }
+        Ok(())
+    }
+
+    pub fn export_text(&self, path: &Path) -> Result<(), DocumentError> {
+        std::fs::write(path, self.body.as_bytes()).map_err(DocumentError::Io)
+    }
+
+    pub fn word_count(&self) -> usize {
+        self.body.split_whitespace().count()
+    }
+
+    pub fn character_count(&self) -> usize {
+        self.body.chars().count()
+    }
+
+    pub fn line_count(&self) -> usize {
+        if self.body.is_empty() { 0 } else { self.body.lines().count() }
+    }
+}
+
+#[derive(Debug)]
+pub enum DocumentError {
+    Io(std::io::Error),
+    InvalidData(String),
+    UnsupportedVersion(u32),
+    TooLarge,
+    InvalidPath,
+}
+
+impl std::fmt::Display for DocumentError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::InvalidData(message) => write!(formatter, "Invalid document: {message}"),
+            Self::UnsupportedVersion(version) => {
+                write!(formatter, "This document uses unsupported format version {version}")
+            }
+            Self::TooLarge => write!(formatter, "The document exceeds the 25 MB safety limit"),
+            Self::InvalidPath => write!(formatter, "The selected path is not a valid file path"),
+        }
+    }
+}
+
+impl std::error::Error for DocumentError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_document_round_trips() {
+        let original = Document::default();
+        let encoded = original.encode().expect("default document should encode");
+        let decoded = Document::decode(&encoded).expect("document should decode");
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn counts_words_characters_and_lines() {
+        let document = Document {
+            body: "Hallo Welt\nStrudelText".to_owned(),
+            ..Document::default()
+        };
+        assert_eq!(document.word_count(), 3);
+        assert_eq!(document.character_count(), 22);
+        assert_eq!(document.line_count(), 2);
+    }
+
+    #[test]
+    fn rejects_unknown_format_versions() {
+        let json = br#"{"format_version":99,"title":"Test","body":"","page":{"width_mm":210.0,"height_mm":297.0,"margin_top_mm":25.4,"margin_right_mm":25.4,"margin_bottom_mm":25.4,"margin_left_mm":25.4}}"#;
+        assert!(matches!(
+            Document::decode(json),
+            Err(DocumentError::UnsupportedVersion(99))
+        ));
+    }
+}
