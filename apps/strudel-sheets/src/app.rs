@@ -290,13 +290,15 @@ impl eframe::App for SheetsApp {
                 }
                 ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.sheet_name_edit).hint_text("Sheet name"));
                 if ui.button("Rename").clicked() {
-                    match self.workbook.rename_sheet(self.workbook.active_sheet, self.sheet_name_edit.clone()) {
+                    let active_index = self.workbook.active_sheet;
+                    match self.workbook.rename_sheet(active_index, self.sheet_name_edit.clone()) {
                         Ok(()) => { self.dirty = true; self.status = "Worksheet renamed".into(); }
                         Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.button("Remove sheet").clicked() {
-                    match self.workbook.remove_sheet(self.workbook.active_sheet) {
+                    let active_index = self.workbook.active_sheet;
+                    match self.workbook.remove_sheet(active_index) {
                         Ok(()) => {
                             self.undo.clear();
                             self.redo.clear();
