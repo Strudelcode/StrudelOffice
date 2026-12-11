@@ -367,7 +367,7 @@ impl<'a> Parser<'a> {
         let row_max = start_row.max(end_row);
         let col_min = start_col.min(end_col);
         let col_max = start_col.max(end_col);
-        let count = (row_max - row_min + 1).saturating_mul(col_max - col_min + 1);
+        let count = (row_max - row_min + 1).saturating_mul(col_max - col_min + 1) as usize;
         if count > 10_000 { return Err(FormulaError::InvalidFormula); }
         let mut values = Vec::with_capacity(count);
         for row in row_min..=row_max {
