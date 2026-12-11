@@ -75,7 +75,7 @@ cargo run -p strudel-slides
 ## CI und Artefakte
 
 - `.github/workflows/ci.yml` führt Formatierung, Check, Tests und Clippy auf Windows, macOS und Linux aus.
-- `.github/workflows/build-desktop.yml` baut die drei App-Binaries auf den jeweiligen nativen Runnern und stellt sie als GitHub Actions Artefakte bereit.
+- `.github/workflows/build-desktop.yml` baut die drei App-Binaries auf den jeweiligen nativen Runnern bei Branch-Pushes, Tags und manuellem Start und stellt sie als GitHub Actions Artefakte bereit.
 - Die Artefakte sind zunächst portable Entwicklungs-Builds, keine signierten Installer oder Store-Pakete.
 
 ## Noch erforderliche Plattformarbeit
