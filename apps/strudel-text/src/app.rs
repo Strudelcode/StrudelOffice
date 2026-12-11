@@ -844,6 +844,16 @@ impl eframe::App for StrudelTextApp {
 }
 
 pub fn launch() -> eframe::Result<()> {
+    match office_ui::runtime::StartupReport::initialize("StrudelText") {
+        Ok(report) => {
+            for notice in report.notices {
+                eprintln!("[StrudelText] {notice}");
+            }
+            eprintln!("[StrudelText] config: {}", report.paths.config.display());
+            eprintln!("[StrudelText] data: {}", report.paths.data.display());
+        }
+        Err(error) => eprintln!("[StrudelText] startup initialization warning: {error}"),
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("StrudelText")
