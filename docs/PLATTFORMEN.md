@@ -5,7 +5,7 @@
 StrudelOffice wird als native Rust-Desktopsoftware für alle drei Desktopplattformen entwickelt:
 
 - Windows 10/11 (x86-64)
-- macOS (Apple Silicon als erster CI-Build; Intel-Unterstützung wird separat validiert)
+- macOS (Architektur des nativen GitHub-Runners; Apple Silicon und Intel werden gesondert geprüft)
 - Linux (x86-64, zunächst Ubuntu/Debian-basierte Systeme; weitere Distributionen folgen)
 
 Die Anwendungen verwenden keine Browseroberfläche und benötigen für die Kernfunktionen keine Netzwerkverbindung.
@@ -15,7 +15,7 @@ Die Anwendungen verwenden keine Browseroberfläche und benötigen für die Kernf
 | Plattform | CI-Formatierung / Check / Tests / Clippy | Release-Build | Installer |
 |---|---|---|---|
 | Windows x86-64 | Automatisiert | Automatisierter Portable-Build | Noch offen |
-| macOS Apple Silicon | Automatisiert | Automatisierter Portable-Build | Noch offen |
+| macOS native runner | Automatisiert | Automatisierter Portable-Build | Noch offen |
 | Linux x86-64 | Automatisiert | Automatisierter Portable-Build | Noch offen |
 
 Ein erfolgreicher CI-Build ist ein notwendiger technischer Nachweis, aber noch keine vollständige Freigabe. GUI-Start, Dateidialoge, Tastatur, Clipboard, Dateiersetzung, Druck und HiDPI müssen zusätzlich auf echten Geräten getestet werden.
@@ -85,7 +85,7 @@ cargo run -p strudel-slides
 3. Sichere atomare Dateiersetzung auf NTFS, APFS und gängigen Linux-Dateisystemen verifizieren.
 4. App-Icons, Metadaten und native Paketierung ergänzen: MSI/MSIX oder Installer für Windows, signiertes/notarisiertes DMG/PKG für macOS, DEB/RPM/AppImage/Flatpak für Linux.
 5. Updates und Installationspfade dokumentieren, ohne Online-Zwang für die Office-Funktionen.
-6. x86-64 macOS-Build und Linux-Architektur-/Distributionsmatrix ergänzen.
+6. x86-64- und ARM64-macOS-Builds sowie Linux-Architektur-/Distributionsmatrix ergänzen.
 
 ## Keine falschen Kompatibilitätsversprechen
 
