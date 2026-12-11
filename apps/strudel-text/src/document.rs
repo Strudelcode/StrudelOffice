@@ -57,7 +57,9 @@ impl Document {
             return Err(DocumentError::UnsupportedVersion(self.format_version));
         }
         if self.title.len() > 4_096 {
-            return Err(DocumentError::InvalidData("Document title is too long".to_owned()));
+            return Err(DocumentError::InvalidData(
+                "Document title is too long".to_owned(),
+            ));
         }
         if self.title.chars().any(char::is_control) {
             return Err(DocumentError::InvalidData(
@@ -209,7 +211,10 @@ mod tests {
     fn rejects_invalid_page_geometry() {
         let mut document = Document::default();
         document.page.width_mm = f32::NAN;
-        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+        assert!(matches!(
+            document.validate(),
+            Err(DocumentError::InvalidData(_))
+        ));
 
         let mut document = Document::default();
         document.page.margin_left_mm = 200.0;
