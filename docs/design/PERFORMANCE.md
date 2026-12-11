@@ -38,3 +38,12 @@ StrudelOffice should feel immediate while using memory in proportion to the actu
 Measure cold start, warm start, keystroke-to-visible-update latency, scroll frame time, layout invalidation time, save time, peak resident memory, undo memory, import/export time and cache hit rates.
 
 Record hardware, OS, build profile, document fixture and test procedure. Do not publish performance claims without reproducible measurements.
+
+
+## Spreadsheet and presentation engines
+
+- Spreadsheet formulas are evaluated from the current cell model on demand; no stale cached result may be shown. Formula evaluation must be deterministic and explicitly report unsupported operations, invalid references, division by zero and circular dependencies.
+- Cell input and computed value are separate concepts. Future calculation caches must be disposable and keyed by workbook revision/dependency state.
+- Presentation geometry is stored in document coordinates, never in screen pixels. UI zoom and pan must not mutate slide object bounds.
+- Slide object order is the z-order. Reordering objects must be a model command so it can later participate in undo/redo.
+- Both engines must validate input before mutating persisted documents and must round-trip through versioned serialization tests.
