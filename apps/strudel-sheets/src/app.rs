@@ -212,7 +212,7 @@ impl eframe::App for SheetsApp {
                         ui.label(egui::RichText::new(row.to_string()).weak());
                         for column in 1..=12 {
                             let mut value = self.input_text(row, column);
-                            let response = ui.add_sized([92.0, 25.0], egui::TextEdit::singleline(&mut value).margin(egui::Margin::symmetric(4, 2)));
+                            let response = ui.add_sized([92.0, 25.0], egui::TextEdit::singleline(&mut value));
                             if response.has_focus() || response.clicked() {
                                 self.selected_cell = (row, column);
                             }
