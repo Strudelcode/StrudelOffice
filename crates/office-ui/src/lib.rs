@@ -1,3 +1,5 @@
+pub mod runtime;
+
 use eframe::egui;
 
 
@@ -271,6 +273,18 @@ impl eframe::App for OfficeShell {
 
 pub fn launch(kind: AppKind) -> eframe::Result<()> {
     let title = kind.title();
+    match runtime::StartupReport::initialize(title) {
+        Ok(report) => {
+            for notice in report.notices {
+                eprintln!("[{title}] {notice}");
+            }
+            eprintln!("[{title}] config: {}", report.paths.config.display());
+            eprintln!("[{title}] data: {}", report.paths.data.display());
+        }
+        Err(error) => {
+            eprintln!("[{title}] startup initialization warning: {error}");
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 820.0])
