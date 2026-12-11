@@ -436,6 +436,36 @@ impl eframe::App for SheetsApp {
             }
         }
 
+        let (save_as_shortcut, save_shortcut, open_shortcut, new_shortcut, undo_shortcut, redo_shortcut) = ctx.input(|input| (
+            input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && !input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && input.key_pressed(egui::Key::O),
+            input.modifiers.command && input.key_pressed(egui::Key::N),
+            !ctx.wants_keyboard_input() && input.modifiers.command && input.key_pressed(egui::Key::Z),
+            !ctx.wants_keyboard_input() && input.modifiers.command && input.key_pressed(egui::Key::Y),
+        ));
+        if save_as_shortcut { self.save(true); }
+        else if save_shortcut { self.save(false); }
+        if open_shortcut { self.open(); }
+        if new_shortcut {
+            if self.dirty {
+                self.status = "Save the current workbook before creating a new one".into();
+            } else {
+                self.workbook = Workbook::default();
+                self.current_path = None;
+                self.selected_cell = (1, 1);
+                self.formula_edit.clear();
+                self.formula_edit_address = "A1".into();
+                self.name_box = "A1".into();
+                self.undo.clear();
+                self.redo.clear();
+                self.dirty = false;
+                self.status = "New workbook".into();
+            }
+        }
+        if undo_shortcut { self.undo_edit(); }
+        if redo_shortcut { self.redo_edit(); }
+
         egui::TopBottomPanel::bottom("sheets_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.status);
