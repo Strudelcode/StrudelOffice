@@ -64,7 +64,7 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] Add unsaved-change prompts and robust recent-file reopen to Sheets.
 - [x] Add versioned StrudelSlides presentation/slide/object model with geometry validation, slide duplication/removal and object z-order operations.
 - [x] Add safe versioned presentation save/load through the shared bounded atomic file service.
-- [x] Add first functional StrudelSlides canvas with slide navigation, add/duplicate/delete slide, text/rectangle objects, object selection/dragging, bounded undo/redo and open/save/save-as.
+- [x] Add first functional StrudelSlides canvas with slide navigation, add/duplicate/delete slide, text/rectangle objects, object selection/dragging, editable object properties, bounded undo/redo and open/save/save-as.
 - [ ] Add text editing handles, image insertion, unsaved-change prompts and slideshow mode.
 - [ ] Add end-to-end UI tests for all three workflows.
 - [ ] Add export to PDF for each app.
