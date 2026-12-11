@@ -1,0 +1,188 @@
+# StrudelOffice – Benutzerhandbuch
+
+**Stand:** Entwicklungsfassung  
+**Produkte:** StrudelText, StrudelSheets und StrudelSlides  
+**Plattformziel:** Windows, macOS und Linux  
+**Prinzipien:** Rust, offline-first, lokale Dateien, keine KI und kein verpflichtendes Konto
+
+Dieses Handbuch erklärt die geplanten Anwendungen und unterscheidet konsequent zwischen bereits vorhandenen Funktionen und noch geplanter Funktionalität. Es ist kein Versprechen, dass alle beschriebenen Ziel-Funktionen bereits implementiert sind.
+
+## 1. StrudelOffice kennenlernen
+
+StrudelOffice ist eine Desktop-Office-Suite aus drei eigenständigen Programmen:
+
+- **StrudelText** – Texte, Briefe, Berichte und längere Dokumente.
+- **StrudelSheets** – Tabellen, Berechnungen, Daten und Diagramme.
+- **StrudelSlides** – Präsentationen, Folien und Vorträge.
+
+Die Programme sollen eine gemeinsame Bedienlogik, Dateiverwaltung, Einstellungen, Tastaturkonventionen und ein konsistentes Design teilen. Jede App behält eine eigene visuelle Akzentfarbe.
+
+### Grundprinzipien
+
+- **Offline:** Erstellen, Bearbeiten und Speichern lokaler Dateien soll ohne Internet funktionieren.
+- **Lokal und privat:** Dokumente bleiben auf dem eigenen Gerät. Es gibt keine verpflichtende Cloud.
+- **Keine KI:** Keine KI-Assistenten, Modell-Downloads oder KI-Netzwerkdienste.
+- **Plattformübergreifend:** Windows, macOS und Linux sind gleichberechtigte Entwicklungsziele.
+- **Dateikompatibilität:** Microsoft-Office- und OpenDocument-Formate werden schrittweise unterstützt. Vollständige Kompatibilität wird erst nach umfangreichen Tests behauptet.
+
+## 2. Installation und Start
+
+### Entwicklungs-Build
+
+Voraussetzung ist eine installierte stabile Rust-Toolchain. Die plattformspezifischen Voraussetzungen stehen in [Plattformunterstützung und Builds](docs/PLATTFORMEN.md).
+
+Im Repository-Ordner:
+
+```bash
+cargo run -p strudel-text
+cargo run -p strudel-sheets
+cargo run -p strudel-slides
+```
+
+Die Befehle starten die jeweilige Anwendung aus dem Quellcode. Installationspakete für Endnutzer sind noch nicht fertiggestellt.
+
+## 3. StrudelText – Textverarbeitung
+
+StrudelText ist der Texteditor der Suite. Das langfristige Ziel ist eine vollständige, seitenorientierte Textverarbeitung.
+
+### 3.1 Bereits implementiert
+
+- Dokumenttitel und Text bearbeiten.
+- Eigenes versioniertes `.stext`-Dokumentformat (aktuell ein JSON-Prototyp).
+- Lokale `.stext`-Dateien öffnen und speichern.
+- TXT-Dateien öffnen und Text als TXT exportieren.
+- Speichern unter und Schutz vor versehentlichem Verwerfen ungespeicherter Änderungen bei Neu/Öffnen.
+- Rückgängig/Wiederholen mit begrenztem Verlauf (bis zu 100 Änderungen).
+- Papierformat A4 und Letter auswählen.
+- Obere, untere, linke und rechte Seitenränder konfigurieren.
+- Wort-, Zeichen- und Zeilenanzahl anzeigen.
+- Zoom- und Schriftgrößensteuerung als erste Bearbeitungsfunktionen.
+- Erste Oberfläche auf Englisch, Deutsch und Italienisch.
+
+### 3.2 Erste Bedienung
+
+1. StrudelText starten.
+2. In die Dokumentfläche klicken und Text eingeben.
+3. Über **Datei → Neu** ein neues Dokument beginnen.
+4. Über **Datei → Öffnen** eine vorhandene `.stext`- oder TXT-Datei laden.
+5. Über **Datei → Speichern** speichern. Bei einem neuen Dokument wird ein Speicherort abgefragt.
+6. Über **Datei → Speichern unter** einen anderen Dateinamen oder Speicherort wählen.
+7. Über **Datei → Als TXT exportieren** eine reine Textkopie erzeugen.
+
+### 3.3 Tastenkürzel
+
+| Aktion | Windows / Linux | macOS |
+|---|---|---|
+| Neu | Ctrl + N | Cmd + N |
+| Öffnen | Ctrl + O | Cmd + O |
+| Speichern | Ctrl + S | Cmd + S |
+| Speichern unter | Ctrl + Shift + S | Cmd + Shift + S |
+| Rückgängig | Ctrl + Z | Cmd + Z |
+| Wiederholen | Ctrl + Y oder Ctrl + Shift + Z | Cmd + Y oder Cmd + Shift + Z |
+
+Die Plattformzuordnung folgt der nativen Command-Taste von egui. Einzelne Shortcuts können sich ändern, wenn die vollständige Befehls- und Fokusverwaltung eingeführt wird.
+
+### 3.4 Geplante Funktionen
+
+**Textformatierung:** Fett, kursiv, unterstrichen, durchgestrichen, Schriftart, Schriftgröße, Textfarbe, Hervorhebung, Hoch- und Tiefstellung.
+
+**Absätze und Stile:** Ausrichtung, Zeilenabstand, Einzüge, Tabstopps, Aufzählungen, Nummerierungen und Formatvorlagen wie Standard, Titel und Überschrift 1–9.
+
+**Seitenlayout:** Mehrseitige Dokumente, Seitenumbrüche, Abschnittsumbrüche, Hoch-/Querformat, benutzerdefinierte Papiergrößen, Kopf- und Fußzeilen sowie Seitenzahlen.
+
+**Objekte:** Tabellen, Bilder, Formen, Textfelder, Hyperlinks, Lesezeichen, Beschriftungen, Fußnoten und Endnoten.
+
+**Überarbeiten:** Suchen und Ersetzen, Kommentare, Änderungsverfolgung, Änderungen annehmen/ablehnen, Dokumentvergleich und Offline-Rechtschreibprüfung.
+
+**Ausgabe:** Druckvorschau, PDF-Export und Drucken.
+
+**Dateiformate:** DOCX, ODT, RTF, TXT und PDF. Der aktuelle `.stext`-Prototyp ist noch kein endgültig festgelegtes, stabiles Austauschformat.
+
+## 4. StrudelSheets – Tabellenkalkulation
+
+StrudelSheets ist für Tabellen, Berechnungen und Datenanalyse vorgesehen.
+
+### Geplanter Funktionsumfang
+
+- Arbeitsmappen mit mehreren Tabellenblättern.
+- Zellen, Zellbereiche, Zeilen, Spalten und Formelleiste.
+- Relative, absolute und gemischte Zellbezüge.
+- Formeln und automatische Neuberechnung.
+- Mathematische, statistische, logische, Text-, Datums- und Suchfunktionen.
+- Zahlenformate, Schrift, Farben, Rahmen und Ausrichtung.
+- Sortieren, Filtern, Tabellen und bedingte Formatierung.
+- Diagramme, Datenvalidierung und benannte Bereiche.
+- Fixierte Zeilen/Spalten, Drucklayout und Seitenansicht.
+- CSV sowie schrittweise XLSX- und ODS-Kompatibilität.
+
+**Aktueller Status:** Die App befindet sich noch in der frühen Anwendungs-/UI-Grundlage. Eine vollständige Tabellen- oder Formelfunktion ist noch nicht verfügbar.
+
+## 5. StrudelSlides – Präsentationen
+
+StrudelSlides ist für die Erstellung und Vorführung von Präsentationen vorgesehen.
+
+### Geplanter Funktionsumfang
+
+- Folien, Layouts, Masterfolien, Designs und Vorlagen.
+- Textfelder, Formen, Bilder, Tabellen und Diagramme.
+- Objekte auswählen, verschieben, skalieren, drehen, gruppieren und ausrichten.
+- Ebenenreihenfolge, Hilfslinien, Raster und Einrastfunktionen.
+- Folienübersicht, Notizen und Auswahlbereich.
+- Übergänge und Animationen mit Zeitleiste.
+- Präsentationsmodus, Referentenansicht und Vollbild.
+- PDF-Ausgabe sowie schrittweise PPTX- und ODP-Kompatibilität.
+
+**Aktueller Status:** Die App befindet sich noch in der frühen Anwendungs-/UI-Grundlage. Ein vollständiger Folieneditor oder Präsentationsmodus ist noch nicht verfügbar.
+
+## 6. Dateien, Sicherheit und Datenschutz
+
+- Speichere wichtige Dokumente regelmäßig, solange Wiederherstellung und automatische Sicherung noch nicht vollständig implementiert sind.
+- Öffne nur Dateien aus vertrauenswürdigen Quellen.
+- Office-Makros und eingebettete Skripte werden nicht automatisch ausgeführt.
+- Bei Importen müssen nicht unterstützte Inhalte klar gemeldet werden.
+- Eine Konvertierung darf das Original nicht ohne ausdrückliche Bestätigung überschreiben.
+- StrudelOffice soll keine Dokumentinhalte hochladen und keine Telemetrie senden.
+
+## 7. Sprachen und Darstellung
+
+Die vorgesehenen Oberflächensprachen sind:
+
+- English
+- Deutsch
+- Italiano
+
+Die Sprache der Benutzeroberfläche und die Sprache eines Dokuments (z. B. für Rechtschreibprüfung) sind getrennte Einstellungen. Ein vollständiges Einstellungsmenü und ein systemweites Theme-System sind noch in Arbeit.
+
+## 8. Bekannte Grenzen der Entwicklungsfassung
+
+- StrudelText besitzt noch keine echte Rich-Text-Formatierung oder Mehrseiten-Paginierung.
+- Der `.stext`-JSON-Prototyp ist noch kein endgültiges Dateiformat.
+- DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF und PDF sind noch nicht vollständig integriert.
+- StrudelSheets hat noch keine nutzbare Formelauswertung.
+- StrudelSlides hat noch keinen vollständigen Folieneditor oder Präsentationsmodus.
+- Native Installer, Signierung, macOS-Notarisierung und distributionsspezifische Linux-Pakete fehlen.
+- Die CI prüft die drei Betriebssysteme; manuelle GUI-Tests auf realer Hardware bleiben notwendig.
+
+## 9. Hilfe und Fehlerberichte
+
+Bei einem Fehler sollten folgende Informationen festgehalten werden:
+
+1. Betriebssystem und Version.
+2. Betroffene App und deren Versionsstand.
+3. Schritte, mit denen sich der Fehler reproduzieren lässt.
+4. Erwartetes und tatsächliches Verhalten.
+5. Ob die Datei vorher gespeichert wurde und ob der Fehler mit einer bestimmten Datei auftritt.
+
+Vor dem Melden eines Problems sollten vertrauliche Dokumentinhalte, persönliche Pfade und private Metadaten aus Screenshots und Logs entfernt werden.
+
+## 10. Versions- und Funktionsstatus
+
+Der verbindliche technische Fortschritt steht in den jeweiligen App-Dateien:
+
+- `apps/strudel-text/Analyse.md`
+- `apps/strudel-text/todo.md`
+- `apps/strudel-sheets/Analyse.md`
+- `apps/strudel-slides/Analyse.md`
+- [Plattformunterstützung](docs/PLATTFORMEN.md)
+
+Dieses Handbuch wird bei jedem größeren Funktionsmeilenstein aktualisiert. Implementierte Funktionen und geplante Funktionen müssen dabei getrennt bleiben.
