@@ -191,7 +191,7 @@ impl Default for StrudelTextApp {
             history_index: 0,
             observed_document: document,
             active_tab: 0,
-}
+        }
     }
 }
 
@@ -201,7 +201,9 @@ impl StrudelTextApp {
         if self.observed_document != self.document {
             self.history.truncate(self.history_index + 1);
             self.history.push(self.document.clone());
-            if self.history.len() > 101 { self.history.remove(0); }
+            if self.history.len() > 101 {
+                self.history.remove(0);
+            }
             self.history_index = self.history.len() - 1;
             self.observed_document = self.document.clone();
         }
@@ -400,8 +402,19 @@ impl eframe::App for StrudelTextApp {
                 {
                     self.show_file_menu = !self.show_file_menu;
                 }
-                for (index, tab) in [labels.home, labels.insert, labels.layout, labels.review, labels.view].into_iter().enumerate() {
-                    if ui.selectable_label(self.active_tab == index, tab).clicked() { self.active_tab = index; }
+                for (index, tab) in [
+                    labels.home,
+                    labels.insert,
+                    labels.layout,
+                    labels.review,
+                    labels.view,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if ui.selectable_label(self.active_tab == index, tab).clicked() {
+                        self.active_tab = index;
+                    }
                 }
             });
             ui.separator();
@@ -427,8 +440,21 @@ impl eframe::App for StrudelTextApp {
                 });
             } else if self.active_tab == 0 {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(self.history_index > 0, egui::Button::new(labels.undo)).clicked() { self.undo(); }
-                    if ui.add_enabled(self.history_index + 1 < self.history.len(), egui::Button::new(labels.redo)).clicked() { self.redo(); }
+                    if ui
+                        .add_enabled(self.history_index > 0, egui::Button::new(labels.undo))
+                        .clicked()
+                    {
+                        self.undo();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.history_index + 1 < self.history.len(),
+                            egui::Button::new(labels.redo),
+                        )
+                        .clicked()
+                    {
+                        self.redo();
+                    }
                     ui.separator();
                     ui.label(labels.font_size);
                     egui::ComboBox::from_id_salt("font_size")
@@ -480,14 +506,44 @@ impl eframe::App for StrudelTextApp {
                     let mut margins_changed = false;
                     ui.separator();
                     ui.label("Top");
-                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_top_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    margins_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut self.document.page.margin_top_mm)
+                                .range(5.0..=50.0)
+                                .speed(0.5)
+                                .suffix(" mm"),
+                        )
+                        .changed();
                     ui.label("Right");
-                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_right_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    margins_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut self.document.page.margin_right_mm)
+                                .range(5.0..=50.0)
+                                .speed(0.5)
+                                .suffix(" mm"),
+                        )
+                        .changed();
                     ui.label("Bottom");
-                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_bottom_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
+                    margins_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut self.document.page.margin_bottom_mm)
+                                .range(5.0..=50.0)
+                                .speed(0.5)
+                                .suffix(" mm"),
+                        )
+                        .changed();
                     ui.label("Left");
-                    margins_changed |= ui.add(egui::DragValue::new(&mut self.document.page.margin_left_mm).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed();
-                    if page_size_changed || margins_changed { self.mark_changed(); }
+                    margins_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut self.document.page.margin_left_mm)
+                                .range(5.0..=50.0)
+                                .speed(0.5)
+                                .suffix(" mm"),
+                        )
+                        .changed();
+                    if page_size_changed || margins_changed {
+                        self.mark_changed();
+                    }
                 });
             } else {
                 ui.label(egui::RichText::new(labels.coming_soon).weak().small());
@@ -503,8 +559,10 @@ impl eframe::App for StrudelTextApp {
                         ui.add_space(28.0);
                         ui.horizontal_centered(|ui| {
                             ui.add_space(30.0);
-                            let page_width = (self.document.page.width_mm * 96.0 / 25.4 * self.zoom).max(420.0);
-                            let page_height = (self.document.page.height_mm * 96.0 / 25.4 * self.zoom).max(600.0);
+                            let page_width =
+                                (self.document.page.width_mm * 96.0 / 25.4 * self.zoom).max(420.0);
+                            let page_height =
+                                (self.document.page.height_mm * 96.0 / 25.4 * self.zoom).max(600.0);
                             let mm_to_points = 96.0 / 25.4 * self.zoom;
                             egui::Frame::new()
                                 .fill(egui::Color32::WHITE)
@@ -514,9 +572,11 @@ impl eframe::App for StrudelTextApp {
                                 ))
                                 .inner_margin(egui::Margin {
                                     left: (self.document.page.margin_left_mm * mm_to_points) as i8,
-                                    right: (self.document.page.margin_right_mm * mm_to_points) as i8,
+                                    right: (self.document.page.margin_right_mm * mm_to_points)
+                                        as i8,
                                     top: (self.document.page.margin_top_mm * mm_to_points) as i8,
-                                    bottom: (self.document.page.margin_bottom_mm * mm_to_points) as i8,
+                                    bottom: (self.document.page.margin_bottom_mm * mm_to_points)
+                                        as i8,
                                 })
                                 .show(ui, |ui| {
                                     ui.set_min_size(egui::vec2(
@@ -610,8 +670,18 @@ impl eframe::App for StrudelTextApp {
                 });
         }
 
-        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::Z) && !input.modifiers.shift) { self.undo(); }
-        if ctx.input(|input| input.modifiers.command && (input.key_pressed(egui::Key::Y) || (input.key_pressed(egui::Key::Z) && input.modifiers.shift))) { self.redo(); }
+        if ctx.input(|input| {
+            input.modifiers.command && input.key_pressed(egui::Key::Z) && !input.modifiers.shift
+        }) {
+            self.undo();
+        }
+        if ctx.input(|input| {
+            input.modifiers.command
+                && (input.key_pressed(egui::Key::Y)
+                    || (input.key_pressed(egui::Key::Z) && input.modifiers.shift))
+        }) {
+            self.redo();
+        }
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::S)) {
             self.save(false, &labels);
         }
