@@ -83,7 +83,7 @@ Initial candidate: egui/eframe for native Rust UI. Validate editor text layout, 
 
 Use a shared design system for spacing, typography, color tokens, icons, menus, dialogs, toolbars, tabs and status bars. The three apps may specialize their ribbon/toolbars but should share interaction rules.
 
-Rendering should separate document semantics from screen coordinates. Text layout, page layout, spreadsheet grid layout and slide object layout must be independently testable.
+Rendering should separate document semantics from screen coordinates. Text layout, page layout, spreadsheet grid layout and slide object layout must be independently testable. Rendering caches must be disposable and keyed by document revision plus layout inputs. Large documents should use a rope/piece-table buffer, incremental layout invalidation and viewport-based rendering; avoid cloning or traversing the full document on each keystroke. Undo history must be bounded by both operation count and memory budget. Performance targets are enforced with reproducible benchmarks, not intuition.\n\nThe current StrudelText prototype coalesces full-document undo snapshots after a typing pause, caps history at 100 snapshots and an estimated 32 MiB, and refreshes word/character/line counters after an idle interval. This is an intermediate optimization only; a rope-backed model and virtualized line/page rendering remain required before large-document performance can be considered complete.
 
 ## 6. Storage and recovery
 
