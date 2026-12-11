@@ -39,3 +39,8 @@
 - Added a 32 MiB estimated undo-history memory budget and 100-snapshot upper bound.
 - Cached document word, character and line counts and refresh them after a 250 ms idle interval rather than traversing the full text on every frame.
 - Added regression tests for history coalescing and memory-budget enforcement.
+
+## 2026-12-11 — Find and replace
+- Added an English/German/Italian find-and-replace dialog.
+- Added literal replace-all with match count and undo integration.
+- Added regression tests for replacements and empty search queries.
