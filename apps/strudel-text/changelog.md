@@ -13,5 +13,5 @@
 - Added document-model and history regression tests.
 - Added detailed product and engineering analysis.
 
-## Compatibility note
+- Added cross-platform regression tests for replacing existing files safely and preserving files after rejected saves.\n\n## Compatibility note
 This is an early plain-text editing slice. Rich-text formatting, true multi-page layout and Microsoft Office file compatibility are not implemented yet.
