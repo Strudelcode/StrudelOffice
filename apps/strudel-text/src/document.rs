@@ -5,11 +5,24 @@ use std::path::Path;
 pub const DOCUMENT_FORMAT_VERSION: u32 = 1;
 pub const MAX_DOCUMENT_BYTES: u64 = 25 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum BodyFont {
+    #[default]
+    Proportional,
+    Monospace,
+}
+
+fn default_font_size_pt() -> f32 { 12.0 }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Document {
     pub format_version: u32,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub body_font: BodyFont,
+    #[serde(default = "default_font_size_pt")]
+    pub font_size_pt: f32,
     pub page: PageSettings,
 }
 
@@ -42,6 +55,8 @@ impl Default for Document {
             format_version: DOCUMENT_FORMAT_VERSION,
             title: "Untitled document".to_owned(),
             body: String::new(),
+            body_font: BodyFont::Proportional,
+            font_size_pt: 12.0,
             page: PageSettings::default(),
         }
     }
@@ -68,6 +83,11 @@ impl Document {
         }
         if self.body.len() as u64 > MAX_DOCUMENT_BYTES {
             return Err(DocumentError::TooLarge);
+        }
+        if !self.font_size_pt.is_finite() || !(6.0..=96.0).contains(&self.font_size_pt) {
+            return Err(DocumentError::InvalidData(
+                "Default font size must be between 6 and 96 points".to_owned(),
+            ));
         }
 
         let page = &self.page;
@@ -205,6 +225,23 @@ mod tests {
         assert_eq!(document.word_count(), 3);
         assert_eq!(document.character_count(), 22);
         assert_eq!(document.line_count(), 2);
+    }
+
+    #[test]
+    fn legacy_documents_receive_default_typography() {
+        let json = br#"{"format_version":1,"title":"Legacy","body":"Old content","page":{"width_mm":210.0,"height_mm":297.0,"margin_top_mm":25.4,"margin_right_mm":25.4,"margin_bottom_mm":25.4,"margin_left_mm":25.4}}"#;
+        let document = Document::decode(json).expect("legacy documents should remain readable");
+        assert_eq!(document.body_font, BodyFont::Proportional);
+        assert_eq!(document.font_size_pt, 12.0);
+    }
+
+    #[test]
+    fn rejects_invalid_default_font_sizes() {
+        let mut document = Document::default();
+        document.font_size_pt = f32::NAN;
+        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
+        document.font_size_pt = 120.0;
+        assert!(matches!(document.validate(), Err(DocumentError::InvalidData(_))));
     }
 
     #[test]
