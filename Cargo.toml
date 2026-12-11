@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/office-ui",
+    "apps/strudel-text",
+    "apps/strudel-sheets",
+    "apps/strudel-slides",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+authors = ["Strudelcode"]
+
+[workspace.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui = "0.31"
+office-ui = { path = "crates/office-ui" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
