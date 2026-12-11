@@ -550,6 +550,15 @@ mod tests {
     }
 
     #[test]
+    fn formula_functions_can_be_nested() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=SUM(ABS(-2),POWER(3,2))".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=ROUND(AVERAGE(2,4,6),1)".into())).unwrap();
+        assert_eq!(sheet.value("A1").unwrap(), CellValue::Number(11.0));
+        assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(4.0));
+    }
+
+    #[test]
     fn formula_functions_reject_unknown_names_and_invalid_argument_counts() {
         let mut sheet = Worksheet::new("Sheet1");
         sheet.set("A1", CellInput::Formula("=UNKNOWN(1)".into())).unwrap();
