@@ -45,6 +45,10 @@ impl SlidesApp {
     }
 
     fn open(&mut self) {
+        if self.dirty {
+            self.status = "Save the current presentation before opening another file".into();
+            return;
+        }
         let Some(path) = rfd::FileDialog::new().add_filter("StrudelSlides presentation", &["slides"]).pick_file() else { return; };
         match Presentation::load(&path) {
             Ok(presentation) => {
