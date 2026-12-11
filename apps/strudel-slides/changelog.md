@@ -11,3 +11,5 @@
 - Added editable slide titles, background colours and speaker notes.
 - Added recent presentation reopening and clear-history controls.
 - Blocked opening another presentation while the current presentation has unsaved changes.
+- Added Ctrl/Cmd+N, O, S and Shift+S presentation shortcuts, with unsaved-change protection.
+- Added undo snapshots for object inspector changes and slide title/background/speaker-note edits.
