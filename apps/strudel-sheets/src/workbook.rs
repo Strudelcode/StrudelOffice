@@ -1,6 +1,6 @@
 //! Deterministic, local spreadsheet data model and first formula engine.
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::{collections::{BTreeMap, HashSet}, path::Path};
 
 pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
 
@@ -110,6 +110,18 @@ impl Workbook {
         serde_json::to_vec_pretty(self)
     }
 
+    pub fn save_atomic(&self, path: &Path) -> Result<(), WorkbookError> {
+        let bytes = self.encode().map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
+        office_ui::files::DocumentFileService::write_atomic(path, &bytes)
+            .map_err(|error| WorkbookError::Io(error.to_string()))
+    }
+
+    pub fn load(path: &Path) -> Result<Self, WorkbookError> {
+        let bytes = office_ui::files::DocumentFileService::read(path)
+            .map_err(|error| WorkbookError::Io(error.to_string()))?;
+        Self::decode(&bytes)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, WorkbookError> {
         let workbook: Self = serde_json::from_slice(bytes).map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
         if workbook.format_version != WORKBOOK_FORMAT_VERSION {
@@ -163,10 +175,10 @@ impl std::fmt::Display for FormulaError {
 impl std::error::Error for FormulaError {}
 
 #[derive(Debug)]
-pub enum WorkbookError { InvalidData(String), UnsupportedVersion(u32) }
+pub enum WorkbookError { InvalidData(String), UnsupportedVersion(u32), Io(String) }
 impl std::fmt::Display for WorkbookError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::InvalidData(message) => write!(f, "invalid workbook: {message}"), Self::UnsupportedVersion(version) => write!(f, "unsupported workbook version {version}") }
+        match self { Self::InvalidData(message) => write!(f, "invalid workbook: {message}"), Self::UnsupportedVersion(version) => write!(f, "unsupported workbook version {version}"), Self::Io(message) => write!(f, "workbook I/O failed: {message}") }
     }
 }
 impl std::error::Error for WorkbookError {}
@@ -315,6 +327,17 @@ mod tests {
         assert_eq!(Workbook::decode(&bytes).unwrap(), workbook);
         let invalid = br#"{"format_version":99,"name":"x","sheets":[],"active_sheet":0}"#;
         assert!(matches!(Workbook::decode(invalid), Err(WorkbookError::UnsupportedVersion(99))));
+    }
+
+    #[test]
+    fn workbook_saves_and_reopens_through_shared_safe_file_service() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("budget.sheets");
+        let mut workbook = Workbook::default();
+        workbook.active_sheet_mut().set("A1", CellInput::Number(42.0)).unwrap();
+        workbook.save_atomic(&path).unwrap();
+        let loaded = Workbook::load(&path).unwrap();
+        assert_eq!(loaded, workbook);
     }
 
     #[test]
