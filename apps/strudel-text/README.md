@@ -2,18 +2,17 @@
 
 **StrudelText is the word processor in StrudelOffice.**
 
-Its goal is to provide a complete, polished document workflow comparable to mainstream word processors, with a Rust-native interface and offline-first operation.
+The goal is a professional, offline-first Rust word processor with deep everyday workflow compatibility with Microsoft Word, its own identity and English/German/Italian localization.
 
-## Scope
+## Current implementation
 
-Rich text editing, styles, page layout, headers and footers, tables, images, lists, navigation, find/replace, printing, PDF export and staged advanced authoring tools.
+The first native editor slice includes an editable document title and text surface, versioned .stext JSON prototype, local open/save, TXT import/export, file-size validation, temporary-file save flow, New/Open/Save shortcuts, unsaved-change confirmation, word/character/line counters, zoom, font-size controls and first-pass translations.
 
-## Formats
+This is an early editing baseline, not a full Word replacement. Per-run rich formatting, real page layout, tables, images, DOCX/ODT/RTF, PDF and printing remain planned.
 
-DOCX, ODT, RTF and TXT; PDF export. Compatibility is incremental and must be backed by fixtures and round-trip tests.
+## Build and test
 
-## Engineering
+    cargo run -p strudel-text
+    cargo test -p strudel-text
 
-The semantic document model and editing engine belong in shared domain crates (`text-model`, `text-engine`); this app owns composition and UI.
-
-See `todo.md`, `todo-completed.md` and `changelog.md`. Follow the repository's `instruction.md`.
+Read Analyse.md for the full target experience, feature inventory, format strategy, architecture, security and milestones. Track work in todo.md and todo-completed.md. See changelog.md and the repository instruction.md.
