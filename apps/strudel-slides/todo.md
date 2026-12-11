@@ -17,7 +17,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.
 - [ ] Connect save/open to the presentation window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
-- [ ] Add recent presentations and reopen-last-session.
+- [ ] Add reopen-last-session and test recent presentation recovery (recent-file reopen and clear-history controls are implemented; execution is pending).
 - [ ] Add file validation, size limits and useful error messages.
 - [ ] Test corrupted, read-only, interrupted and large presentation files.
 
@@ -35,8 +35,8 @@ Follow this order: first make the application start and load correctly, then pro
 ## Phase 3 — Everyday presentation workflows
 - [ ] Add slide layouts, masters and themes.
 - [ ] Add image insertion, crop and object formatting.
-- [ ] Add align, distribute, group, ungroup and guides.
-- [ ] Add tables, charts and speaker notes.
+- [ ] Add align, distribute, group, ungroup and guides (bring-to-front/send-to-back controls and ellipse shape are implemented).
+- [ ] Add tables and charts; speaker notes, editable slide title and background controls are implemented (verification pending).
 - [ ] Add slide sorter and full-screen slideshow.
 - [ ] Add PDF export and initial PPTX/ODP import/export.
 
@@ -49,3 +49,9 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Acceptance rule
 The same presentation must render consistently in edit mode, slideshow mode and exported output for supported features. A feature must survive save/reopen.
+
+## Implemented in the current development branch (verification pending)
+- Add ellipse shapes and change object stacking order with Bring forward / Send backward controls.
+- Edit slide title, background colour and persistent speaker notes in the slide metadata panel.
+- Reopen recent presentations and clear recent history.
+- Protect unsaved presentation changes when opening another file.
