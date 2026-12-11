@@ -344,10 +344,12 @@ impl eframe::App for SlidesApp {
         }
 
         let metadata_slide_index = self.presentation.active_slide;
+        let page_size_before = self.presentation.page_size;
         let mut metadata_before = None;
         let mut metadata_changed = false;
-        egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(125.0).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(155.0).show(ctx, |ui| {
             let slide = &mut self.presentation.slides[metadata_slide_index];
+            let page_size = &mut self.presentation.page_size;
             metadata_before = Some(slide.clone());
             let mut changed = false;
             ui.horizontal(|ui| {
@@ -357,6 +359,11 @@ impl eframe::App for SlidesApp {
                 ui.label("Background");
                 changed |= ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut slide.background).hint_text("#FFFFFF")).changed();
             });
+            ui.horizontal(|ui| {
+                ui.label("Slide size");
+                changed |= ui.add(egui::Slider::new(&mut page_size.width, 640.0..=3840.0).text("Width")).changed();
+                changed |= ui.add(egui::Slider::new(&mut page_size.height, 360.0..=2160.0).text("Height")).changed();
+            });
             ui.label("Speaker notes");
             changed |= ui.add(egui::TextEdit::multiline(&mut slide.notes).desired_rows(3).hint_text("Notes for the presenter…")).changed();
             metadata_changed = changed;
@@ -365,6 +372,7 @@ impl eframe::App for SlidesApp {
             if let Some(before) = metadata_before {
                 let mut previous = self.presentation.clone();
                 previous.slides[metadata_slide_index] = before;
+                previous.page_size = page_size_before;
                 self.undo.push(previous);
                 if self.undo.len() > 50 { self.undo.remove(0); }
                 self.redo.clear();
