@@ -1,10 +1,8 @@
 name: Build desktop applications
 
+# Desktop builds are opt-in. Pushes and tags do not start a build automatically.
 on:
   workflow_dispatch:
-  push:
-    branches: [main, "foundation/**"]
-    tags: ["v*"]
 
 permissions:
   contents: read
