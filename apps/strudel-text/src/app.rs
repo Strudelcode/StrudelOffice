@@ -39,6 +39,8 @@ struct Labels {
     discard: &'static str,
     undo: &'static str,
     redo: &'static str,
+    paper_size: &'static str,
+    coming_soon: &'static str,
 }
 
 impl Labels {
@@ -74,6 +76,8 @@ impl Labels {
                 discard: "Discard",
                 undo: "Undo",
                 redo: "Redo",
+                paper_size: "Paper size",
+                coming_soon: "This workspace is planned for a later milestone.",
             },
             Locale::German => Self {
                 file: "Datei",
@@ -105,6 +109,8 @@ impl Labels {
                 discard: "Verwerfen",
                 undo: "Rückgängig",
                 redo: "Wiederholen",
+                paper_size: "Papierformat",
+                coming_soon: "Dieser Bereich ist für einen späteren Meilenstein vorgesehen.",
             },
             Locale::Italian => Self {
                 file: "File",
@@ -136,6 +142,8 @@ impl Labels {
                 discard: "Elimina",
                 undo: "Annulla",
                 redo: "Ripeti",
+                paper_size: "Formato carta",
+                coming_soon: "Questa area è prevista per una fase successiva.",
             },
         }
     }
@@ -155,6 +163,7 @@ struct StrudelTextApp {
     history: Vec<Document>,
     history_index: usize,
     observed_document: Document,
+    active_tab: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -181,7 +190,8 @@ impl Default for StrudelTextApp {
             history: vec![document.clone()],
             history_index: 0,
             observed_document: document,
-        }
+            active_tab: 0,
+}
     }
 }
 
@@ -390,8 +400,8 @@ impl eframe::App for StrudelTextApp {
                 {
                     self.show_file_menu = !self.show_file_menu;
                 }
-                for tab in [labels.home, labels.insert, labels.layout, labels.review, labels.view] {
-                    let _ = ui.selectable_label(false, tab);
+                for (index, tab) in [labels.home, labels.insert, labels.layout, labels.review, labels.view].into_iter().enumerate() {
+                    if ui.selectable_label(self.active_tab == index, tab).clicked() { self.active_tab = index; }
                 }
             });
             ui.separator();
@@ -415,7 +425,7 @@ impl eframe::App for StrudelTextApp {
                         self.export_text();
                     }
                 });
-            } else {
+            } else if self.active_tab == 0 {
                 ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(self.history_index > 0, egui::Button::new(labels.undo)).clicked() { self.undo(); }
                     if ui.add_enabled(self.history_index + 1 < self.history.len(), egui::Button::new(labels.redo)).clicked() { self.redo(); }
@@ -448,6 +458,22 @@ impl eframe::App for StrudelTextApp {
                         self.save(false, &labels);
                     }
                 });
+            } else if self.active_tab == 2 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(labels.paper_size);
+                    let is_a4 = (self.document.page.width_mm - 210.0).abs() < 0.5;
+                    egui::ComboBox::from_id_salt("paper_size").selected_text(if is_a4 { "A4" } else { "Letter" }).show_ui(ui, |ui| {
+                        if ui.selectable_label(is_a4, "A4").clicked() { self.document.page.width_mm = 210.0; self.document.page.height_mm = 297.0; self.mark_changed(); }
+                        if ui.selectable_label(!is_a4, "Letter").clicked() { self.document.page.width_mm = 215.9; self.document.page.height_mm = 279.4; self.mark_changed(); }
+                    });
+                    ui.separator();
+                    for (label, margin) in [("Top", &mut self.document.page.margin_top_mm), ("Right", &mut self.document.page.margin_right_mm), ("Bottom", &mut self.document.page.margin_bottom_mm), ("Left", &mut self.document.page.margin_left_mm)] {
+                        ui.label(label);
+                        if ui.add(egui::DragValue::new(margin).range(5.0..=50.0).speed(0.5).suffix(" mm")).changed() { self.mark_changed(); }
+                    }
+                });
+            } else {
+                ui.label(egui::RichText::new(labels.coming_soon).weak().small());
             }
         });
 
@@ -460,15 +486,21 @@ impl eframe::App for StrudelTextApp {
                         ui.add_space(28.0);
                         ui.horizontal_centered(|ui| {
                             ui.add_space(30.0);
-                            let page_width = (794.0 * self.zoom).max(420.0);
-                            let page_height = (1123.0 * self.zoom).max(600.0);
+                            let page_width = (self.document.page.width_mm * 96.0 / 25.4 * self.zoom).max(420.0);
+                            let page_height = (self.document.page.height_mm * 96.0 / 25.4 * self.zoom).max(600.0);
+                            let mm_to_points = 96.0 / 25.4 * self.zoom;
                             egui::Frame::new()
                                 .fill(egui::Color32::WHITE)
                                 .stroke(egui::Stroke::new(
                                     1.0_f32,
                                     egui::Color32::from_rgb(218, 220, 224),
                                 ))
-                                .inner_margin(egui::Margin::same((64.0 * self.zoom) as i8))
+                                .inner_margin(egui::Margin {
+                                    left: (self.document.page.margin_left_mm * mm_to_points) as i8,
+                                    right: (self.document.page.margin_right_mm * mm_to_points) as i8,
+                                    top: (self.document.page.margin_top_mm * mm_to_points) as i8,
+                                    bottom: (self.document.page.margin_bottom_mm * mm_to_points) as i8,
+                                })
                                 .show(ui, |ui| {
                                     ui.set_min_size(egui::vec2(
                                         page_width - 128.0 * self.zoom,
