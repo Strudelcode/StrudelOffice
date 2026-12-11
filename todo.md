@@ -67,6 +67,7 @@ This is the single source of truth for project order. Work strictly from top to 
 - [x] Add first functional StrudelSlides canvas with slide navigation, add/duplicate/delete slide, text/rectangle objects, object selection/dragging, editable object properties, bounded undo/redo and open/save/save-as.
 - [ ] Add text editing handles, image insertion, unsaved-change prompts and slideshow mode.
 - [ ] Add end-to-end UI tests for all three workflows.
+- [x] Add bounded UTF-8 CSV import/export for the active StrudelSheets worksheet, including quoted fields, embedded newlines, formula results and atomic export.
 - [ ] Add export to PDF for each app.
 
 ## Phase 3 — Core editing engines
@@ -84,7 +85,8 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ## Phase 5 — File compatibility
 - [ ] Build documented DOCX/XLSX/PPTX and ODT/ODS/ODP compatibility corpus.
-- [ ] Add TXT/CSV/RTF import/export where applicable.
+- [x] Add CSV import/export for StrudelSheets; TXT import/export for StrudelText.
+- [ ] Add RTF import/export where applicable.
 - [ ] Implement import/export incrementally, preserving unsupported source content where possible.
 - [ ] Add round-trip, malformed-file, large-file and regression tests.
 - [ ] Document compatibility gaps honestly in the handbook.
