@@ -198,6 +198,7 @@ struct StrudelTextApp {
     show_file_menu: bool,
     show_discard_dialog: bool,
     pending_action: PendingAction,
+    pending_recent_path: Option<PathBuf>,
     history: Vec<Document>,
     history_index: usize,
     history_bytes: usize,
@@ -241,6 +242,7 @@ impl Default for StrudelTextApp {
             show_file_menu: false,
             show_discard_dialog: false,
             pending_action: PendingAction::None,
+            pending_recent_path: None,
             history: vec![document.clone()],
             history_index: 0,
             history_bytes: Self::document_cost(&document),
@@ -525,6 +527,17 @@ impl StrudelTextApp {
         }
     }
 
+    fn request_recent_open(&mut self, path: PathBuf) {
+        if self.dirty {
+            self.pending_action = PendingAction::None;
+            self.pending_recent_path = Some(path);
+            self.show_discard_dialog = true;
+        } else {
+            let labels = Labels::for_locale(self.locale);
+            self.open_path(&path, &labels);
+        }
+    }
+
     fn request_action(&mut self, action: PendingAction) {
         if self.dirty {
             self.pending_action = action;
@@ -544,6 +557,10 @@ impl StrudelTextApp {
             PendingAction::None => {}
         }
         self.pending_action = PendingAction::None;
+        if let Some(path) = self.pending_recent_path.take() {
+            let labels = Labels::for_locale(self.locale);
+            self.open_path(&path, &labels);
+        }
     }
 }
 
@@ -677,7 +694,7 @@ impl eframe::App for StrudelTextApp {
                     for entry in recent {
                         let name = entry.display_name();
                         if ui.small_button(name).on_hover_text(entry.path.display().to_string()).clicked() {
-                            self.open_path(&entry.path, &labels);
+                            self.request_recent_open(entry.path.clone());
                             self.show_file_menu = false;
                         }
                     }
@@ -979,6 +996,7 @@ impl eframe::App for StrudelTextApp {
                         if ui.button(labels.cancel).clicked() {
                             self.show_discard_dialog = false;
                             self.pending_action = PendingAction::None;
+                            self.pending_recent_path = None;
                         }
                         if ui.button(labels.discard).clicked() {
                             let action = self.pending_action;
