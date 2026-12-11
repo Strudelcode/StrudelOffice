@@ -236,6 +236,21 @@ mod tests {
     }
 
     #[test]
+    fn document_typography_survives_save_and_reload() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("typography.stext");
+        let document = Document {
+            body_font: BodyFont::Monospace,
+            font_size_pt: 18.0,
+            ..Document::default()
+        };
+        document.save_atomic(&path).expect("document should save");
+        let loaded = Document::load(&path).expect("document should reload");
+        assert_eq!(loaded.body_font, BodyFont::Monospace);
+        assert_eq!(loaded.font_size_pt, 18.0);
+    }
+
+    #[test]
     fn rejects_invalid_default_font_sizes() {
         let mut document = Document::default();
         document.font_size_pt = f32::NAN;
