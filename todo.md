@@ -110,3 +110,4 @@ This is the single source of truth for project order. Work strictly from top to 
 - A checkbox is checked only when the feature exists in the repository and has passing automated tests; CI setup is not proof of platform runtime success.
 - A feature is not done because a button exists. It must work end-to-end, survive save/reopen, handle errors, be localized and be tested.
 - Never claim Microsoft Office parity without a documented feature matrix and compatibility evidence.
+- [ ] Compile and run the latest formula, TSV, worksheet, slide metadata and shortcut regression tests before marking the new workflows verified.
