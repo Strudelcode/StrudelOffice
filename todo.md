@@ -60,10 +60,12 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] StrudelText: create, edit, save, close and reopen a basic document.
 - [x] Add versioned StrudelSheets workbook/worksheet/cell data model and deterministic arithmetic formula evaluator with references, precedence, division-by-zero and circular-reference errors.
 - [x] Add safe versioned workbook save/load through the shared bounded atomic file service.
-- [ ] StrudelSheets: connect workbook model to grid UI; create, edit, save, close and reopen.
+- [x] Add first functional StrudelSheets grid with editable cells, 12 columns × 40 rows, sheet switching, add sheet, formula display, open/save/save-as and local recent history.
+- [ ] Add unsaved-change prompts, undo/redo and robust recent-file reopen to Sheets.
 - [x] Add versioned StrudelSlides presentation/slide/object model with geometry validation, slide duplication/removal and object z-order operations.
 - [x] Add safe versioned presentation save/load through the shared bounded atomic file service.
-- [ ] StrudelSlides: connect presentation model to canvas UI; create, add slides/objects, save, close and reopen.
+- [x] Add first functional StrudelSlides canvas with slide navigation, add/duplicate/delete slide, text/rectangle objects, object selection/dragging, z-order model and open/save/save-as.
+- [ ] Add text editing handles, image insertion, undo/redo, unsaved-change prompts and slideshow mode.
 - [ ] Add end-to-end UI tests for all three workflows.
 - [ ] Add export to PDF for each app.
 
