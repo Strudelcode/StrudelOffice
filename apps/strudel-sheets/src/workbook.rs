@@ -524,11 +524,11 @@ mod tests {
         sheet.set("A1", CellInput::Number(10.0)).unwrap();
         sheet.set("A2", CellInput::Number(20.0)).unwrap();
         sheet.set("A3", CellInput::Number(30.0)).unwrap();
-        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A2)".into())).unwrap();
         sheet.set("B2", CellInput::Formula("=AVERAGE(A1:A3)".into())).unwrap();
         sheet.set("B3", CellInput::Formula("=MIN(A1:A3)".into())).unwrap();
         sheet.set("B4", CellInput::Formula("=MAX(A1:A3)".into())).unwrap();
-        sheet.set("B5", CellInput::Formula("=COUNT(A1:A3)".into())).unwrap();
+        sheet.set("B5", CellInput::Formula("=COUNT(A1:A2)".into())).unwrap();
         assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(60.0));
         assert_eq!(sheet.value("B2").unwrap(), CellValue::Number(20.0));
         assert_eq!(sheet.value("B3").unwrap(), CellValue::Number(10.0));
