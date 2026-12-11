@@ -1,4 +1,4 @@
-use crate::document::{Document, DocumentError};
+use crate::document::{BodyFont, Document, DocumentError};
 use office_ui::runtime::{AppSettings, Language, StartupReport, ThemeMode};
 use office_ui::recent::RecentFiles;
 use eframe::egui;
@@ -193,7 +193,6 @@ struct StrudelTextApp {
     dirty: bool,
     locale: Locale,
     zoom: f32,
-    font_size: f32,
     status: String,
     show_file_menu: bool,
     show_discard_dialog: bool,
@@ -237,7 +236,6 @@ impl Default for StrudelTextApp {
             dirty: false,
             locale: Locale::English,
             zoom: 1.0,
-            font_size: 12.0,
             status: String::new(),
             show_file_menu: false,
             show_discard_dialog: false,
@@ -723,21 +721,39 @@ impl eframe::App for StrudelTextApp {
                         self.redo();
                     }
                     ui.separator();
+                    let mut typography_changed = false;
                     ui.label(labels.font_size);
                     egui::ComboBox::from_id_salt("font_size")
-                        .selected_text(format!("{:.0} pt", self.font_size))
+                        .selected_text(format!("{:.0} pt", self.document.font_size_pt))
                         .width(76.0)
                         .show_ui(ui, |ui| {
                             for size in [
                                 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0,
                             ] {
-                                ui.selectable_value(
-                                    &mut self.font_size,
+                                typography_changed |= ui.selectable_value(
+                                    &mut self.document.font_size_pt,
                                     size,
                                     format!("{size:.0} pt"),
-                                );
+                                ).changed();
                             }
                         });
+                    egui::ComboBox::from_id_salt("body_font")
+                        .selected_text(match self.document.body_font {
+                            BodyFont::Proportional => "Sans serif",
+                            BodyFont::Monospace => "Monospace",
+                        })
+                        .width(112.0)
+                        .show_ui(ui, |ui| {
+                            typography_changed |= ui.selectable_value(
+                                &mut self.document.body_font, BodyFont::Proportional, "Sans serif"
+                            ).changed();
+                            typography_changed |= ui.selectable_value(
+                                &mut self.document.body_font, BodyFont::Monospace, "Monospace"
+                            ).changed();
+                        });
+                    if typography_changed {
+                        self.mark_changed(now);
+                    }
                     ui.separator();
                     ui.label(labels.zoom);
                     if ui.small_button("−").clicked() {
@@ -889,8 +905,12 @@ impl eframe::App for StrudelTextApp {
                                     }
                                     ui.add_space(22.0 * self.zoom);
                                     let body_is_empty = self.document.body.is_empty();
-                                    let body_font = egui::FontId::proportional(
-                                        self.font_size * 96.0 / 72.0 * self.zoom,
+                                    let body_font = egui::FontId::new(
+                                        self.document.font_size_pt * 96.0 / 72.0 * self.zoom,
+                                        match self.document.body_font {
+                                            BodyFont::Proportional => egui::FontFamily::Proportional,
+                                            BodyFont::Monospace => egui::FontFamily::Monospace,
+                                        },
                                     );
                                     let response = ui.add_sized(
                                         egui::vec2(ui.available_width(), ui.available_height()),
