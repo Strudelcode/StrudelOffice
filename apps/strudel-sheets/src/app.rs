@@ -139,11 +139,36 @@ impl SheetsApp {
         match self.workbook.sheets[sheet].set(&address, input.clone()) {
             Ok(()) => {
                 self.undo.push(CellEdit { sheet, address, before, after: input });
+                if self.undo.len() > 500 { self.undo.remove(0); }
                 self.redo.clear();
                 self.dirty = true;
             }
             Err(error) => self.status = error.to_string(),
         }
+    }
+
+    fn paste_tsv(&mut self, text: &str) {
+        let rows = parse_tsv(text);
+        let cell_count: usize = rows.iter().map(Vec::len).sum();
+        if cell_count == 0 { return; }
+        if cell_count > 10_000 || self.selected_cell.0 as usize + rows.len() > 1_000_000 {
+            self.status = "Paste rejected: clipboard range is too large".into();
+            return;
+        }
+        let start_row = self.selected_cell.0;
+        let start_column = self.selected_cell.1;
+        for (row_offset, row) in rows.into_iter().enumerate() {
+            for (column_offset, value) in row.into_iter().enumerate() {
+                let row = start_row.saturating_add(row_offset as u32);
+                let column = start_column.saturating_add(column_offset as u32);
+                if column > 16_384 {
+                    self.status = "Paste stopped at the worksheet column limit".into();
+                    return;
+                }
+                self.set_input(row, column, value);
+            }
+        }
+        self.status = format!("Pasted {cell_count} cells");
     }
 
     fn undo_edit(&mut self) {
@@ -307,6 +332,17 @@ impl eframe::App for SheetsApp {
             });
         }
 
+        if !ctx.wants_keyboard_input() {
+            let events = ctx.input(|input| input.events.clone());
+            for event in events {
+                match event {
+                    egui::Event::Copy => ctx.copy_text(self.input_text(self.selected_cell.0, self.selected_cell.1)),
+                    egui::Event::Paste(text) => self.paste_tsv(&text),
+                    _ => {}
+                }
+            }
+        }
+
         egui::TopBottomPanel::bottom("sheets_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.status);
@@ -317,6 +353,14 @@ impl eframe::App for SheetsApp {
             });
         });
     }
+}
+
+fn parse_tsv(text: &str) -> Vec<Vec<String>> {
+    text.trim_end_matches(['\r', '\n'])
+        .split(['\r', '\n'])
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split('\t').map(str::to_owned).collect())
+        .collect()
 }
 
 fn parse_input(text: String) -> CellInput {
