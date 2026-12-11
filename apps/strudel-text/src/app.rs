@@ -213,6 +213,9 @@ struct StrudelTextApp {
     settings_path: PathBuf,
     recent_files: RecentFiles,
     recent_path: PathBuf,
+    recovery_path: PathBuf,
+    last_recovery_save: f64,
+    show_recovery_dialog: bool,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
 }
@@ -253,6 +256,9 @@ impl Default for StrudelTextApp {
             settings_path: PathBuf::new(),
             recent_files: RecentFiles::default(),
             recent_path: PathBuf::new(),
+            recovery_path: PathBuf::new(),
+            last_recovery_save: 0.0,
+            show_recovery_dialog: false,
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
         }
@@ -267,6 +273,8 @@ impl StrudelTextApp {
             Language::Italian => Locale::Italian,
         };
         let recent_path = report.paths.data.join("recent.json");
+        let recovery_path = report.paths.data.join("recovery.stext");
+        let show_recovery_dialog = recovery_path.is_file();
         let recent_files = RecentFiles::load(&recent_path).unwrap_or_default();
         Self {
             locale,
@@ -276,6 +284,8 @@ impl StrudelTextApp {
             settings_path: report.paths.settings_file,
             recent_files,
             recent_path,
+            recovery_path,
+            show_recovery_dialog,
             ..Self::default()
         }
     }
@@ -378,7 +388,44 @@ impl StrudelTextApp {
         count
     }
 
+    fn remove_recovery_file(&mut self) {
+        if !self.recovery_path.as_os_str().is_empty() {
+            if let Err(error) = std::fs::remove_file(&self.recovery_path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    self.status = format!("Could not remove recovery file: {error}");
+                }
+            }
+        }
+    }
+
+    fn autosave_recovery(&mut self, now: f64) {
+        if !self.dirty || self.recovery_path.as_os_str().is_empty()
+            || now - self.last_recovery_save < 2.0 { return; }
+        match self.document.save_atomic(&self.recovery_path) {
+            Ok(()) => {
+                self.last_recovery_save = now;
+                self.status = "Recovery copy saved locally".to_owned();
+            }
+            Err(error) => self.status = format!("Recovery save failed: {error}"),
+        }
+    }
+
+    fn recover_document(&mut self) {
+        match Document::load(&self.recovery_path) {
+            Ok(document) => {
+                self.document = document;
+                self.current_path = None;
+                self.reset_history();
+                self.dirty = true;
+                self.status = "Recovered unsaved document. Save it to keep your changes.".to_owned();
+            }
+            Err(error) => self.status = format!("Recovery file could not be opened: {error}"),
+        }
+        self.show_recovery_dialog = false;
+    }
+
     fn new_document(&mut self) {
+        self.remove_recovery_file();
         self.document = Document::default();
         self.reset_history();
         self.current_path = None;
@@ -407,6 +454,7 @@ impl StrudelTextApp {
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
                 self.record_recent_file(&path);
+                self.remove_recovery_file();
             }
             Err(error) => self.status = format!("{}: {error}", labels.save_error),
         }
@@ -527,7 +575,8 @@ impl eframe::App for StrudelTextApp {
         let labels = Labels::for_locale(self.locale);
         let now = ctx.input(|input| input.time);
         self.flush_history_after_pause(now);
-        if self.history_pending || self.counts_dirty {
+        self.autosave_recovery(now);
+        if self.history_pending || self.counts_dirty || (self.dirty && now - self.last_recovery_save < 2.0) {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
         let accent = office_ui::AppKind::Text.accent_color();
@@ -621,6 +670,22 @@ impl eframe::App for StrudelTextApp {
                     }
                     if ui.button(labels.export_txt).clicked() {
                         self.export_text();
+                    }
+                    ui.separator();
+                    ui.label("Recent documents");
+                    let recent = self.recent_files.entries.iter().take(8).cloned().collect::<Vec<_>>();
+                    for entry in recent {
+                        let name = entry.display_name();
+                        if ui.small_button(name).on_hover_text(entry.path.display().to_string()).clicked() {
+                            self.open_path(&entry.path, &labels);
+                            self.show_file_menu = false;
+                        }
+                    }
+                    if !self.recent_files.entries.is_empty() && ui.small_button("Clear recent list").clicked() {
+                        self.recent_files.clear();
+                        if let Err(error) = self.recent_files.save_atomic(&self.recent_path) {
+                            self.status = format!("Could not clear recent files: {error}");
+                        }
                     }
                 });
             } else if self.active_tab == 0 {
@@ -863,6 +928,23 @@ impl eframe::App for StrudelTextApp {
                         }
                         if ui.button(labels.close).clicked() {
                             self.show_find_replace = false;
+                        }
+                    });
+                });
+        }
+
+        if self.show_recovery_dialog {
+            egui::Window::new("Recover previous session?")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label("StrudelText found an automatic recovery copy from an earlier session.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Recover document").clicked() { self.recover_document(); }
+                        if ui.button("Discard recovery").clicked() {
+                            self.remove_recovery_file();
+                            self.show_recovery_dialog = false;
                         }
                     });
                 });
