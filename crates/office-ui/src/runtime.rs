@@ -16,6 +16,7 @@ pub struct AppPaths {
     pub cache: PathBuf,
     pub logs: PathBuf,
     pub settings_file: PathBuf,
+    pub startup_log: PathBuf,
 }
 
 impl AppPaths {
@@ -30,7 +31,8 @@ impl AppPaths {
             fs::create_dir_all(directory)?;
         }
         let settings_file = config.join("settings.json");
-        Ok(Self { config, data, cache, logs, settings_file })
+        let startup_log = logs.join("startup.log");
+        Ok(Self { config, data, cache, logs, settings_file, startup_log })
     }
 }
 
@@ -94,6 +96,7 @@ pub struct StartupReport {
 impl StartupReport {
     pub fn initialize(app_name: &str) -> io::Result<Self> {
         let paths = AppPaths::for_app(app_name)?;
+        append_startup_diagnostic(&paths.startup_log, &format!("Starting {app_name} v{}", env!("CARGO_PKG_VERSION")))?;
         let mut notices = Vec::new();
         let settings = if paths.settings_file.exists() {
             match load_settings(&paths.settings_file) {
@@ -110,6 +113,7 @@ impl StartupReport {
         if !paths.settings_file.exists() || !notices.is_empty() {
             save_settings(&paths.settings_file, &settings)?;
         }
+        append_startup_diagnostic(&paths.startup_log, "Startup initialization completed")?;
         Ok(Self { paths, settings, notices })
     }
 
@@ -153,6 +157,19 @@ fn replace_file(temporary: &Path, destination: &Path) -> io::Result<()> {
     fs::rename(temporary, destination)
 }
 
+fn append_startup_diagnostic(path: &Path, message: &str) -> io::Result<()> {
+    const MAX_LOG_BYTES: u64 = 1024 * 1024;
+    if fs::metadata(path).is_ok_and(|metadata| metadata.len() >= MAX_LOG_BYTES) {
+        let previous = path.with_extension("log.1");
+        if previous.exists() { fs::remove_file(&previous)?; }
+        fs::rename(path, previous)?;
+    }
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "{timestamp} {message}")?;
+    file.flush()
+}
+
 fn preserve_corrupt_file(path: &Path) {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let backup = path.with_file_name(format!("settings.corrupt-{stamp}.json"));
@@ -162,6 +179,17 @@ fn preserve_corrupt_file(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_diagnostics_append_to_a_bounded_log() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("startup.log");
+        append_startup_diagnostic(&path, "first").unwrap();
+        append_startup_diagnostic(&path, "second").unwrap();
+        let log = fs::read_to_string(path).unwrap();
+        assert!(log.contains("first"));
+        assert!(log.contains("second"));
+    }
 
     #[test]
     fn defaults_are_valid_and_local_first() {
