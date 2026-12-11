@@ -100,6 +100,16 @@ impl SlidesApp {
         }
     }
 
+    fn add_ellipse(&mut self) {
+        self.checkpoint();
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 240.0, y: 220.0, width: 220.0, height: 160.0 },
+            SlideObject::Ellipse { fill: "#EDE9FE".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
     fn add_rectangle(&mut self) {
         self.checkpoint();
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
@@ -192,6 +202,25 @@ impl eframe::App for SlidesApp {
                 ui.separator();
                 if ui.button("Text box").clicked() { self.add_text(); }
                 if ui.button("Rectangle").clicked() { self.add_rectangle(); }
+                if ui.button("Ellipse").clicked() { self.add_ellipse(); }
+                if ui.button("Bring forward").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].bring_to_front(id) {
+                            Ok(()) => self.dirty = true,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
+                if ui.button("Send backward").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].send_to_back(id) {
+                            Ok(()) => self.dirty = true,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
                 if ui.button("Delete object").clicked() {
                     if let Some(id) = self.selected_object.take() {
                         self.checkpoint();
@@ -256,6 +285,21 @@ impl eframe::App for SlidesApp {
             });
         }
 
+        egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(125.0).show(ctx, |ui| {
+            let slide = &mut self.presentation.slides[self.presentation.active_slide];
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                ui.label("Slide title");
+                changed |= ui.text_edit_singleline(&mut slide.title).changed();
+                ui.separator();
+                ui.label("Background");
+                changed |= ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut slide.background).hint_text("#FFFFFF")).changed();
+            });
+            ui.label("Speaker notes");
+            changed |= ui.add(egui::TextEdit::multiline(&mut slide.notes).desired_rows(3).hint_text("Notes for the presenter…")).changed();
+            if changed { self.dirty = true; }
+        });
+
         egui::CentralPanel::default().show(ctx, |ui| {
             let available = ui.available_size();
             let scale = (available.x / self.presentation.page_size.width)
@@ -264,7 +308,7 @@ impl eframe::App for SlidesApp {
             ui.vertical_centered(|ui| {
                 let (canvas, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
                 let painter = ui.painter_at(canvas);
-                painter.rect_filled(canvas, egui::CornerRadius::same(2), egui::Color32::WHITE);
+                painter.rect_filled(canvas, egui::CornerRadius::same(2), parse_color(&self.presentation.slides[self.presentation.active_slide].background));
                 painter.rect_stroke(canvas, egui::CornerRadius::same(2), egui::Stroke::new(1.0, egui::Color32::from_gray(190)), egui::StrokeKind::Inside);
 
                 let slide_index = self.presentation.active_slide;
