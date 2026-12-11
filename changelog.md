@@ -9,3 +9,4 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added independent task tracking for each application.
 - Removed incorrectly reconstructed app artwork; the original supplied logo files still need to be added unchanged.
 - Added detailed app-level analysis documents and began the first StrudelText editor implementation.
+\n- Added Windows/macOS/Linux CI and native-runner portable build workflows.\n- Added a German suite-wide user handbook and platform support/build guide.\n
