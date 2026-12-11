@@ -14,3 +14,8 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added a German suite-wide user handbook and platform support/build guide.
 
 - Added shared app accent themes and a low-memory performance engineering plan.
+- Added persistent shared settings for language, theme, startup behavior and autosave preferences; added bounded startup diagnostics and recent-file persistence.
+- Added first interactive StrudelSheets grid, versioned workbook persistence, arithmetic formula evaluation, cell references, circular-reference detection and cell-level undo/redo.
+- Added first interactive StrudelSlides canvas, versioned presentation persistence, slide/object editing, movement, duplication/deletion and bounded undo/redo.
+- Connected StrudelText language/theme preferences and recent-file recording to shared local settings.
+- Automated tests were added for recent history, workbook formulas/serialization/persistence and presentation model/persistence; CI execution is currently not providing usable runner results.
