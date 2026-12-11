@@ -2,6 +2,14 @@ use crate::workbook::{CellInput, CellValue, FormulaError, Workbook};
 use eframe::egui;
 use std::path::PathBuf;
 
+#[derive(Clone)]
+struct CellEdit {
+    sheet: usize,
+    address: String,
+    before: CellInput,
+    after: CellInput,
+}
+
 pub struct SheetsApp {
     workbook: Workbook,
     current_path: Option<PathBuf>,
@@ -11,6 +19,8 @@ pub struct SheetsApp {
     locale: office_ui::runtime::Language,
     recent_path: PathBuf,
     recent: office_ui::recent::RecentFiles,
+    undo: Vec<CellEdit>,
+    redo: Vec<CellEdit>,
 }
 
 impl SheetsApp {
@@ -26,6 +36,8 @@ impl SheetsApp {
             locale: report.settings.language,
             recent_path,
             recent,
+            undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -53,6 +65,8 @@ impl SheetsApp {
         match Workbook::load(&path) {
             Ok(workbook) => {
                 self.workbook = workbook;
+                self.undo.clear();
+                self.redo.clear();
                 self.current_path = Some(path.clone());
                 self.selected_cell = (1, 1);
                 self.dirty = false;
@@ -80,18 +94,38 @@ impl SheetsApp {
     }
 
     fn set_input(&mut self, row: u32, column: u32, text: String) {
-        let input = if text.is_empty() {
-            CellInput::Blank
-        } else if text.starts_with('=') {
-            CellInput::Formula(text)
-        } else if let Ok(number) = text.parse::<f64>() {
-            CellInput::Number(number)
-        } else {
-            CellInput::Text(text)
-        };
-        match self.workbook.active_sheet_mut().set(&cell_address(row, column), input) {
-            Ok(()) => self.dirty = true,
+        let address = cell_address(row, column);
+        let input = parse_input(text);
+        let sheet = self.workbook.active_sheet;
+        let before = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
+        if before == input { return; }
+        match self.workbook.sheets[sheet].set(&address, input.clone()) {
+            Ok(()) => {
+                self.undo.push(CellEdit { sheet, address, before, after: input });
+                self.redo.clear();
+                self.dirty = true;
+            }
             Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn undo_edit(&mut self) {
+        if let Some(edit) = self.undo.pop() {
+            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
+                let _ = sheet.set(&edit.address, edit.before.clone());
+                self.redo.push(edit);
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn redo_edit(&mut self) {
+        if let Some(edit) = self.redo.pop() {
+            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
+                let _ = sheet.set(&edit.address, edit.after.clone());
+                self.undo.push(edit);
+                self.dirty = true;
+            }
         }
     }
 
@@ -134,6 +168,8 @@ impl eframe::App for SheetsApp {
                 if ui.button("Open").clicked() { self.open(); }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
+                if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
+                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 if ui.button("Add sheet").clicked() {
                     let name = format!("Sheet{}", self.workbook.sheets.len() + 1);
                     match self.workbook.add_sheet(name) {
@@ -198,6 +234,13 @@ impl eframe::App for SheetsApp {
             });
         });
     }
+}
+
+fn parse_input(text: String) -> CellInput {
+    if text.is_empty() { CellInput::Blank }
+    else if text.starts_with('=') { CellInput::Formula(text) }
+    else if let Ok(number) = text.parse::<f64>() { CellInput::Number(number) }
+    else { CellInput::Text(text) }
 }
 
 fn column_name(mut column: u32) -> String {
