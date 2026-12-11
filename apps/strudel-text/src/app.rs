@@ -741,22 +741,40 @@ impl eframe::App for StrudelTextApp {
             } else if self.active_tab == 2 {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(labels.paper_size);
-                    let is_a4 = (self.document.page.width_mm - 210.0).abs() < 0.5;
+                    let is_a4 = (self.document.page.width_mm - 210.0).abs() < 0.5
+                        && (self.document.page.height_mm - 297.0).abs() < 0.5;
+                    let is_letter = (self.document.page.width_mm - 215.9).abs() < 0.5
+                        && (self.document.page.height_mm - 279.4).abs() < 0.5;
                     let mut page_size_changed = false;
                     egui::ComboBox::from_id_salt("paper_size")
-                        .selected_text(if is_a4 { "A4" } else { "Letter" })
+                        .selected_text(if is_a4 { "A4" } else if is_letter { "Letter" } else { "Custom" })
                         .show_ui(ui, |ui| {
                             if ui.selectable_label(is_a4, "A4").clicked() {
                                 self.document.page.width_mm = 210.0;
                                 self.document.page.height_mm = 297.0;
                                 page_size_changed = true;
                             }
-                            if ui.selectable_label(!is_a4, "Letter").clicked() {
+                            if ui.selectable_label(is_letter, "Letter").clicked() {
                                 self.document.page.width_mm = 215.9;
                                 self.document.page.height_mm = 279.4;
                                 page_size_changed = true;
                             }
                         });
+                    ui.separator();
+                    ui.label("Width");
+                    page_size_changed |= ui.add(
+                        egui::DragValue::new(&mut self.document.page.width_mm)
+                            .range(50.0..=2_000.0).speed(1.0).suffix(" mm")
+                    ).changed();
+                    ui.label("Height");
+                    page_size_changed |= ui.add(
+                        egui::DragValue::new(&mut self.document.page.height_mm)
+                            .range(50.0..=2_000.0).speed(1.0).suffix(" mm")
+                    ).changed();
+                    if ui.small_button("↔ Swap orientation").clicked() {
+                        std::mem::swap(&mut self.document.page.width_mm, &mut self.document.page.height_mm);
+                        page_size_changed = true;
+                    }
                     let mut margins_changed = false;
                     ui.separator();
                     ui.label("Top");
