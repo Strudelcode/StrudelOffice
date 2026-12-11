@@ -29,3 +29,9 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added custom page width/height controls and portrait/landscape swapping; custom dimensions are no longer mislabeled as Letter.
 - Added persistent document-wide Sans serif/Monospace and font-size defaults, with backward-compatible defaults for existing .stext documents.
 - Added recording of saved and opened documents to the shared recent-file history.
+
+- Added Ctrl/Cmd+S, Save As, New, Open, Find and Replace shortcuts.
+- Added undoable uppercase, lowercase, title case, trailing-whitespace cleanup, blank-line cleanup and document trimming tools in Review.
+- Added paragraph count, non-whitespace character count and estimated reading time to the status bar.
+- Added Markdown text import and a self-contained HTML export with escaped content and document typography.
+- Kept imported Markdown as an unsaved text document instead of treating its source path as a native .stext file.
