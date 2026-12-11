@@ -150,7 +150,7 @@ impl StrudelTextApp {
     }
 
     fn open_path(&mut self, path: &Path, labels: &Labels) {
-        let loaded = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) {
+        let loaded = if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) {
             std::fs::read_to_string(path)
                 .map(|body| Document { body, title: path.file_stem().and_then(|v| v.to_str()).unwrap_or("Document").to_owned(), ..Document::default() })
                 .map_err(|error| DocumentError::Io(error))
@@ -160,7 +160,7 @@ impl StrudelTextApp {
         match loaded {
             Ok(document) => {
                 self.document = document;
-                self.current_path = Some(path.to_path_buf());
+                self.current_path = if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) { None } else { Some(path.to_path_buf()) };
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
             }
@@ -283,10 +283,11 @@ impl eframe::App for StrudelTextApp {
                         .inner_margin(egui::Margin::same((64.0 * self.zoom) as i8))
                         .show(ui, |ui| {
                             ui.set_min_size(egui::vec2(page_width - 128.0 * self.zoom, page_height - 128.0 * self.zoom));
-                            ui.add(egui::TextEdit::singleline(&mut self.document.title)
+                            let title_response = ui.add(egui::TextEdit::singleline(&mut self.document.title)
                                 .font(egui::FontId::proportional(24.0 * self.zoom))
                                 .desired_width(f32::INFINITY)
                                 .hint_text("Document title"));
+                            if title_response.changed() { self.mark_changed(); }
                             ui.add_space(22.0 * self.zoom);
                             let body_font = egui::FontId::proportional(self.font_size * 96.0 / 72.0 * self.zoom);
                             let response = ui.add_sized(
