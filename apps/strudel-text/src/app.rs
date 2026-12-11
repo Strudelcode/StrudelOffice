@@ -41,6 +41,11 @@ struct Labels {
     redo: &'static str,
     paper_size: &'static str,
     coming_soon: &'static str,
+    find_replace: &'static str,
+    find: &'static str,
+    replace: &'static str,
+    replace_all: &'static str,
+    close: &'static str,
 }
 
 impl Labels {
@@ -78,6 +83,11 @@ impl Labels {
                 redo: "Redo",
                 paper_size: "Paper size",
                 coming_soon: "This workspace is planned for a later milestone.",
+                find_replace: "Find and replace",
+                find: "Find",
+                replace: "Replace with",
+                replace_all: "Replace all",
+                close: "Close",
             },
             Locale::German => Self {
                 file: "Datei",
@@ -111,6 +121,11 @@ impl Labels {
                 redo: "Wiederholen",
                 paper_size: "Papierformat",
                 coming_soon: "Dieser Bereich ist für einen späteren Meilenstein vorgesehen.",
+                find_replace: "Suchen und ersetzen",
+                find: "Suchen",
+                replace: "Ersetzen durch",
+                replace_all: "Alle ersetzen",
+                close: "Schließen",
             },
             Locale::Italian => Self {
                 file: "File",
@@ -144,6 +159,11 @@ impl Labels {
                 redo: "Ripeti",
                 paper_size: "Formato carta",
                 coming_soon: "Questa area è prevista per una fase successiva.",
+                find_replace: "Trova e sostituisci",
+                find: "Trova",
+                replace: "Sostituisci con",
+                replace_all: "Sostituisci tutto",
+                close: "Chiudi",
             },
         }
     }
@@ -184,6 +204,9 @@ struct StrudelTextApp {
     counts: DocumentCounts,
     counts_dirty: bool,
     active_tab: usize,
+    show_find_replace: bool,
+    find_query: String,
+    replace_query: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -215,6 +238,9 @@ impl Default for StrudelTextApp {
             counts: DocumentCounts::from_document(&document),
             counts_dirty: false,
             active_tab: 0,
+            show_find_replace: false,
+            find_query: String::new(),
+            replace_query: String::new(),
         }
     }
 }
@@ -296,6 +322,18 @@ impl StrudelTextApp {
             self.counts_dirty = false;
             self.dirty = true;
         }
+    }
+
+    fn replace_all(&mut self, now: f64) -> usize {
+        if self.find_query.is_empty() {
+            return 0;
+        }
+        let count = self.document.body.matches(&self.find_query).count();
+        if count > 0 {
+            self.document.body = self.document.body.replace(&self.find_query, &self.replace_query);
+            self.mark_changed(now);
+        }
+        count
     }
 
     fn new_document(&mut self) {
@@ -553,6 +591,10 @@ impl eframe::App for StrudelTextApp {
                         self.save(false, &labels);
                     }
                 });
+            } else if self.active_tab == 1 {
+                if ui.button(labels.find_replace).clicked() {
+                    self.show_find_replace = true;
+                }
             } else if self.active_tab == 2 {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(labels.paper_size);
@@ -724,6 +766,30 @@ impl eframe::App for StrudelTextApp {
             }
         });
 
+        if self.show_find_replace {
+            egui::Window::new(labels.find_replace)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(360.0)
+                .show(ctx, |ui| {
+                    ui.label(labels.find);
+                    ui.add(egui::TextEdit::singleline(&mut self.find_query).desired_width(f32::INFINITY));
+                    ui.label(labels.replace);
+                    ui.add(egui::TextEdit::singleline(&mut self.replace_query).desired_width(f32::INFINITY));
+                    let matches = if self.find_query.is_empty() { 0 } else { self.document.body.matches(&self.find_query).count() };
+                    ui.label(format!("{matches} match(es)"));
+                    ui.horizontal(|ui| {
+                        if ui.button(labels.replace_all).clicked() {
+                            let count = self.replace_all(now);
+                            self.status = format!("{count} replacement(s)");
+                        }
+                        if ui.button(labels.close).clicked() {
+                            self.show_find_replace = false;
+                        }
+                    });
+                });
+        }
+
         if self.show_discard_dialog {
             egui::Window::new(labels.discard_title)
                 .collapsible(false)
@@ -745,6 +811,9 @@ impl eframe::App for StrudelTextApp {
                 });
         }
 
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::H)) {
+            self.show_find_replace = true;
+        }
         if ctx.input(|input| {
             input.modifiers.command && input.key_pressed(egui::Key::Z) && !input.modifiers.shift
         }) {
