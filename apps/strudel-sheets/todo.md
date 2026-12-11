@@ -12,7 +12,7 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Phase 1 — Workbook lifecycle and safety
 - [x] Implement versioned workbook/worksheet/cell data model with validated serialization.
-- [ ] Implement create/open/save/save-as and safe atomic writes.
+- [x] Implement versioned create/open/save primitives using shared bounded atomic file storage.\n- [ ] Connect save/open to the spreadsheet window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add recent workbooks and reopen-last-session.
 - [ ] Add file validation, size limits and useful error messages.
