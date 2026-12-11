@@ -196,3 +196,8 @@ Der verbindliche technische Fortschritt steht in den jeweiligen App-Dateien:
 - [Plattformunterstützung](docs/PLATTFORMEN.md)
 
 Dieses Handbuch wird bei jedem größeren Funktionsmeilenstein aktualisiert. Implementierte Funktionen und geplante Funktionen müssen dabei getrennt bleiben.
+
+
+### CSV import and export (StrudelSheets)
+
+The active worksheet can be imported from and exported to UTF-8 CSV files using the toolbar. Import supports quoted fields, escaped double quotes, commas, CRLF line endings and embedded newlines. Numeric fields become numbers, fields beginning with `=` become formulas supported by the built-in arithmetic evaluator, and other fields remain text. Export writes calculated formula values rather than formula source text and uses standard CSV quoting. Reads and writes use the shared bounded file service; CSV processing is limited to 25 MiB, 250,000 cells, 100,000 rows and 16,384 columns. CSV export contains only the active worksheet and does not preserve workbook formatting or multiple sheets.
