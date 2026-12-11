@@ -59,7 +59,9 @@ impl Document {
             return Err(DocumentError::UnsupportedVersion(document.format_version));
         }
         if document.title.len() > 4_096 {
-            return Err(DocumentError::InvalidData("Document title is too long".to_owned()));
+            return Err(DocumentError::InvalidData(
+                "Document title is too long".to_owned(),
+            ));
         }
         Ok(document)
     }
@@ -74,13 +76,16 @@ impl Document {
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), DocumentError> {
-        let bytes = self.encode()
+        let bytes = self
+            .encode()
             .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
         if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
             return Err(DocumentError::TooLarge);
         }
 
-        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let mut temporary = tempfile::Builder::new()
             .prefix(".strudeltext-save-")
@@ -88,7 +93,9 @@ impl Document {
             .map_err(DocumentError::Io)?;
         temporary.write_all(&bytes).map_err(DocumentError::Io)?;
         temporary.as_file().sync_all().map_err(DocumentError::Io)?;
-        temporary.persist(path).map_err(|error| DocumentError::Io(error.error))?;
+        temporary
+            .persist(path)
+            .map_err(|error| DocumentError::Io(error.error))?;
         Ok(())
     }
 
@@ -105,7 +112,11 @@ impl Document {
     }
 
     pub fn line_count(&self) -> usize {
-        if self.body.is_empty() { 0 } else { self.body.lines().count() }
+        if self.body.is_empty() {
+            0
+        } else {
+            self.body.lines().count()
+        }
     }
 }
 
@@ -124,7 +135,10 @@ impl std::fmt::Display for DocumentError {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::InvalidData(message) => write!(formatter, "Invalid document: {message}"),
             Self::UnsupportedVersion(version) => {
-                write!(formatter, "This document uses unsupported format version {version}")
+                write!(
+                    formatter,
+                    "This document uses unsupported format version {version}"
+                )
             }
             Self::TooLarge => write!(formatter, "The document exceeds the 25 MB safety limit"),
             Self::InvalidPath => write!(formatter, "The selected path is not a valid file path"),
