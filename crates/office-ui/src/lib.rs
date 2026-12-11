@@ -26,70 +26,27 @@ impl AppKind {
 
     fn tabs(self, locale: Locale) -> &'static [&'static str] {
         match (self, locale) {
-            (Self::Text, Locale::English) => &[
-                "File",
-                "Home",
-                "Insert",
-                "Layout",
-                "References",
-                "Review",
-                "View",
-            ],
-            (Self::Text, Locale::German) => &[
-                "Datei",
-                "Start",
-                "Einfügen",
-                "Layout",
-                "Referenzen",
-                "Überprüfen",
-                "Ansicht",
-            ],
-            (Self::Text, Locale::Italian) => &[
-                "File",
-                "Home",
-                "Inserisci",
-                "Layout",
-                "Riferimenti",
-                "Revisione",
-                "Visualizza",
-            ],
-            (Self::Sheets, Locale::English) => &[
-                "File",
-                "Home",
-                "Insert",
-                "Formulas",
-                "Data",
-                "Review",
-                "View",
-            ],
-            (Self::Sheets, Locale::German) => &[
-                "Datei",
-                "Start",
-                "Einfügen",
-                "Formeln",
-                "Daten",
-                "Überprüfen",
-                "Ansicht",
-            ],
-            (Self::Sheets, Locale::Italian) => &[
-                "File",
-                "Home",
-                "Inserisci",
-                "Formule",
-                "Dati",
-                "Revisione",
-                "Visualizza",
-            ],
-            (Self::Slides, Locale::English) => &[
-                "File",
-                "Home",
-                "Insert",
-                "Design",
-                "Transitions",
-                "Animations",
-                "Slide Show",
-                "View",
-            ],
+            (Self::Text, Locale::English) => {
+                &["File", "Home", "Insert", "Layout", "References", "Review", "View"]
+            }
+            (Self::Text, Locale::German) => {
+                &["Datei", "Start", "Einfügen", "Layout", "Referenzen", "Überprüfen", "Ansicht"]
+            }
+            (Self::Text, Locale::Italian) => {
+                &["File", "Home", "Inserisci", "Layout", "Riferimenti", "Revisione", "Visualizza"]
+            }
+            (Self::Sheets, Locale::English) => {
+                &["File", "Home", "Insert", "Formulas", "Data", "Review", "View"]
+            }
+            (Self::Sheets, Locale::German) => {
+                &["Datei", "Start", "Einfügen", "Formeln", "Daten", "Überprüfen", "Ansicht"]
+            }
+            (Self::Sheets, Locale::Italian) => {
+                &["File", "Home", "Inserisci", "Formule", "Dati", "Revisione", "Visualizza"]
+            }
+            (Self::Slides, Locale::English) => {
+                &["File", "Home", "Insert", "Design", "Transitions", "Animations", "Slide Show", "View"]
+            }
             (Self::Slides, Locale::German) => &[
                 "Datei",
                 "Start",
@@ -100,16 +57,9 @@ impl AppKind {
                 "Bildschirmpräsentation",
                 "Ansicht",
             ],
-            (Self::Slides, Locale::Italian) => &[
-                "File",
-                "Home",
-                "Inserisci",
-                "Progettazione",
-                "Transizioni",
-                "Animazioni",
-                "Presentazione",
-                "Visualizza",
-            ],
+            (Self::Slides, Locale::Italian) => {
+                &["File", "Home", "Inserisci", "Progettazione", "Transizioni", "Animazioni", "Presentazione", "Visualizza"]
+            }
         }
     }
 }
@@ -200,32 +150,17 @@ impl eframe::App for OfficeShell {
         egui::TopBottomPanel::top("title_bar").show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(egui::RichText::new(self.kind.title()).strong().size(17.0));
-                ui.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        egui::ComboBox::from_id_salt("language")
-                            .selected_text(self.locale.label())
-                            .width(112.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.locale,
-                                    Locale::English,
-                                    "English",
-                                );
-                                ui.selectable_value(
-                                    &mut self.locale,
-                                    Locale::German,
-                                    "Deutsch",
-                                );
-                                ui.selectable_value(
-                                    &mut self.locale,
-                                    Locale::Italian,
-                                    "Italiano",
-                                );
-                            });
-                        ui.label(egui::RichText::new(self.locale.code()).weak().small());
-                    },
-                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("language")
+                        .selected_text(self.locale.label())
+                        .width(112.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.locale, Locale::English, "English");
+                            ui.selectable_value(&mut self.locale, Locale::German, "Deutsch");
+                            ui.selectable_value(&mut self.locale, Locale::Italian, "Italiano");
+                        });
+                    ui.label(egui::RichText::new(self.locale.code()).weak().small());
+                });
             });
         });
 
@@ -285,8 +220,6 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
     eframe::run_native(
         title,
         options,
-        Box::new(|creation_context| {
-            Ok(Box::new(OfficeShell::new(creation_context, kind)))
-        }),
+        Box::new(|creation_context| Ok(Box::new(OfficeShell::new(creation_context, kind)))),
     )
 }
