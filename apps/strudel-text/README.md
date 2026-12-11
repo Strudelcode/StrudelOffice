@@ -15,4 +15,4 @@ This is an early editing baseline, not a full Word replacement. Per-run rich for
     cargo run -p strudel-text
     cargo test -p strudel-text
 
-Read Analyse.md for the full target experience, feature inventory, format strategy, architecture, security and milestones. Track work in todo.md and todo-completed.md. See changelog.md and the repository instruction.md.
+Read Analyse.md for the full target experience, feature inventory, format strategy, architecture, security and milestones. The suite-wide German user guide is in ../../HANDBUCH.md; platform build requirements are in ../../docs/PLATTFORMEN.md. Track work in todo.md and todo-completed.md. See changelog.md and the repository instruction.md.
