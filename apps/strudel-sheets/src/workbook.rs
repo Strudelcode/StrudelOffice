@@ -281,16 +281,16 @@ impl<'a> Parser<'a> {
                     let column = self.identifier()?;
                     self.whitespace();
                     if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                        let address = self.reference_after_column(&column)?;
+                        let address = self.reference_address_after_column(&column)?;
                         self.whitespace();
                         if self.peek() == Some(b':') {
                             self.position += 1;
                             self.whitespace();
                             let end_column = self.identifier()?;
-                            let end_address = self.reference_after_column(&end_column)?;
+                            let end_address = self.reference_address_after_column(&end_column)?;
                             values.extend(self.range_values(&address, &end_address)?);
                         } else {
-                            values.push(address);
+                            values.push(self.evaluate_reference(&address)?);
                         }
                     } else {
                         self.position = saved;
@@ -382,7 +382,7 @@ impl<'a> Parser<'a> {
             .map_err(|_| FormulaError::InvalidFormula)?.to_ascii_uppercase())
     }
 
-    fn reference_after_column(&mut self, column: &str) -> Result<f64, FormulaError> {
+    fn reference_address_after_column(&mut self, column: &str) -> Result<String, FormulaError> {
         let digits = self.position;
         while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) {
             self.position += 1;
@@ -390,8 +390,11 @@ impl<'a> Parser<'a> {
         if digits == self.position { return Err(FormulaError::InvalidReference); }
         let raw_digits = std::str::from_utf8(&self.bytes[digits..self.position])
             .map_err(|_| FormulaError::InvalidReference)?;
-        let address = normalize_address(&format!("{column}{raw_digits}"))?;
-        match self.sheet.evaluate_cell(&address, self.visiting)? {
+        normalize_address(&format!("{column}{raw_digits}"))
+    }
+
+    fn evaluate_reference(&mut self, address: &str) -> Result<f64, FormulaError> {
+        match self.sheet.evaluate_cell(address, self.visiting)? {
             CellValue::Number(value) => Ok(value),
             CellValue::Text(_) => Err(FormulaError::Value),
         }
