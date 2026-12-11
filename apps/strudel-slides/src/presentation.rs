@@ -1,5 +1,6 @@
 //! Versioned presentation model, independent from the UI renderer.
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 pub const PRESENTATION_FORMAT_VERSION: u32 = 1;
 
@@ -137,6 +138,19 @@ impl Presentation {
 
     pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec_pretty(self) }
 
+    pub fn save_atomic(&self, path: &Path) -> Result<(), PresentationError> {
+        self.validate()?;
+        let bytes = self.encode().map_err(|error| PresentationError::InvalidData(error.to_string()))?;
+        office_ui::files::DocumentFileService::write_atomic(path, &bytes)
+            .map_err(|error| PresentationError::Io(error.to_string()))
+    }
+
+    pub fn load(path: &Path) -> Result<Self, PresentationError> {
+        let bytes = office_ui::files::DocumentFileService::read(path)
+            .map_err(|error| PresentationError::Io(error.to_string()))?;
+        Self::decode(&bytes)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, PresentationError> {
         let presentation: Self = serde_json::from_slice(bytes)
             .map_err(|error| PresentationError::InvalidData(error.to_string()))?;
@@ -189,6 +203,7 @@ pub enum PresentationError {
     SlideNotFound,
     ObjectNotFound,
     CannotRemoveLastSlide,
+    Io(String),
 }
 impl std::fmt::Display for PresentationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -200,6 +215,7 @@ impl std::fmt::Display for PresentationError {
             Self::SlideNotFound => f.write_str("slide does not exist"),
             Self::ObjectNotFound => f.write_str("object does not exist"),
             Self::CannotRemoveLastSlide => f.write_str("a presentation must contain at least one slide"),
+            Self::Io(message) => write!(f, "presentation I/O failed: {message}"),
         }
     }
 }
@@ -218,6 +234,16 @@ mod tests {
         ).unwrap();
         let bytes = presentation.encode().unwrap();
         assert_eq!(Presentation::decode(&bytes).unwrap(), presentation);
+    }
+
+    #[test]
+    fn presentation_saves_and_reopens_through_shared_safe_file_service() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("pitch.slides");
+        let mut presentation = Presentation::default();
+        presentation.slides[0].title = "Overview".into();
+        presentation.save_atomic(&path).unwrap();
+        assert_eq!(Presentation::load(&path).unwrap(), presentation);
     }
 
     #[test]
