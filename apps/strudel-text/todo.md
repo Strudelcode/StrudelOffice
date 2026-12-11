@@ -7,7 +7,8 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [ ] Verify startup on Windows, macOS and Linux.
 - [ ] Use shared startup/runtime initialization for logging, settings, paths, localization, theme and document services.
 - [ ] Load original StrudelText logo, app icon and bundled resources; show a useful error if a required resource is missing.
-- [ ] Add first-run welcome screen and recent documents.
+- [ ] Add first-run welcome screen.
+- [x] Show recent documents in the File workspace and reopen them with unsaved-change protection.
 - [ ] Add About/version information and startup diagnostics.
 - [ ] Add GUI smoke test that launches StrudelText and checks the main window.
 
@@ -17,9 +18,12 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [x] Add size guard, typed errors and temporary-file save flow.
 - [x] Add Save As and Ctrl/Cmd+Shift+S.
 - [ ] Integrate with shared file service and platform-specific document paths.
-- [ ] Add recent files and reopen-last-document.
-- [ ] Add autosave/recovery snapshots and crash recovery.
-- [ ] Add unsaved-change protection on close/new/open.
+- [x] Persist recent files and reopen selected entries from the File workspace.
+- [ ] Add reopen-last-document and a dedicated start screen.
+- [x] Write bounded-format recovery copies after edits and offer recovery/discard on next launch.
+- [ ] Add recovery retention, crash-injection and interrupted-write tests.
+- [x] Protect unsaved edits when creating a new document, opening a file or reopening a recent document.
+- [ ] Add unsaved-change protection on application close.
 - [ ] Test read-only files, invalid files, interrupted writes, disk-full and permissions.
 
 ## Phase 2 — Basic editing reliability
