@@ -26,7 +26,8 @@
 - [ ] Bullets, numbering, indentation, tabs and paragraph spacing.
 - [ ] Real page geometry, page breaks, pagination and rulers.
 - [ ] Headers, footers and page numbering.
-- [ ] Find/replace and navigation pane.
+- [x] Literal find/replace dialog with Ctrl/Cmd+H and replace-all undo support.
+- [ ] Selection-aware next/previous match navigation and navigation pane.
 
 ## P2 — Document objects
 - [ ] Tables with row/column/cell editing and styles.
