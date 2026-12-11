@@ -26,3 +26,4 @@
 ## 2026-12-11 — Save and page geometry polish
 - Added Save As via the File menu and Ctrl/Cmd+Shift+S.
 - Corrected the page canvas content area so the selected paper dimensions and configured margins determine the usable editor area.
+\n## 2026-12-11 — Cross-platform file safety\n- Added regression coverage for atomic replacement of an existing native document.\n- Added regression coverage proving invalid documents cannot replace an existing saved file.\n- These tests now run in the Windows, macOS and Linux CI matrix.\n
