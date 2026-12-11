@@ -129,7 +129,7 @@ fn parse_records(source: &str) -> Result<Vec<Vec<String>>, CsvError> {
 }
 
 fn write_field(output: &mut String, value: &str) {
-    if value.contains([',', '"', '\r', '\n']) {
+    if value.chars().any(|ch| matches!(ch, ',' | '"' | '\r' | '\n')) {
         output.push('"');
         for ch in value.chars() {
             if ch == '"' { output.push('"'); }
