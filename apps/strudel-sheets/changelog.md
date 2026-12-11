@@ -13,3 +13,5 @@
 - Protected unsaved workbook changes before opening another workbook or replacing a worksheet from CSV.
 - Added Ctrl/Cmd+N, O, S and Shift+S workbook shortcuts, plus safe new/open guards for unsaved changes.
 - Added a visible list of supported formula functions and bounded formula input and workbook cell-address validation.
+- Made the 12 × 40 grid viewport follow the selected cell's row/column block, so the address box can navigate to distant cells without rendering the entire workbook.
+- Formula-bar and cell-address edits now commit when focus changes; formula content refreshes when switching worksheets.
