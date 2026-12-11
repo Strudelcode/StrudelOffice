@@ -254,6 +254,19 @@ mod tests {
     }
 
     #[test]
+    fn speaker_notes_and_slide_background_round_trip() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].title = "Quarterly results".into();
+        presentation.slides[0].notes = "Mention the updated forecast.".into();
+        presentation.slides[0].background = "#101827".into();
+        let bytes = presentation.encode().unwrap();
+        let loaded = Presentation::decode(&bytes).unwrap();
+        assert_eq!(loaded.slides[0].title, "Quarterly results");
+        assert_eq!(loaded.slides[0].notes, "Mention the updated forecast.");
+        assert_eq!(loaded.slides[0].background, "#101827");
+    }
+
+    #[test]
     fn slide_add_duplicate_and_remove_keep_a_valid_active_index() {
         let mut presentation = Presentation::default();
         let second = presentation.add_slide();
