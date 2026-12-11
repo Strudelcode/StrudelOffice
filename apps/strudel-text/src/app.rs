@@ -330,6 +330,7 @@ impl StrudelTextApp {
         }
         let count = self.document.body.matches(&self.find_query).count();
         if count > 0 {
+            self.push_history_snapshot();
             self.document.body = self.document.body.replace(&self.find_query, &self.replace_query);
             self.mark_changed(now);
         }
@@ -939,5 +940,32 @@ mod tests {
         }
         assert!(app.history_bytes <= StrudelTextApp::HISTORY_BUDGET_BYTES + app.document.body.len() + 128);
         assert!(app.history.len() < 5);
+    }
+
+    #[test]
+    fn replace_all_is_literal_and_undoable() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "cat scatter cat".to_owned();
+        app.reset_history();
+        app.find_query = "cat".to_owned();
+        app.replace_query = "dog".to_owned();
+
+        assert_eq!(app.replace_all(1.0), 2);
+        assert_eq!(app.document.body, "dog sctater dog");
+        app.push_history_snapshot();
+        app.undo();
+        assert_eq!(app.document.body, "cat scatter cat");
+    }
+
+    #[test]
+    fn replace_all_with_empty_query_is_safe_noop() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "keep this".to_owned();
+        app.find_query.clear();
+        app.replace_query = "anything".to_owned();
+
+        assert_eq!(app.replace_all(1.0), 0);
+        assert_eq!(app.document.body, "keep this");
+        assert!(!app.dirty);
     }
 }
