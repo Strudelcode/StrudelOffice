@@ -87,7 +87,7 @@ Performance work must cover short letters, long reports, image-heavy documents, 
 
 ## 7. Current implementation status
 
-Implemented in the first slice: Rust application entry point; editable text/title surface; versioned JSON document prototype; local open/save; TXT import/export; size guard and typed errors; temporary-file save flow; New/Open/Save shortcuts; unsaved-change confirmation for New/Open; word/character/line counts; zoom, font-size control and first-pass en/de/it strings; model tests.
+Implemented in the first slice: Rust application entry point; editable text/title surface; versioned JSON document prototype; local open/save; TXT import/export; size guard and typed errors; strict metadata/page geometry validation on load and save; temporary-file save flow; New/Open/Save shortcuts; unsaved-change confirmation for New/Open; word/character/line counts; zoom, font-size control and first-pass en/de/it strings; model tests.
 
 Not implemented: rich-text range formatting, named styles, real pagination, DOCX/ODT/RTF/PDF, tables, images, references, comments, tracked changes, print preview, recovery and recent files.
 
