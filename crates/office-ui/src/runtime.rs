@@ -131,7 +131,7 @@ fn load_settings(path: &Path) -> io::Result<AppSettings> {
     Ok(settings)
 }
 
-fn save_settings(path: &Path, settings: &AppSettings) -> io::Result<()> {
+pub fn save_settings(path: &Path, settings: &AppSettings) -> io::Result<()> {
     let mut normalized = settings.clone();
     normalized.schema_version = SETTINGS_SCHEMA_VERSION;
     normalized.autosave_interval_seconds = normalized.autosave_interval_seconds.clamp(15, 3600);
