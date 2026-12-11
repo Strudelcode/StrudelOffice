@@ -21,3 +21,5 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added deferred/coalesced undo snapshots and a bounded history memory budget to avoid cloning the full document for every keystroke.
 - Cached word, character and line counts and refresh them after typing pauses instead of recalculating every frame.
 - Integrated the shared StrudelText orange accent theme.
+
+- Added localized literal find/replace with replace-all and undo support.
