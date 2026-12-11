@@ -1,0 +1,261 @@
+//! Versioned presentation model, independent from the UI renderer.
+use serde::{Deserialize, Serialize};
+
+pub const PRESENTATION_FORMAT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size { pub width: f32, pub height: f32 }
+
+impl Default for Size {
+    fn default() -> Self { Self { width: 1280.0, height: 720.0 } }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect { pub x: f32, pub y: f32, pub width: f32, pub height: f32 }
+
+impl Rect {
+    pub fn validate(self) -> Result<(), PresentationError> {
+        if [self.x, self.y, self.width, self.height].iter().any(|value| !value.is_finite())
+            || self.width <= 0.0 || self.height <= 0.0
+            || self.width > 100_000.0 || self.height > 100_000.0
+            || self.x.abs() > 1_000_000.0 || self.y.abs() > 1_000_000.0 {
+            return Err(PresentationError::InvalidGeometry);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SlideObject {
+    TextBox { text: String, font_size: f32, bold: bool, italic: bool },
+    Rectangle { fill: String, outline: String, outline_width: f32 },
+    Ellipse { fill: String, outline: String, outline_width: f32 },
+    Image { source: String, alt_text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PositionedObject {
+    pub id: u64,
+    pub bounds: Rect,
+    pub object: SlideObject,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slide {
+    pub id: u64,
+    pub title: String,
+    pub notes: String,
+    pub background: String,
+    pub objects: Vec<PositionedObject>,
+}
+
+impl Slide {
+    pub fn blank(id: u64) -> Self {
+        Self { id, title: format!("Slide {id}"), notes: String::new(), background: "#FFFFFF".into(), objects: Vec::new() }
+    }
+
+    pub fn add_object(&mut self, bounds: Rect, object: SlideObject) -> Result<u64, PresentationError> {
+        bounds.validate()?;
+        validate_object(&object)?;
+        let id = self.objects.iter().map(|item| item.id).max().unwrap_or(0).saturating_add(1);
+        self.objects.push(PositionedObject { id, bounds, object });
+        Ok(id)
+    }
+
+    pub fn remove_object(&mut self, id: u64) -> bool {
+        let old_len = self.objects.len();
+        self.objects.retain(|object| object.id != id);
+        old_len != self.objects.len()
+    }
+
+    pub fn move_object(&mut self, id: u64, bounds: Rect) -> Result<(), PresentationError> {
+        bounds.validate()?;
+        let object = self.objects.iter_mut().find(|object| object.id == id).ok_or(PresentationError::ObjectNotFound)?;
+        object.bounds = bounds;
+        Ok(())
+    }
+
+    pub fn bring_to_front(&mut self, id: u64) -> Result<(), PresentationError> {
+        let index = self.objects.iter().position(|object| object.id == id).ok_or(PresentationError::ObjectNotFound)?;
+        let object = self.objects.remove(index);
+        self.objects.push(object);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Presentation {
+    pub format_version: u32,
+    pub title: String,
+    pub page_size: Size,
+    pub slides: Vec<Slide>,
+    pub active_slide: usize,
+    next_slide_id: u64,
+}
+
+impl Default for Presentation {
+    fn default() -> Self {
+        Self {
+            format_version: PRESENTATION_FORMAT_VERSION,
+            title: "Untitled presentation".into(),
+            page_size: Size::default(),
+            slides: vec![Slide::blank(1)],
+            active_slide: 0,
+            next_slide_id: 2,
+        }
+    }
+}
+
+impl Presentation {
+    pub fn add_slide(&mut self) -> usize {
+        let id = self.next_slide_id;
+        self.next_slide_id = self.next_slide_id.saturating_add(1);
+        self.slides.push(Slide::blank(id));
+        self.slides.len() - 1
+    }
+
+    pub fn duplicate_slide(&mut self, index: usize) -> Result<usize, PresentationError> {
+        let mut duplicate = self.slides.get(index).cloned().ok_or(PresentationError::SlideNotFound)?;
+        duplicate.id = self.next_slide_id;
+        self.next_slide_id = self.next_slide_id.saturating_add(1);
+        for (next_id, object) in duplicate.objects.iter_mut().enumerate() {
+            object.id = next_id as u64 + 1;
+        }
+        duplicate.title.push_str(" (copy)");
+        self.slides.insert(index + 1, duplicate);
+        Ok(index + 1)
+    }
+
+    pub fn remove_slide(&mut self, index: usize) -> Result<(), PresentationError> {
+        if self.slides.len() <= 1 { return Err(PresentationError::CannotRemoveLastSlide); }
+        if index >= self.slides.len() { return Err(PresentationError::SlideNotFound); }
+        self.slides.remove(index);
+        self.active_slide = self.active_slide.min(self.slides.len() - 1);
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec_pretty(self) }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, PresentationError> {
+        let presentation: Self = serde_json::from_slice(bytes)
+            .map_err(|error| PresentationError::InvalidData(error.to_string()))?;
+        presentation.validate()?;
+        Ok(presentation)
+    }
+
+    pub fn validate(&self) -> Result<(), PresentationError> {
+        if self.format_version != PRESENTATION_FORMAT_VERSION {
+            return Err(PresentationError::UnsupportedVersion(self.format_version));
+        }
+        if !self.page_size.width.is_finite() || !self.page_size.height.is_finite()
+            || self.page_size.width <= 0.0 || self.page_size.height <= 0.0
+            || self.page_size.width > 100_000.0 || self.page_size.height > 100_000.0 {
+            return Err(PresentationError::InvalidGeometry);
+        }
+        if self.slides.is_empty() || self.active_slide >= self.slides.len() {
+            return Err(PresentationError::InvalidData("presentation must contain a valid active slide".into()));
+        }
+        let mut slide_ids = std::collections::HashSet::new();
+        for slide in &self.slides {
+            if !slide_ids.insert(slide.id) { return Err(PresentationError::InvalidData("slide IDs must be unique".into())); }
+            let mut object_ids = std::collections::HashSet::new();
+            for object in &slide.objects {
+                if !object_ids.insert(object.id) { return Err(PresentationError::InvalidData("object IDs must be unique within a slide".into())); }
+                object.bounds.validate()?;
+                validate_object(&object.object)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_object(object: &SlideObject) -> Result<(), PresentationError> {
+    match object {
+        SlideObject::TextBox { font_size, .. } if !font_size.is_finite() || !(1.0..=500.0).contains(font_size) => Err(PresentationError::InvalidObject),
+        SlideObject::Rectangle { outline_width, .. } | SlideObject::Ellipse { outline_width, .. }
+            if !outline_width.is_finite() || !(0.0..=100.0).contains(outline_width) => Err(PresentationError::InvalidObject),
+        SlideObject::Image { source, .. } if source.trim().is_empty() => Err(PresentationError::InvalidObject),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PresentationError {
+    UnsupportedVersion(u32),
+    InvalidGeometry,
+    InvalidObject,
+    InvalidData(String),
+    SlideNotFound,
+    ObjectNotFound,
+    CannotRemoveLastSlide,
+}
+impl std::fmt::Display for PresentationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedVersion(version) => write!(f, "unsupported presentation version {version}"),
+            Self::InvalidGeometry => f.write_str("slide or object geometry is invalid"),
+            Self::InvalidObject => f.write_str("slide object contains invalid properties"),
+            Self::InvalidData(message) => write!(f, "invalid presentation: {message}"),
+            Self::SlideNotFound => f.write_str("slide does not exist"),
+            Self::ObjectNotFound => f.write_str("object does not exist"),
+            Self::CannotRemoveLastSlide => f.write_str("a presentation must contain at least one slide"),
+        }
+    }
+}
+impl std::error::Error for PresentationError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presentation_round_trips() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].add_object(
+            Rect { x: 80.0, y: 90.0, width: 500.0, height: 120.0 },
+            SlideObject::TextBox { text: "Hello".into(), font_size: 48.0, bold: true, italic: false },
+        ).unwrap();
+        let bytes = presentation.encode().unwrap();
+        assert_eq!(Presentation::decode(&bytes).unwrap(), presentation);
+    }
+
+    #[test]
+    fn slide_add_duplicate_and_remove_keep_a_valid_active_index() {
+        let mut presentation = Presentation::default();
+        let second = presentation.add_slide();
+        presentation.slides[second].title = "Agenda".into();
+        let copy = presentation.duplicate_slide(second).unwrap();
+        assert_eq!(presentation.slides[copy].title, "Agenda (copy)");
+        presentation.active_slide = copy;
+        presentation.remove_slide(copy).unwrap();
+        assert!(presentation.active_slide < presentation.slides.len());
+        assert_eq!(presentation.remove_slide(0), Err(PresentationError::CannotRemoveLastSlide));
+    }
+
+    #[test]
+    fn objects_support_move_remove_and_z_order() {
+        let mut slide = Slide::blank(1);
+        let bounds = Rect { x: 0.0, y: 0.0, width: 100.0, height: 100.0 };
+        let first = slide.add_object(bounds, SlideObject::Rectangle { fill: "#fff".into(), outline: "#000".into(), outline_width: 1.0 }).unwrap();
+        let second = slide.add_object(bounds, SlideObject::Ellipse { fill: "#eee".into(), outline: "#111".into(), outline_width: 2.0 }).unwrap();
+        slide.bring_to_front(first).unwrap();
+        assert_eq!(slide.objects.last().unwrap().id, first);
+        slide.move_object(second, Rect { x: 10.0, y: 10.0, width: 50.0, height: 50.0 }).unwrap();
+        assert!(slide.remove_object(first));
+        assert!(!slide.remove_object(first));
+    }
+
+    #[test]
+    fn invalid_geometry_and_object_properties_are_rejected() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].add_object(
+            Rect { x: 0.0, y: 0.0, width: -1.0, height: 10.0 },
+            SlideObject::Rectangle { fill: "red".into(), outline: "black".into(), outline_width: 1.0 },
+        ).unwrap_err();
+        assert_eq!(presentation.slides[0].add_object(
+            Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+            SlideObject::TextBox { text: "x".into(), font_size: f32::NAN, bold: false, italic: false },
+        ), Err(PresentationError::InvalidObject));
+    }
+}
