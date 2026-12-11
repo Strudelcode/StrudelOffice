@@ -246,6 +246,59 @@ mod tests {
     }
 
     #[test]
+    fn atomic_save_replaces_an_existing_document_on_all_platforms() {
+        let directory = tempfile::tempdir().expect("temporary directory should be created");
+        let path = directory.path().join("document.stext");
+
+        let first = Document {
+            title: "First".to_owned(),
+            body: "Original contents".to_owned(),
+            ..Document::default()
+        };
+        first
+            .save_atomic(&path)
+            .expect("initial document should save");
+
+        let second = Document {
+            title: "Updated".to_owned(),
+            body: "Replacement contents".to_owned(),
+            ..Document::default()
+        };
+        second
+            .save_atomic(&path)
+            .expect("saving over an existing document should work");
+
+        let loaded = Document::load(&path).expect("replacement should be readable");
+        assert_eq!(loaded, second);
+    }
+
+    #[test]
+    fn invalid_document_does_not_replace_existing_file() {
+        let directory = tempfile::tempdir().expect("temporary directory should be created");
+        let path = directory.path().join("document.stext");
+        let original = Document {
+            title: "Keep me".to_owned(),
+            body: "Existing contents".to_owned(),
+            ..Document::default()
+        };
+        original
+            .save_atomic(&path)
+            .expect("initial document should save");
+
+        let invalid = Document {
+            page: PageSettings {
+                width_mm: f32::NAN,
+                ..PageSettings::default()
+            },
+            ..Document::default()
+        };
+        assert!(invalid.save_atomic(&path).is_err());
+
+        let loaded = Document::load(&path).expect("original file should remain readable");
+        assert_eq!(loaded, original);
+    }
+
+    #[test]
     fn rejects_unknown_format_versions() {
         let json = br#"{"format_version":99,"title":"Test","body":"","page":{"width_mm":210.0,"height_mm":297.0,"margin_top_mm":25.4,"margin_right_mm":25.4,"margin_bottom_mm":25.4,"margin_left_mm":25.4}}"#;
         assert!(matches!(
