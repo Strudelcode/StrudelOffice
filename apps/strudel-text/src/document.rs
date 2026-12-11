@@ -123,6 +123,22 @@ impl Document {
         Ok(document)
     }
 
+    pub fn import_text(path: &Path) -> Result<Self, DocumentError> {
+        let metadata = std::fs::metadata(path).map_err(DocumentError::Io)?;
+        if metadata.len() > MAX_DOCUMENT_BYTES {
+            return Err(DocumentError::TooLarge);
+        }
+        let body = std::fs::read_to_string(path).map_err(DocumentError::Io)?;
+        if body.len() as u64 > MAX_DOCUMENT_BYTES {
+            return Err(DocumentError::TooLarge);
+        }
+        let title = path.file_stem().and_then(|value| value.to_str())
+            .unwrap_or("Document").to_owned();
+        let document = Self { title, body, ..Self::default() };
+        document.validate()?;
+        Ok(document)
+    }
+
     pub fn load(path: &Path) -> Result<Self, DocumentError> {
         let metadata = std::fs::metadata(path).map_err(DocumentError::Io)?;
         if metadata.len() > MAX_DOCUMENT_BYTES {
@@ -383,6 +399,21 @@ mod tests {
 
         let loaded = Document::load(&path).expect("original file should remain readable");
         assert_eq!(loaded, original);
+    }
+
+    #[test]
+    fn plain_text_import_enforces_size_limit_and_uses_file_name() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("meeting-notes.md");
+        std::fs::write(&path, "# Agenda").expect("fixture should be written");
+        let imported = Document::import_text(&path).expect("Markdown should import as text");
+        assert_eq!(imported.title, "meeting-notes");
+        assert_eq!(imported.body, "# Agenda");
+
+        let large_path = directory.path().join("large.txt");
+        let file = std::fs::File::create(&large_path).expect("large fixture should be created");
+        file.set_len(MAX_DOCUMENT_BYTES + 1).expect("large fixture should be sized");
+        assert!(matches!(Document::import_text(&large_path), Err(DocumentError::TooLarge)));
     }
 
     #[test]
