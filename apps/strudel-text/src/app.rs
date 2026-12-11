@@ -527,7 +527,7 @@ impl StrudelTextApp {
     fn open(&mut self, labels: &Labels) {
         let path = rfd::FileDialog::new()
             .add_filter("StrudelText document", &["stext"])
-            .add_filter("Text file", &["txt"])
+            .add_filter("Text file", &["txt", "md", "markdown"])
             .pick_file();
         let Some(path) = path else {
             return;
@@ -539,7 +539,7 @@ impl StrudelTextApp {
         let loaded = if path
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+             .is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
         {
             std::fs::read_to_string(path)
                 .map(|body| Document {
@@ -570,6 +570,7 @@ impl StrudelTextApp {
                 };
                 self.dirty = false;
                 self.status = labels.saved.to_owned();
+                self.remove_recovery_file();
                 self.record_recent_file(path);
             }
             Err(error) => self.status = format!("{}: {error}", labels.open_error),
@@ -585,6 +586,19 @@ impl StrudelTextApp {
             match self.document.export_text(&path) {
                 Ok(()) => self.status = format!("Exported {}", path.display()),
                 Err(error) => self.status = error.to_string(),
+            }
+        }
+    }
+
+    fn export_html(&mut self) {
+        let path = rfd::FileDialog::new()
+            .add_filter("HTML document", &["html", "htm"])
+            .set_file_name(format!("{}.html", self.document.title))
+            .save_file();
+        if let Some(path) = path {
+            match self.document.export_html(&path) {
+                Ok(()) => self.status = format!("Exported HTML: {}", path.display()),
+                Err(error) => self.status = format!("HTML export failed: {error}"),
             }
         }
     }
@@ -764,6 +778,9 @@ impl eframe::App for StrudelTextApp {
                     }
                     if ui.button(labels.export_txt).clicked() {
                         self.export_text();
+                    }
+                    if ui.button("Export HTML…").clicked() {
+                        self.export_html();
                     }
                     ui.separator();
                     ui.label("Recent documents");
