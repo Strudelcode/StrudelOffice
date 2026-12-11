@@ -23,7 +23,7 @@ jobs:
           - os: windows-latest
             artifact: windows-x86_64
           - os: macos-latest
-            artifact: macos-arm64
+            artifact: macos-native
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
