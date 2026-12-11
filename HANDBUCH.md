@@ -125,7 +125,19 @@ StrudelSheets ist für Tabellen, Berechnungen und Datenanalyse vorgesehen.
 - Fixierte Zeilen/Spalten, Drucklayout und Seitenansicht.
 - CSV sowie schrittweise XLSX- und ODS-Kompatibilität.
 
-**Aktueller Status:** Die App befindet sich noch in der frühen Anwendungs-/UI-Grundlage. Eine vollständige Tabellen- oder Formelfunktion ist noch nicht verfügbar.
+### Bereits implementiert (Entwicklungsstand)
+
+- Arbeitsmappen mit mehreren Tabellenblättern und lokalem Öffnen/Speichern.
+- Zellen bearbeiten, Formeln anzeigen und Ergebnisse berechnen.
+- Formelleiste mit direkter Eingabe und Sprung zu Zelladressen.
+- Arithmetik mit Zellbezügen sowie `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `ABS`, `ROUND`, `SQRT` und `POWER`.
+- Begrenzte Zellbereichsauswertung, Erkennung zirkulärer Bezüge und Fehleranzeige.
+- Tabellenblätter hinzufügen, umbenennen und entfernen (mindestens eines bleibt erhalten).
+- CSV-Import und -Export für das aktive Tabellenblatt.
+- Grundlegende Tastaturnavigation, Einzelzellen-Kopieren und begrenztes TSV-Einfügen.
+- Zuletzt geöffnete Arbeitsmappen erneut öffnen und Verlauf löschen.
+
+**Noch nicht fertig:** Zellformatierung, Bereichsauswahl, vollständige Zwischenablage, relative/absolute Bezüge, logische/Text-/Datums-/Suchfunktionen, Sortieren, Filtern, Diagramme, XLSX/ODS und Druck/PDF. Die neuen Tests sind geschrieben, aber noch nicht ausgeführt; die Funktionen sind daher nicht als verifiziert freigegeben.
 
 ## 5. StrudelSlides – Präsentationen
 
@@ -142,7 +154,17 @@ StrudelSlides ist für die Erstellung und Vorführung von Präsentationen vorges
 - Präsentationsmodus, Referentenansicht und Vollbild.
 - PDF-Ausgabe sowie schrittweise PPTX- und ODP-Kompatibilität.
 
-**Aktueller Status:** Die App befindet sich noch in der frühen Anwendungs-/UI-Grundlage. Ein vollständiger Folieneditor oder Präsentationsmodus ist noch nicht verfügbar.
+### Bereits implementiert (Entwicklungsstand)
+
+- Folien hinzufügen, duplizieren, löschen und navigieren.
+- Textfelder, Rechtecke und Ellipsen einfügen, auswählen und verschieben.
+- Eigenschaften von Text- und Formobjekten bearbeiten.
+- Ebenenreihenfolge mit Vorwärts-/Rückwärts-Aktionen ändern.
+- Folientitel, Hintergrundfarbe und Referentennotizen bearbeiten.
+- Lokales Öffnen/Speichern, Rückgängig/Wiederholen und zuletzt geöffnete Präsentationen erneut öffnen.
+- Schutz vor dem Öffnen einer anderen Präsentation bei ungespeicherten Änderungen.
+
+**Noch nicht fertig:** Bilddateien tatsächlich rendern/einfügen, Größenänderungsgriffe, Mehrfachauswahl, Ausrichten, Folienmaster, Designs, Tabellen, Diagramme, Vollbild-Präsentation, PPTX/ODP und PDF. Die neuen Tests sind geschrieben, aber noch nicht ausgeführt; die Funktionen sind daher nicht als verifiziert freigegeben.
 
 ## 6. Dateien, Sicherheit und Datenschutz
 
@@ -168,8 +190,8 @@ Die Sprache der Benutzeroberfläche und die Sprache eines Dokuments (z. B. für 
 - StrudelText besitzt noch keine echte Rich-Text-Formatierung oder Mehrseiten-Paginierung.
 - Der `.stext`-JSON-Prototyp ist noch kein endgültiges Dateiformat.
 - DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF und PDF sind noch nicht vollständig integriert.
-- StrudelSheets hat noch keine nutzbare Formelauswertung.
-- StrudelSlides hat noch keinen vollständigen Folieneditor oder Präsentationsmodus.
+- StrudelSheets besitzt einen ersten Formelkern und CSV-Workflow, aber noch keine vollständige Tabellenkalkulation.
+- StrudelSlides hat einen frühen Folieneditor, aber noch keinen vollständigen Präsentationsmodus.
 - Native Installer, Signierung, macOS-Notarisierung und distributionsspezifische Linux-Pakete fehlen.
 - Die CI prüft die drei Betriebssysteme; manuelle GUI-Tests auf realer Hardware bleiben notwendig.
 
