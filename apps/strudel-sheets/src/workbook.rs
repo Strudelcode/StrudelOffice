@@ -109,15 +109,14 @@ impl Workbook {
             .any(|(other, sheet)| other != index && sheet.name.eq_ignore_ascii_case(&name)) {
             return Err(FormulaError::InvalidSheetName);
         }
-        let sheet = self.sheets.get_mut(index).ok_or(FormulaError::InvalidSheetName)?;
+        let sheet = self.sheets.get_mut(index).ok_or(FormulaError::SheetNotFound)?;
         sheet.name = name;
         Ok(())
     }
 
     pub fn remove_sheet(&mut self, index: usize) -> Result<(), FormulaError> {
-        if self.sheets.len() <= 1 || index >= self.sheets.len() {
-            return Err(FormulaError::InvalidSheetName);
-        }
+        if index >= self.sheets.len() { return Err(FormulaError::SheetNotFound); }
+        if self.sheets.len() <= 1 { return Err(FormulaError::CannotRemoveLastSheet); }
         self.sheets.remove(index);
         if self.active_sheet == index {
             self.active_sheet = index.min(self.sheets.len() - 1);
@@ -179,6 +178,8 @@ pub enum FormulaError {
     CircularReference,
     InvalidNumber,
     InvalidSheetName,
+    SheetNotFound,
+    CannotRemoveLastSheet,
     Value,
 }
 
@@ -191,6 +192,8 @@ impl std::fmt::Display for FormulaError {
             Self::CircularReference => "circular reference",
             Self::InvalidNumber => "number must be finite",
             Self::InvalidSheetName => "worksheet name is empty or already exists",
+            Self::SheetNotFound => "worksheet does not exist",
+            Self::CannotRemoveLastSheet => "a workbook must contain at least one worksheet",
             Self::Value => "formula requires numeric cell values",
         };
         f.write_str(message)
@@ -547,7 +550,8 @@ mod tests {
         workbook.remove_sheet(0).unwrap();
         assert_eq!(workbook.active_sheet, 0);
         assert_eq!(workbook.active_sheet().name, "Annual Budget");
-        assert!(workbook.remove_sheet(0).is_err());
+        assert_eq!(workbook.remove_sheet(0), Err(FormulaError::CannotRemoveLastSheet));
+        assert_eq!(workbook.remove_sheet(5), Err(FormulaError::SheetNotFound));
     }
 
     #[test]
