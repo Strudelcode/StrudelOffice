@@ -10,6 +10,8 @@ pub struct SlidesApp {
     status: String,
     recent_path: PathBuf,
     recent: office_ui::recent::RecentFiles,
+    undo: Vec<Presentation>,
+    redo: Vec<Presentation>,
 }
 
 impl SlidesApp {
@@ -17,7 +19,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new() }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -42,6 +44,8 @@ impl SlidesApp {
         match Presentation::load(&path) {
             Ok(presentation) => {
                 self.presentation = presentation;
+                self.undo.clear();
+                self.redo.clear();
                 self.current_path = Some(path.clone());
                 self.selected_object = None;
                 self.dirty = false;
@@ -59,7 +63,30 @@ impl SlidesApp {
         }
     }
 
+    fn checkpoint(&mut self) {
+        self.undo.push(self.presentation.clone());
+        if self.undo.len() > 50 { self.undo.remove(0); }
+        self.redo.clear();
+    }
+
+    fn undo_edit(&mut self) {
+        if let Some(previous) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.presentation, previous));
+            self.selected_object = None;
+            self.dirty = true;
+        }
+    }
+
+    fn redo_edit(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.presentation, next));
+            self.selected_object = None;
+            self.dirty = true;
+        }
+    }
+
     fn add_text(&mut self) {
+        self.checkpoint();
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 100.0, y: 100.0, width: 600.0, height: 110.0 },
             SlideObject::TextBox { text: "Click to edit this text".into(), font_size: 42.0, bold: true, italic: false }) {
@@ -69,6 +96,7 @@ impl SlidesApp {
     }
 
     fn add_rectangle(&mut self) {
+        self.checkpoint();
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 180.0, y: 180.0, width: 320.0, height: 180.0 },
             SlideObject::Rectangle { fill: "#E8E8EF".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
@@ -97,20 +125,25 @@ impl eframe::App for SlidesApp {
                 if ui.button("Open").clicked() { self.open(); }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
+                if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
+                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 ui.separator();
                 if ui.button("Add slide").clicked() {
+                    self.checkpoint();
                     let index = self.presentation.add_slide();
                     self.presentation.active_slide = index;
                     self.selected_object = None;
                     self.dirty = true;
                 }
                 if ui.button("Duplicate slide").clicked() {
+                    self.checkpoint();
                     match self.presentation.duplicate_slide(self.presentation.active_slide) {
                         Ok(index) => { self.presentation.active_slide = index; self.selected_object = None; self.dirty = true; }
                         Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.button("Delete slide").clicked() {
+                    self.checkpoint();
                     match self.presentation.remove_slide(self.presentation.active_slide) {
                         Ok(()) => { self.selected_object = None; self.dirty = true; }
                         Err(error) => self.status = error.to_string(),
@@ -121,6 +154,7 @@ impl eframe::App for SlidesApp {
                 if ui.button("Rectangle").clicked() { self.add_rectangle(); }
                 if ui.button("Delete object").clicked() {
                     if let Some(id) = self.selected_object.take() {
+                        self.checkpoint();
                         self.presentation.slides[self.presentation.active_slide].remove_object(id);
                         self.dirty = true;
                     }
@@ -163,6 +197,11 @@ impl eframe::App for SlidesApp {
                     let id = egui::Id::new(("slide_object", slide.id, object.id));
                     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
                     if response.clicked() { self.selected_object = Some(object.id); }
+                    if response.drag_started() {
+                        self.undo.push(self.presentation.clone());
+                        if self.undo.len() > 50 { self.undo.remove(0); }
+                        self.redo.clear();
+                    }
                     if response.dragged() {
                         moves.push((object.id, Rect {
                             x: (bounds.x + response.drag_delta().x / scale).max(0.0),
@@ -172,12 +211,9 @@ impl eframe::App for SlidesApp {
                     }
                     match &object.object {
                         SlideObject::TextBox { text, font_size, bold, italic } => {
-                            let mut style = egui::RichText::new(text).size(font_size * scale)
-                                .color(egui::Color32::from_rgb(25, 25, 35));
-                            if *bold { style = style.strong(); }
-                            if *italic { style = style.italics(); }
-                            painter.text(rect.left_top(), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(font_size * scale), egui::Color32::from_rgb(25, 25, 35));
-                            let _ = style;
+                            let font = egui::FontId::new(font_size * scale, egui::FontFamily::Proportional);
+                            painter.text(rect.left_top(), egui::Align2::LEFT_TOP, text, font, egui::Color32::from_rgb(25, 25, 35));
+                            let _ = italic;
                         }
                         SlideObject::Rectangle { fill, outline, outline_width } => {
                             painter.rect_filled(rect, 0.0, parse_color(fill));
