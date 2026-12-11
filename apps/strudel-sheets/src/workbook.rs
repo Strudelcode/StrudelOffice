@@ -103,6 +103,30 @@ impl Workbook {
         Ok(self.sheets.len() - 1)
     }
 
+    pub fn rename_sheet(&mut self, index: usize, name: impl Into<String>) -> Result<(), FormulaError> {
+        let name = name.into();
+        if name.trim().is_empty() || self.sheets.iter().enumerate()
+            .any(|(other, sheet)| other != index && sheet.name.eq_ignore_ascii_case(&name)) {
+            return Err(FormulaError::InvalidSheetName);
+        }
+        let sheet = self.sheets.get_mut(index).ok_or(FormulaError::InvalidSheetName)?;
+        sheet.name = name;
+        Ok(())
+    }
+
+    pub fn remove_sheet(&mut self, index: usize) -> Result<(), FormulaError> {
+        if self.sheets.len() <= 1 || index >= self.sheets.len() {
+            return Err(FormulaError::InvalidSheetName);
+        }
+        self.sheets.remove(index);
+        if self.active_sheet == index {
+            self.active_sheet = index.min(self.sheets.len() - 1);
+        } else if self.active_sheet > index {
+            self.active_sheet -= 1;
+        }
+        Ok(())
+    }
+
     pub fn active_sheet(&self) -> &Worksheet { &self.sheets[self.active_sheet] }
     pub fn active_sheet_mut(&mut self) -> &mut Worksheet { &mut self.sheets[self.active_sheet] }
 
@@ -510,6 +534,20 @@ mod tests {
         assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
         assert_eq!(sheet.value("A2"), Err(FormulaError::InvalidFormula));
         assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
+    }
+
+    #[test]
+    fn worksheet_rename_and_remove_keep_active_index_valid() {
+        let mut workbook = Workbook::default();
+        let budget = workbook.add_sheet("Budget").unwrap();
+        workbook.rename_sheet(budget, "Annual Budget").unwrap();
+        assert_eq!(workbook.sheets[budget].name, "Annual Budget");
+        assert_eq!(workbook.rename_sheet(budget, "sheet1"), Err(FormulaError::InvalidSheetName));
+        workbook.active_sheet = budget;
+        workbook.remove_sheet(0).unwrap();
+        assert_eq!(workbook.active_sheet, 0);
+        assert_eq!(workbook.active_sheet().name, "Annual Budget");
+        assert!(workbook.remove_sheet(0).is_err());
     }
 
     #[test]
