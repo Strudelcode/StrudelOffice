@@ -398,16 +398,21 @@ impl eframe::App for SheetsApp {
                 ui.label(egui::RichText::new("Workbook").strong());
                 ui.label(egui::RichText::new("· Select a cell and type to edit. Formulas begin with =").weak().small());
             });
+            let first_row = ((self.selected_cell.0 - 1) / 40) * 40 + 1;
+            let last_row = first_row + 39;
+            let first_column = ((self.selected_cell.1 - 1) / 12) * 12 + 1;
+            let last_column = first_column + 11;
+            ui.label(egui::RichText::new(format!("Rows {first_row}–{last_row} · Columns {}–{}", column_name(first_column), column_name(last_column))).weak().small());
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Grid::new("spreadsheet_grid").striped(true).min_col_width(92.0).show(ui, |ui| {
                     ui.label("");
-                    for column in 1..=12 {
+                    for column in first_column..=last_column {
                         ui.label(egui::RichText::new(column_name(column)).strong().color(accent));
                     }
                     ui.end_row();
-                    for row in 1..=40 {
+                    for row in first_row..=last_row {
                         ui.label(egui::RichText::new(row.to_string()).weak());
-                        for column in 1..=12 {
+                        for column in first_column..=last_column {
                             let mut value = self.input_text(row, column);
                             let response = ui.add_sized([92.0, 25.0], egui::TextEdit::singleline(&mut value));
                             if response.has_focus() || response.clicked() {
