@@ -17,6 +17,8 @@ pub struct SheetsApp {
     formula_edit: String,
     formula_edit_address: String,
     name_box: String,
+    sheet_name_edit: String,
+    sheet_name_edit_index: usize,
     dirty: bool,
     status: String,
     locale: office_ui::runtime::Language,
@@ -41,6 +43,8 @@ impl SheetsApp {
             formula_edit: String::new(),
             formula_edit_address: "A1".into(),
             name_box: "A1".into(),
+            sheet_name_edit: "Sheet1".into(),
+            sheet_name_edit_index: 0,
             dirty: false,
             status: "Ready · Stored locally".into(),
             locale: report.settings.language,
@@ -58,6 +62,10 @@ impl SheetsApp {
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
 
     fn import_csv(&mut self) {
+        if self.dirty {
+            self.status = "Save the workbook before replacing a worksheet with CSV data".into();
+            return;
+        }
         let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"]).pick_file() else { return; };
         let name = self.workbook.active_sheet().name.clone();
         match crate::csv::import_csv(&path, &name) {
@@ -100,6 +108,10 @@ impl SheetsApp {
     }
 
     fn open(&mut self) {
+        if self.dirty {
+            self.status = "Save the current workbook before opening another file".into();
+            return;
+        }
         let Some(path) = rfd::FileDialog::new().add_filter("StrudelSheets workbook", &["sheets"]).pick_file() else { return; };
         match Workbook::load(&path) {
             Ok(workbook) => {
@@ -272,6 +284,30 @@ impl eframe::App for SheetsApp {
                             ui.selectable_value(&mut self.workbook.active_sheet, index, &sheet.name);
                         }
                     });
+                if self.sheet_name_edit_index != self.workbook.active_sheet {
+                    self.sheet_name_edit_index = self.workbook.active_sheet;
+                    self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                }
+                ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.sheet_name_edit).hint_text("Sheet name"));
+                if ui.button("Rename").clicked() {
+                    match self.workbook.rename_sheet(self.workbook.active_sheet, self.sheet_name_edit.clone()) {
+                        Ok(()) => { self.dirty = true; self.status = "Worksheet renamed".into(); }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.button("Remove sheet").clicked() {
+                    match self.workbook.remove_sheet(self.workbook.active_sheet) {
+                        Ok(()) => {
+                            self.undo.clear();
+                            self.redo.clear();
+                            self.sheet_name_edit_index = self.workbook.active_sheet;
+                            self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                            self.dirty = true;
+                            self.status = "Worksheet removed".into();
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
             });
             ui.separator();
             ui.horizontal(|ui| {
