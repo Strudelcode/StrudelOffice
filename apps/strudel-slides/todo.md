@@ -55,3 +55,4 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - Edit slide title, background colour and persistent speaker notes in the slide metadata panel.
 - Reopen recent presentations and clear recent history.
 - Protect unsaved presentation changes when opening another file.
+- [ ] Verify keyboard shortcuts, recent-file actions, metadata editing and undo snapshots on a compiled build.
