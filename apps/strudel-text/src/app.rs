@@ -665,7 +665,7 @@ impl eframe::App for StrudelTextApp {
                                             .hint_text("Document title"),
                                     );
                                     if title_response.changed() {
-                                        self.mark_changed();
+                                        self.mark_changed(now);
                                     }
                                     ui.add_space(22.0 * self.zoom);
                                     let body_is_empty = self.document.body.is_empty();
@@ -685,7 +685,7 @@ impl eframe::App for StrudelTextApp {
                                             }),
                                     );
                                     if response.changed() {
-                                        self.mark_changed();
+                                        self.mark_changed(now);
                                     }
                                 });
                         });
