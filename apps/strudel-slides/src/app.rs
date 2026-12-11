@@ -246,7 +246,7 @@ impl eframe::App for SlidesApp {
                 if ui.button("Text box").clicked() { self.add_text(); }
                 if ui.button("Rectangle").clicked() { self.add_rectangle(); }
                 if ui.button("Ellipse").clicked() { self.add_ellipse(); }
-                if ui.button("Bring forward").clicked() {
+                if ui.button("Bring to front").clicked() {
                     if let Some(id) = self.selected_object {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].bring_to_front(id) {
@@ -255,7 +255,7 @@ impl eframe::App for SlidesApp {
                         }
                     }
                 }
-                if ui.button("Send backward").clicked() {
+                if ui.button("Send to back").clicked() {
                     if let Some(id) = self.selected_object {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].send_to_back(id) {
@@ -407,6 +407,34 @@ impl eframe::App for SlidesApp {
                 }
             });
         });
+
+        let wants_keyboard_input = ctx.wants_keyboard_input();
+        let (save_as_shortcut, save_shortcut, open_shortcut, new_shortcut, undo_shortcut, redo_shortcut) = ctx.input(|input| (
+            input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && !input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && input.key_pressed(egui::Key::O),
+            input.modifiers.command && input.key_pressed(egui::Key::N),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Z),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Y),
+        ));
+        if save_as_shortcut { self.save(true); }
+        else if save_shortcut { self.save(false); }
+        if open_shortcut { self.open(); }
+        if new_shortcut {
+            if self.dirty {
+                self.status = "Save the current presentation before creating a new one".into();
+            } else {
+                self.presentation = Presentation::default();
+                self.current_path = None;
+                self.selected_object = None;
+                self.undo.clear();
+                self.redo.clear();
+                self.dirty = false;
+                self.status = "New presentation".into();
+            }
+        }
+        if undo_shortcut { self.undo_edit(); }
+        if redo_shortcut { self.redo_edit(); }
 
         egui::TopBottomPanel::bottom("slides_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
