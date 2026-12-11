@@ -1,26 +1,44 @@
 # StrudelSlides TODO
 
-## P0 — First usable presentation editor
-- [ ] Create Rust application entry point and shared shell integration.
-- [ ] Implement presentation, slide, object and theme models.
+Follow this order: first make the application start and load correctly, then protect presentation files, then implement the slide engine and authoring workflows.
+
+## Phase 0 — App startup and loading
+- [x] Add initial Rust binary/shell.
+- [ ] Verify startup on Windows, macOS and Linux.
+- [ ] Integrate shared startup/runtime initialization: logging, settings, paths, localization, theme and presentation services.
+- [ ] Load original StrudelSlides logo, app icon and bundled resources; handle missing/corrupt resources.
+- [ ] Add first-run welcome screen, recent presentations and About/version information.
+- [ ] Add GUI smoke test for the main window.
+
+## Phase 1 — Presentation lifecycle and safety
+- [ ] Implement versioned presentation, slide and theme data models.
+- [ ] Implement create/open/save/save-as and safe atomic writes.
+- [ ] Add autosave, recovery snapshots and unsaved-change protection.
+- [ ] Add recent presentations and reopen-last-session.
+- [ ] Add file validation, size limits and useful error messages.
+- [ ] Test corrupted, read-only, interrupted and large presentation files.
+
+## Phase 2 — Core slide editor
 - [ ] Implement slide canvas, thumbnails, zoom and slide navigation.
 - [ ] Add text boxes, shapes, selection, transforms and z-order.
-- [ ] Implement undo/redo and safe local save/reopen.
-- [ ] Add en/de/it translations and keyboard shortcuts.
+- [ ] Implement undo/redo command history.
+- [ ] Add object styling, fills, outlines and typography.
+- [ ] Add keyboard navigation, clipboard, duplicate and multi-select.
 
-## P1 — Daily presentation workflows
-- [ ] Slide layouts, masters and themes.
-- [ ] Image insertion, crop, fill, outline and object formatting.
-- [ ] Align, distribute, group, ungroup and guides.
-- [ ] Tables, charts and speaker notes.
-- [ ] Slide sorter and full-screen slideshow.
-- [ ] PDF export and initial PPTX/ODP import/export.
+## Phase 3 — Everyday presentation workflows
+- [ ] Add slide layouts, masters and themes.
+- [ ] Add image insertion, crop and object formatting.
+- [ ] Add align, distribute, group, ungroup and guides.
+- [ ] Add tables, charts and speaker notes.
+- [ ] Add slide sorter and full-screen slideshow.
+- [ ] Add PDF export and initial PPTX/ODP import/export.
 
-## P2 — Advanced presentation workflows
-- [ ] Transitions and animation timeline.
-- [ ] Presenter view and multi-display support.
-- [ ] Media playback and timing controls.
-- [ ] Expanded PPTX/ODP compatibility and round-trip fixtures.
+## Phase 4 — Advanced presentation workflows
+- [ ] Add transitions and animation timeline.
+- [ ] Add presenter view and multi-display support.
+- [ ] Add media playback and timing controls.
+- [ ] Expand PPTX/ODP compatibility and round-trip fixtures.
+- [ ] Add accessibility, performance and malformed-file tests.
 
 ## Acceptance rule
-The same presentation must render consistently in edit mode, slideshow mode and exported output for supported features.
+The same presentation must render consistently in edit mode, slideshow mode and exported output for supported features. A feature must survive save/reopen.
