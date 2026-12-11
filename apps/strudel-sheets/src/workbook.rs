@@ -537,6 +537,17 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_functions_ignore_blank_and_text_cells() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Number(7.0)).unwrap();
+        sheet.set("A2", CellInput::Text("note".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=COUNT(A1:A3)".into())).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(1.0));
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(7.0));
+    }
+
+    #[test]
     fn scalar_math_functions_support_rounding_power_and_square_root() {
         let mut sheet = Worksheet::new("Sheet1");
         sheet.set("A1", CellInput::Formula("=ABS(-4.5)".into())).unwrap();
