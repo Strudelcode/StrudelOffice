@@ -7,6 +7,8 @@
 - [x] Add size guard, typed errors and temporary-file save flow.
 - [x] Add first-pass English, German and Italian strings.
 - [x] Add word, character and line counters, zoom and font-size display.
+- [x] Add Save As and Ctrl/Cmd+Shift+S.
+- [x] Derive page content dimensions from the selected paper size and configured margins.
 - [ ] Verify file replacement behavior on Windows and Linux CI.
 - [x] Add bounded document snapshot history with undo/redo and redo-branch invalidation.
 - [x] Add regression tests for undo, redo, branch invalidation and history bounds.
