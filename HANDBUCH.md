@@ -82,7 +82,13 @@ StrudelText ist der Texteditor der Suite. Das langfristige Ziel ist eine vollst�
 
 Die Plattformzuordnung folgt der nativen Command-Taste von egui. Einzelne Shortcuts können sich ändern, wenn die vollständige Befehls- und Fokusverwaltung eingeführt wird.
 
-### 3.4 Performance und Speicher\n\nStrudelText soll auch bei langen Dokumenten flüssig bleiben. Bereits umgesetzt sind zusammengefasste Undo-Snapshots nach einer kurzen Tipp-Pause, ein begrenztes Verlaufsspeicherbudget und zwischengespeicherte Wort-/Zeichen-/Zeilenzähler. Dadurch werden vollständige Dokumentkopien und Zählvorgänge nicht mehr bei jeder einzelnen Taste beziehungsweise in jedem UI-Frame ausgelöst.\n\nNoch in Arbeit sind ein Rope- oder Piece-Table-Textmodell, inkrementelles Layout und Paginierung sowie das Rendern nur sichtbarer Textbereiche. Die aktuelle Oberfläche verwendet weiterhin einen zusammenhängenden Textpuffer; konkrete RAM- oder Geschwindigkeitswerte werden erst nach reproduzierbaren Benchmarks veröffentlicht.\n\n### 3.5 Geplante Funktionen
+### 3.4 Performance und Speicher
+
+StrudelText soll auch bei langen Dokumenten flüssig bleiben. Bereits umgesetzt sind zusammengefasste Undo-Snapshots nach einer kurzen Tipp-Pause, ein begrenztes Verlaufsspeicherbudget und zwischengespeicherte Wort-/Zeichen-/Zeilenzähler. Dadurch werden vollständige Dokumentkopien und Zählvorgänge nicht mehr bei jeder einzelnen Taste beziehungsweise in jedem UI-Frame ausgelöst.
+
+Noch in Arbeit sind ein Rope- oder Piece-Table-Textmodell, inkrementelles Layout und Paginierung sowie das Rendern nur sichtbarer Textbereiche. Die aktuelle Oberfläche verwendet weiterhin einen zusammenhängenden Textpuffer; konkrete RAM- oder Geschwindigkeitswerte werden erst nach reproduzierbaren Benchmarks veröffentlicht.
+
+### 3.5 Geplante Funktionen
 
 **Textformatierung:** Fett, kursiv, unterstrichen, durchgestrichen, Schriftart, Schriftgröße, Textfarbe, Hervorhebung, Hoch- und Tiefstellung.
 
