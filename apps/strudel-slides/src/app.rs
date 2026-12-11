@@ -10,6 +10,11 @@ pub struct SlidesApp {
     status: String,
     recent_path: PathBuf,
     recent: office_ui::recent::RecentFiles,
+    settings: office_ui::runtime::AppSettings,
+    settings_path: PathBuf,
+    locale: office_ui::runtime::Language,
+    persisted_language: office_ui::runtime::Language,
+    persisted_theme: office_ui::runtime::ThemeMode,
     undo: Vec<Presentation>,
     redo: Vec<Presentation>,
 }
@@ -19,7 +24,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new() }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -117,8 +122,43 @@ impl eframe::App for SlidesApp {
                 ui.separator();
                 ui.label(title);
                 if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("slides_language")
+                        .selected_text(match self.locale {
+                            office_ui::runtime::Language::English => "English",
+                            office_ui::runtime::Language::German => "Deutsch",
+                            office_ui::runtime::Language::Italian => "Italiano",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::English, "English");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::German, "Deutsch");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::Italian, "Italiano");
+                        });
+                    egui::ComboBox::from_id_salt("slides_theme")
+                        .selected_text(match self.settings.theme {
+                            office_ui::runtime::ThemeMode::System => "System",
+                            office_ui::runtime::ThemeMode::Light => "Light",
+                            office_ui::runtime::ThemeMode::Dark => "Dark",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::System, "System");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Light, "Light");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Dark, "Dark");
+                        });
+                });
             });
         });
+
+        self.settings.language = self.locale;
+        if self.settings.language != self.persisted_language || self.settings.theme != self.persisted_theme {
+            if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                self.status = format!("Could not save settings: {error}");
+            }
+            self.persisted_language = self.settings.language;
+            self.persisted_theme = self.settings.theme;
+            office_ui::apply_theme_mode(ctx, self.settings.theme);
+            office_ui::apply_theme(ctx, office_ui::AppKind::Slides);
+        }
 
         egui::TopBottomPanel::top("slides_toolbar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
