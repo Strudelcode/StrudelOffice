@@ -16,6 +16,7 @@ pub struct SheetsApp {
     selected_cell: (u32, u32),
     formula_edit: String,
     formula_edit_address: String,
+    name_box: String,
     dirty: bool,
     status: String,
     locale: office_ui::runtime::Language,
@@ -39,6 +40,7 @@ impl SheetsApp {
             selected_cell: (1, 1),
             formula_edit: String::new(),
             formula_edit_address: "A1".into(),
+            name_box: "A1".into(),
             dirty: false,
             status: "Ready · Stored locally".into(),
             locale: report.settings.language,
@@ -273,7 +275,18 @@ impl eframe::App for SheetsApp {
             });
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(self.address()).strong());
+                let name_response = ui.add_sized([72.0, 26.0], egui::TextEdit::singleline(&mut self.name_box).hint_text("A1"));
+                if name_response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                    match parse_cell_address(&self.name_box) {
+                        Some((row, column)) => {
+                            self.selected_cell = (row, column);
+                            self.formula_edit_address = self.address();
+                            self.formula_edit = self.input_text(row, column);
+                            self.name_box = self.address();
+                        }
+                        None => self.status = "Invalid cell address".into(),
+                    }
+                }
                 ui.separator();
                 ui.label("fx");
                 let formula_response = ui.add_sized([360.0, 26.0], egui::TextEdit::singleline(&mut self.formula_edit).hint_text("Enter a value or formula…"));
@@ -317,7 +330,8 @@ impl eframe::App for SheetsApp {
 
         let selected_address = self.address();
         if self.formula_edit_address != selected_address {
-            self.formula_edit_address = selected_address;
+            self.formula_edit_address = selected_address.clone();
+            self.name_box = selected_address;
             self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
         }
 
@@ -353,6 +367,20 @@ impl eframe::App for SheetsApp {
             });
         });
     }
+}
+
+fn parse_cell_address(address: &str) -> Option<(u32, u32)> {
+    let split = address.bytes().position(|byte| byte.is_ascii_digit())?;
+    if split == 0 || !address[..split].bytes().all(|byte| byte.is_ascii_alphabetic())
+        || !address[split..].bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let column = address[..split].bytes().try_fold(0u32, |value, byte| {
+        value.checked_mul(26)?.checked_add((byte.to_ascii_uppercase() - b'A' + 1) as u32)
+    })?;
+    let row = address[split..].parse::<u32>().ok()?;
+    if row == 0 || column == 0 || column > 16_384 || row > 1_000_000 { return None; }
+    Some((row, column))
 }
 
 fn parse_tsv(text: &str) -> Vec<Vec<String>> {
@@ -396,4 +424,29 @@ pub fn launch() -> eframe::Result<()> {
         office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Sheets);
         Ok(Box::new(SheetsApp::new(report)))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cell_addresses_case_insensitively_and_rejects_invalid_values() {
+        assert_eq!(parse_cell_address("a1"), Some((1, 1)));
+        assert_eq!(parse_cell_address("AA42"), Some((42, 27)));
+        assert_eq!(parse_cell_address("XFD1048576"), None);
+        assert_eq!(parse_cell_address("A0"), None);
+        assert_eq!(parse_cell_address("1A"), None);
+        assert_eq!(parse_cell_address("A"), None);
+    }
+
+    #[test]
+    fn parses_tsv_clipboard_rows_and_columns() {
+        assert_eq!(parse_tsv("one\ttwo\nthree\tfour\n"), vec![
+            vec!["one".to_owned(), "two".to_owned()],
+            vec!["three".to_owned(), "four".to_owned()],
+        ]);
+        assert_eq!(parse_tsv("single"), vec![vec!["single".to_owned()]]);
+        assert!(parse_tsv("").is_empty());
+    }
 }
