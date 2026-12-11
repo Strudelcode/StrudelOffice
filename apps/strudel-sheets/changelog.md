@@ -11,3 +11,5 @@
 - Added basic keyboard navigation, single-cell copy, bounded TSV paste and a capped cell-edit history.
 - Added worksheet rename/removal and recent workbook reopen/clear-history controls.
 - Protected unsaved workbook changes before opening another workbook or replacing a worksheet from CSV.
+- Added Ctrl/Cmd+N, O, S and Shift+S workbook shortcuts, plus safe new/open guards for unsaved changes.
+- Added a visible list of supported formula functions and bounded formula input and workbook cell-address validation.
