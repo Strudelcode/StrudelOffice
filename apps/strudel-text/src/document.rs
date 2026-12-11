@@ -126,7 +126,6 @@ pub enum DocumentError {
     InvalidData(String),
     UnsupportedVersion(u32),
     TooLarge,
-    InvalidPath,
 }
 
 impl std::fmt::Display for DocumentError {
@@ -141,7 +140,6 @@ impl std::fmt::Display for DocumentError {
                 )
             }
             Self::TooLarge => write!(formatter, "The document exceeds the 25 MB safety limit"),
-            Self::InvalidPath => write!(formatter, "The selected path is not a valid file path"),
         }
     }
 }
