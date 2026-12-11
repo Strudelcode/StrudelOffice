@@ -214,6 +214,48 @@ impl eframe::App for SlidesApp {
             }
         });
 
+        if let Some(selected_id) = self.selected_object {
+            egui::SidePanel::right("object_properties").default_width(250.0).resizable(true).show(ctx, |ui| {
+                ui.heading("Object properties");
+                let slide_index = self.presentation.active_slide;
+                if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
+                    let mut changed = false;
+                    ui.label(format!("Object #{}", object.id));
+                    ui.separator();
+                    match &mut object.object {
+                        SlideObject::TextBox { text, font_size, bold, italic } => {
+                            ui.label("Text");
+                            changed |= ui.text_edit_multiline(text).changed();
+                            ui.horizontal(|ui| {
+                                ui.label("Font size");
+                                changed |= ui.add(egui::Slider::new(font_size, 8.0..=120.0)).changed();
+                            });
+                            changed |= ui.checkbox(bold, "Bold").changed();
+                            changed |= ui.checkbox(italic, "Italic").changed();
+                        }
+                        SlideObject::Rectangle { fill, outline, outline_width }
+                        | SlideObject::Ellipse { fill, outline, outline_width } => {
+                            ui.label("Fill colour");
+                            changed |= ui.text_edit_singleline(fill).changed();
+                            ui.label("Outline colour");
+                            changed |= ui.text_edit_singleline(outline).changed();
+                            ui.label("Outline width");
+                            changed |= ui.add(egui::Slider::new(outline_width, 0.0..=20.0)).changed();
+                        }
+                        SlideObject::Image { source, alt_text } => {
+                            ui.label("Image source");
+                            changed |= ui.text_edit_singleline(source).changed();
+                            ui.label("Alternative text");
+                            changed |= ui.text_edit_singleline(alt_text).changed();
+                        }
+                    }
+                    if changed { self.dirty = true; }
+                } else {
+                    ui.label("Select an object on the slide to edit its properties.");
+                }
+            });
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             let available = ui.available_size();
             let scale = (available.x / self.presentation.page_size.width)
