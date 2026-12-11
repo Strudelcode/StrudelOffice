@@ -35,11 +35,11 @@ This is the single source of truth for project order. Work strictly from top to 
 ### 0.4 Shared desktop shell
 - [x] Add initial shared app shell and app-specific accent tokens.
 - [ ] Complete consistent window lifecycle, menus, dialogs and command routing.
-- [ ] Complete light/dark themes, typography, icons, spacing and high-DPI scaling.
-- [ ] Complete English/German/Italian language switching and persist the choice.
+- [x] Add persistent System/Light/Dark theme selection in the shared shell.\n- [ ] Complete typography, icons, spacing and high-DPI scaling.
+- [x] Persist language selection in StrudelText and the shared shell.\n- [ ] Complete English/German/Italian localization across every screen.
 - [ ] Add keyboard shortcut registry, clipboard integration and drag-and-drop.
 - [ ] Add accessibility baseline and keyboard-only navigation.
-- [ ] Add recent-files list and welcome/start screen.
+- [x] Add shared recent-file list, remove and clear controls to the shared shell.\n- [x] Record saved/opened StrudelText documents in persistent recent history.\n- [ ] Add functional recent-file reopen actions and complete the welcome/start screen.
 
 ## Phase 1 — Safe document lifecycle (before advanced editing)
 - [ ] Implement shared file open/save/save-as service with explicit error reporting.
