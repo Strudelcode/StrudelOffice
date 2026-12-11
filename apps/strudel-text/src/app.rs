@@ -709,7 +709,6 @@ pub fn launch() -> eframe::Result<()> {
     )
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
