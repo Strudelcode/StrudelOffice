@@ -32,3 +32,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added first interactive StrudelSlides canvas, versioned presentation persistence, slide/object editing, movement, duplication/deletion and bounded undo/redo.
 - Connected StrudelText language/theme preferences and recent-file recording to shared local settings.
 - Automated tests were added for recent history, workbook formulas/serialization/persistence and presentation model/persistence; CI execution is currently not providing usable runner results.
+- Added native workbook and presentation shortcuts (Ctrl/Cmd+N, O, S, Shift+S); added undo coverage for slide inspector and metadata edits.
+- Hardened workbook decoding against out-of-range/duplicate normalized cell addresses and oversized formulas.
