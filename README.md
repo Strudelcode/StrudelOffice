@@ -39,7 +39,7 @@ The goal is deep, practical feature parity with familiar office workflows—not 
 
 ## Current status
 
-- **StrudelText:** first Rust editor slice implemented: editable text, versioned local document prototype, open/save, TXT import/export, basic shortcuts, word/character/line counts and localization scaffolding. See Analyse.md for exact limitations.
+- **StrudelText:** first Rust editor slice implemented: editable text, versioned local document prototype, open/save, TXT import/export, basic shortcuts, bounded undo/redo, A4/Letter page setup with configurable margins, word/character/line counts and localization scaffolding. See Analyse.md for exact limitations.
 - **StrudelSheets:** initial shell only; spreadsheet engine not implemented.
 - **StrudelSlides:** initial shell only; presentation editor not implemented.
 
