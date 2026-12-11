@@ -8,7 +8,10 @@ This roadmap is ordered by dependency. Dates are intentionally not promised.
 - [x] Define workspace boundaries and application scopes.
 - [ ] Create Cargo workspace and three runnable app shells.
 - [ ] Add CI for formatting, clippy, tests, localization and license checks.
-- [ ] Validate UI framework with a cross-platform prototype.
+- [x] Validate UI framework with a Rust-native eframe prototype.
+- [x] Add Windows, macOS and Linux CI matrix for formatting, workspace checks, tests and Clippy.
+- [x] Add native-runner portable binary build workflow for all three desktop OS families.
+- [ ] Add real-device GUI smoke tests and platform-specific packaging/signing.
 
 ## Phase 1 — Shared desktop foundation
 - [ ] Window lifecycle, menus, dialogs and command routing.
@@ -17,7 +20,7 @@ This roadmap is ordered by dependency. Dates are intentionally not promised.
 - [ ] Open/save/save-as, recent files and safe atomic writes.
 - [ ] Crash recovery and unsaved-change protection.
 - [ ] Keyboard shortcuts, clipboard, drag-and-drop and accessibility baseline.
-- [ ] Windows and Linux packaging.
+- [ ] Native Windows, macOS and Linux packaging (MSI/MSIX or installer, signed/notarized DMG/PKG, DEB/RPM/AppImage/Flatpak).
 
 ## Phase 2 — First useful vertical slices
 - [ ] StrudelText: create, edit, format, save and reopen a multi-page document.
