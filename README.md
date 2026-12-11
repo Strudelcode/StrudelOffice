@@ -22,7 +22,11 @@ The goal is deep, practical feature parity with familiar office workflows—not 
 - Reliable import/export for common Microsoft Office and OpenDocument formats.
 - Keyboard-first workflows, accessibility, high-DPI support and automated tests.
 
-## Supported desktop platforms\n\nWindows, macOS and Linux are first-class build targets. CI checks the workspace on all three platforms; native-runner portable builds are available through GitHub Actions. Installers, signing/notarization and real-device GUI validation remain in progress. See [platform build notes](docs/PLATTFORMEN.md) and the [German user handbook](HANDBUCH.md).\n\n## Applications
+## Supported desktop platforms
+
+Windows, macOS and Linux are first-class build targets. CI checks the workspace on all three platforms; native-runner portable builds are available through GitHub Actions. Installers, signing/notarization and real-device GUI validation remain in progress. See [platform build notes](docs/PLATTFORMEN.md) and the [German user handbook](HANDBUCH.md).
+
+## Applications
 
 - [StrudelText](apps/strudel-text/README.md) — [full analysis](apps/strudel-text/Analyse.md)
 - [StrudelSheets](apps/strudel-sheets/README.md) — [full analysis](apps/strudel-sheets/Analyse.md)
