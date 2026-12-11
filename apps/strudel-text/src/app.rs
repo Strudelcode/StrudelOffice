@@ -576,7 +576,7 @@ impl eframe::App for StrudelTextApp {
         let now = ctx.input(|input| input.time);
         self.flush_history_after_pause(now);
         self.autosave_recovery(now);
-        if self.history_pending || self.counts_dirty || (self.dirty && now - self.last_recovery_save < 2.0) {
+        if self.history_pending || self.counts_dirty || self.dirty {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
         let accent = office_ui::AppKind::Text.accent_color();
@@ -1029,6 +1029,34 @@ pub fn launch() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_autosave_round_trips_and_can_be_discarded() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let recovery = directory.path().join("recovery.stext");
+        let mut app = StrudelTextApp::default();
+        app.recovery_path = recovery.clone();
+        app.document.body = "Important unsaved work".to_owned();
+        app.dirty = true;
+
+        app.autosave_recovery(3.0);
+        let stored = Document::load(&recovery).expect("recovery copy should be readable");
+        assert_eq!(stored.body, "Important unsaved work");
+
+        app.remove_recovery_file();
+        assert!(!recovery.exists());
+    }
+
+    #[test]
+    fn autosave_does_not_write_clean_documents() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let recovery = directory.path().join("recovery.stext");
+        let mut app = StrudelTextApp::default();
+        app.recovery_path = recovery.clone();
+
+        app.autosave_recovery(10.0);
+        assert!(!recovery.exists());
+    }
 
     #[test]
     fn undo_and_redo_restore_document_snapshots() {
