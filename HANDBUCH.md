@@ -88,7 +88,11 @@ StrudelText soll auch bei langen Dokumenten flüssig bleiben. Bereits umgesetzt 
 
 Noch in Arbeit sind ein Rope- oder Piece-Table-Textmodell, inkrementelles Layout und Paginierung sowie das Rendern nur sichtbarer Textbereiche. Die aktuelle Oberfläche verwendet weiterhin einen zusammenhängenden Textpuffer; konkrete RAM- oder Geschwindigkeitswerte werden erst nach reproduzierbaren Benchmarks veröffentlicht.
 
-### 3.5 Geplante Funktionen
+### 3.5 Suchen und Ersetzen
+
+Im Reiter **Einfügen** steht ein einfaches Dialogfenster zum Suchen und Ersetzen bereit. Es sucht literal nach der eingegebenen Zeichenfolge und kann alle Treffer ersetzen. Die Funktion ist über **Strg+H** (Windows/Linux) beziehungsweise **Cmd+H** (macOS) erreichbar. Ersetzungen lassen sich über Rückgängig wiederherstellen. Eine Navigation zum nächsten/vorherigen Treffer ist noch nicht enthalten.
+
+### 3.6 Geplante Funktionen
 
 **Textformatierung:** Fett, kursiv, unterstrichen, durchgestrichen, Schriftart, Schriftgröße, Textfarbe, Hervorhebung, Hoch- und Tiefstellung.
 
