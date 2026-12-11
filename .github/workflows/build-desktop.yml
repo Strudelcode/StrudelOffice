@@ -3,6 +3,7 @@ name: Build desktop applications
 on:
   workflow_dispatch:
   push:
+    branches: [main, "foundation/**"]
     tags: ["v*"]
 
 permissions:
