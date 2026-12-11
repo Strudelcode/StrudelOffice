@@ -65,12 +65,9 @@ impl Locale {
 }
 
 struct Copy {
-    new_document: &'static str,
-    open: &'static str,
-    save: &'static str,
+    preview: &'static str,
     empty_title: &'static str,
     empty_hint: &'static str,
-    prototype: &'static str,
     local: &'static str,
     ready: &'static str,
 }
@@ -79,34 +76,25 @@ impl Copy {
     fn for_locale(locale: Locale) -> Self {
         match locale {
             Locale::English => Self {
-                new_document: "New",
-                open: "Open",
-                save: "Save",
+                preview: "Foundation preview · Editing features are not implemented yet",
                 empty_title: "Your workspace",
                 empty_hint: "The editing surface is being built. Your documents will stay on this device.",
-                prototype: "Foundation preview",
-                local: "Offline · Local files",
-                ready: "Ready",
+                local: "Offline · Local-first",
+                ready: "Foundation preview",
             },
             Locale::German => Self {
-                new_document: "Neu",
-                open: "Öffnen",
-                save: "Speichern",
+                preview: "Grundlagen-Vorschau · Bearbeitungsfunktionen sind noch nicht implementiert",
                 empty_title: "Dein Arbeitsbereich",
                 empty_hint: "Die Bearbeitungsfläche wird entwickelt. Deine Dokumente bleiben auf diesem Gerät.",
-                prototype: "Grundlagen-Vorschau",
-                local: "Offline · Lokale Dateien",
-                ready: "Bereit",
+                local: "Offline · Lokal",
+                ready: "Grundlagen-Vorschau",
             },
             Locale::Italian => Self {
-                new_document: "Nuovo",
-                open: "Apri",
-                save: "Salva",
+                preview: "Anteprima iniziale · Le funzioni di modifica non sono ancora implementate",
                 empty_title: "Il tuo spazio di lavoro",
                 empty_hint: "L'area di modifica è in fase di sviluppo. I documenti resteranno su questo dispositivo.",
-                prototype: "Anteprima iniziale",
-                local: "Offline · File locali",
-                ready: "Pronto",
+                local: "Offline · Locale",
+                ready: "Anteprima iniziale",
             },
         }
     }
@@ -137,8 +125,6 @@ impl eframe::App for OfficeShell {
         egui::TopBottomPanel::top("title_bar").show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(egui::RichText::new(self.kind.title()).strong().size(17.0));
-                ui.separator();
-                ui.label("Document1");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("language")
                         .selected_text(self.locale.label())
@@ -150,16 +136,6 @@ impl eframe::App for OfficeShell {
                         });
                     ui.label(egui::RichText::new(self.locale.code()).weak().small());
                 });
-            });
-        });
-
-        egui::TopBottomPanel::top("quick_access").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button(copy.new_document).clicked() {}
-                if ui.button(copy.open).clicked() {}
-                if ui.button(copy.save).clicked() {}
-                ui.separator();
-                ui.label(egui::RichText::new(copy.prototype).color(accent).small());
             });
         });
 
@@ -180,15 +156,9 @@ impl eframe::App for OfficeShell {
                 }
             });
             ui.separator();
-            ui.add_space(7.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(copy.new_document).strong());
-                ui.separator();
-                ui.label(" ");
-                ui.label(" ");
-                ui.label(" ");
-            });
-            ui.add_space(7.0);
+            ui.add_space(5.0);
+            ui.label(egui::RichText::new(copy.preview).weak().small());
+            ui.add_space(5.0);
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -198,7 +168,7 @@ impl eframe::App for OfficeShell {
                     ui.add_space(10.0);
                     ui.label(egui::RichText::new(copy.empty_hint).weak());
                     ui.add_space(18.0);
-                    ui.label(egui::RichText::new(copy.prototype).color(accent).small());
+                    ui.label(egui::RichText::new(self.kind.title()).color(accent).small());
                 });
             });
         });
@@ -218,7 +188,7 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([900.0, 600.0)),
+            .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
 
