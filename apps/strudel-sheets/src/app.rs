@@ -51,6 +51,31 @@ impl SheetsApp {
 
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
 
+    fn import_csv(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"]).pick_file() else { return; };
+        let name = self.workbook.active_sheet().name.clone();
+        match crate::csv::import_csv(&path, &name) {
+            Ok(sheet) => {
+                let active = self.workbook.active_sheet;
+                self.workbook.sheets[active] = sheet;
+                self.undo.clear();
+                self.redo.clear();
+                self.dirty = true;
+                self.status = format!("Imported {}", path.display());
+            }
+            Err(error) => self.status = format!("CSV import failed: {error}"),
+        }
+    }
+
+    fn export_csv(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"])
+            .set_file_name("Sheet.csv").save_file() else { return; };
+        match crate::csv::export_csv(&self.workbook, &path) {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(error) => self.status = format!("CSV export failed: {error}"),
+        }
+    }
+
     fn save(&mut self, save_as: bool) {
         let path = if save_as { None } else { self.current_path.clone() }.or_else(|| {
             rfd::FileDialog::new().add_filter("StrudelSheets workbook", &["sheets"])
@@ -196,6 +221,8 @@ impl eframe::App for SheetsApp {
         egui::TopBottomPanel::top("sheets_toolbar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Open").clicked() { self.open(); }
+                if ui.button("Import CSV").clicked() { self.import_csv(); }
+                if ui.button("Export CSV").clicked() { self.export_csv(); }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
