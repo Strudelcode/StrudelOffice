@@ -3,7 +3,19 @@ pub mod recent;
 pub mod runtime;
 
 use eframe::egui;
+use std::path::PathBuf;
+use crate::runtime::{AppPaths, AppSettings, Language, StartupReport, ThemeMode};
+use crate::recent::RecentFiles;
 
+
+fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
+    let visuals = match mode {
+        ThemeMode::System => egui::Visuals::default(),
+        ThemeMode::Light => egui::Visuals::light(),
+        ThemeMode::Dark => egui::Visuals::dark(),
+    };
+    context.set_visuals(visuals);
+}
 
 /// Applies the suite-wide interaction theme while keeping each product's logo
 /// color as its restrained accent rather than tinting the whole interface.
@@ -193,15 +205,32 @@ pub struct OfficeShell {
     kind: AppKind,
     locale: Locale,
     selected_tab: usize,
+    settings: AppSettings,
+    paths: AppPaths,
+    recent: RecentFiles,
+    show_settings: bool,
+    startup_notices: Vec<String>,
 }
 
 impl OfficeShell {
-    pub fn new(creation_context: &eframe::CreationContext<'_>, kind: AppKind) -> Self {
+    pub fn new(creation_context: &eframe::CreationContext<'_>, kind: AppKind, report: StartupReport) -> Self {
         apply_theme(&creation_context.egui_ctx, kind);
+        apply_theme_mode(&creation_context.egui_ctx, report.settings.theme);
+        let locale = match report.settings.language {
+            Language::English => Locale::English,
+            Language::German => Locale::German,
+            Language::Italian => Locale::Italian,
+        };
+        let recent_path = report.paths.data.join("recent.json");
+        let (recent, recent_notice) = match RecentFiles::load(&recent_path) {
+            Ok(history) => (history, None),
+            Err(error) => (RecentFiles::default(), Some(format!("Recent files could not be loaded: {error}"))),
+        };
+        let mut startup_notices = report.notices;
+        if let Some(notice) = recent_notice { startup_notices.push(notice); }
         Self {
-            kind,
-            locale: Locale::English,
-            selected_tab: 1,
+            kind, locale, selected_tab: 1, settings: report.settings,
+            paths: report.paths, recent, show_settings: false, startup_notices,
         }
     }
 }
@@ -210,6 +239,8 @@ impl eframe::App for OfficeShell {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let copy = Copy::for_locale(self.locale);
         let accent = self.kind.accent_color();
+        let old_language = self.settings.language;
+        let old_theme = self.settings.theme;
         let tabs = self.kind.tabs(self.locale);
 
         egui::TopBottomPanel::top("title_bar").show(ctx, |ui| {
@@ -224,6 +255,9 @@ impl eframe::App for OfficeShell {
                             ui.selectable_value(&mut self.locale, Locale::German, "Deutsch");
                             ui.selectable_value(&mut self.locale, Locale::Italian, "Italiano");
                         });
+                    if ui.button("⚙").on_hover_text("Settings").clicked() {
+                        self.show_settings = !self.show_settings;
+                    }
                     ui.label(egui::RichText::new(self.locale.code()).weak().small());
                 });
             });
@@ -251,6 +285,52 @@ impl eframe::App for OfficeShell {
             ui.add_space(5.0);
         });
 
+        if self.show_settings {
+            egui::Window::new("Settings").open(&mut self.show_settings).default_width(430.0).show(ctx, |ui| {
+                ui.heading("Appearance");
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.settings.theme, ThemeMode::System, "System");
+                    ui.selectable_value(&mut self.settings.theme, ThemeMode::Light, "Light");
+                    ui.selectable_value(&mut self.settings.theme, ThemeMode::Dark, "Dark");
+                });
+                ui.separator();
+                ui.heading("Startup");
+                ui.checkbox(&mut self.settings.restore_last_session, "Restore last session");
+                ui.checkbox(&mut self.settings.show_recent_files, "Show recent files");
+                ui.checkbox(&mut self.settings.autosave_enabled, "Enable autosave");
+                ui.add_enabled_ui(self.settings.autosave_enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Autosave interval");
+                        ui.add(egui::Slider::new(&mut self.settings.autosave_interval_seconds, 15..=600).suffix(" sec"));
+                    });
+                });
+                ui.separator();
+                ui.label(egui::RichText::new(format!("Configuration: {}", self.paths.config.display())).small().weak());
+                ui.label(egui::RichText::new(format!("Data: {}", self.paths.data.display())).small().weak());
+                for notice in &self.startup_notices {
+                    ui.colored_label(egui::Color32::YELLOW, notice);
+                }
+            });
+        }
+
+        if old_language != self.settings.language {
+            self.locale = match self.settings.language {
+                Language::English => Locale::English,
+                Language::German => Locale::German,
+                Language::Italian => Locale::Italian,
+            };
+        }
+        self.settings.language = match self.locale {
+            Locale::English => Language::English,
+            Locale::German => Language::German,
+            Locale::Italian => Language::Italian,
+        };
+        if old_language != self.settings.language || old_theme != self.settings.theme {
+            let _ = runtime::save_settings(&self.paths.settings_file, &self.settings);
+            apply_theme_mode(ctx, self.settings.theme);
+            apply_theme(ctx, self.kind);
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.centered_and_justified(|ui| {
                 ui.vertical_centered(|ui| {
@@ -259,6 +339,33 @@ impl eframe::App for OfficeShell {
                     ui.label(egui::RichText::new(copy.empty_hint).weak());
                     ui.add_space(18.0);
                     ui.label(egui::RichText::new(self.kind.title()).color(accent).small());
+                    if self.settings.show_recent_files {
+                        ui.add_space(28.0);
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Recent files").strong());
+                            if ui.small_button("Clear").clicked() {
+                                self.recent.clear();
+                                let _ = self.recent.save_atomic(&self.paths.data.join("recent.json"));
+                            }
+                        });
+                        if self.recent.entries.is_empty() {
+                            ui.label(egui::RichText::new("No recently opened files yet.").weak().small());
+                        } else {
+                            let mut remove_path: Option<PathBuf> = None;
+                            for entry in &self.recent.entries {
+                                ui.horizontal(|ui| {
+                                    ui.label(entry.display_name());
+                                    ui.label(egui::RichText::new(entry.path.display().to_string()).weak().small());
+                                    if ui.small_button("×").clicked() { remove_path = Some(entry.path.clone()); }
+                                });
+                            }
+                            if let Some(path) = remove_path {
+                                self.recent.remove(&path);
+                                let _ = self.recent.save_atomic(&self.paths.data.join("recent.json"));
+                            }
+                        }
+                    }
                 });
             });
         });
@@ -275,18 +382,11 @@ impl eframe::App for OfficeShell {
 
 pub fn launch(kind: AppKind) -> eframe::Result<()> {
     let title = kind.title();
-    match runtime::StartupReport::initialize(title) {
-        Ok(report) => {
-            for notice in report.notices {
-                eprintln!("[{title}] {notice}");
-            }
-            eprintln!("[{title}] config: {}", report.paths.config.display());
-            eprintln!("[{title}] data: {}", report.paths.data.display());
-        }
-        Err(error) => {
-            eprintln!("[{title}] startup initialization warning: {error}");
-        }
-    }
+    let report = runtime::StartupReport::initialize(title)
+        .unwrap_or_else(|error| panic!("[{title}] could not initialize application storage: {error}"));
+    for notice in &report.notices { eprintln!("[{title}] {notice}"); }
+    eprintln!("[{title}] config: {}", report.paths.config.display());
+    eprintln!("[{title}] data: {}", report.paths.data.display());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 820.0])
@@ -297,7 +397,7 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
     eframe::run_native(
         title,
         options,
-        Box::new(|creation_context| Ok(Box::new(OfficeShell::new(creation_context, kind)))),
+        Box::new(move |creation_context| Ok(Box::new(OfficeShell::new(creation_context, kind, report)))),
     )
 }
 
