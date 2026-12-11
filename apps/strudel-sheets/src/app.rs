@@ -76,6 +76,7 @@ impl SheetsApp {
                 self.workbook.sheets[active] = sheet;
                 self.undo.clear();
                 self.redo.clear();
+                self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
                 self.dirty = true;
                 self.status = format!("Imported {}", path.display());
             }
@@ -151,6 +152,9 @@ impl SheetsApp {
                 self.formula_edit_address = "A1".into();
                 self.formula_edit_sheet = self.workbook.active_sheet;
                 self.formula_edit.clear();
+                self.name_box = "A1".into();
+                self.sheet_name_edit_index = self.workbook.active_sheet;
+                self.sheet_name_edit = self.workbook.active_sheet().name.clone();
                 self.dirty = false;
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
