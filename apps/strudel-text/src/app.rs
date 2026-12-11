@@ -149,6 +149,22 @@ impl Labels {
     }
 }
 
+struct DocumentCounts {
+    words: usize,
+    characters: usize,
+    lines: usize,
+}
+
+impl DocumentCounts {
+    fn from_document(document: &Document) -> Self {
+        Self {
+            words: document.body.split_whitespace().count(),
+            characters: document.body.chars().count(),
+            lines: if document.body.is_empty() { 0 } else { document.body.lines().count() },
+        }
+    }
+}
+
 struct StrudelTextApp {
     document: Document,
     current_path: Option<PathBuf>,
@@ -162,7 +178,11 @@ struct StrudelTextApp {
     pending_action: PendingAction,
     history: Vec<Document>,
     history_index: usize,
-    observed_document: Document,
+    history_bytes: usize,
+    history_pending: bool,
+    last_edit_time: f64,
+    counts: DocumentCounts,
+    counts_dirty: bool,
     active_tab: usize,
 }
 
@@ -189,23 +209,60 @@ impl Default for StrudelTextApp {
             pending_action: PendingAction::None,
             history: vec![document.clone()],
             history_index: 0,
-            observed_document: document,
+            history_bytes: Self::document_cost(&document),
+            history_pending: false,
+            last_edit_time: 0.0,
+            counts: DocumentCounts::from_document(&document),
+            counts_dirty: false,
             active_tab: 0,
         }
     }
 }
 
 impl StrudelTextApp {
-    fn mark_changed(&mut self) {
+    const HISTORY_BUDGET_BYTES: usize = 32 * 1024 * 1024;
+    const HISTORY_MAX_SNAPSHOTS: usize = 100;
+
+    fn document_cost(document: &Document) -> usize {
+        document.body.len() + document.title.len() + std::mem::size_of::<Document>()
+    }
+
+    // Full-document snapshots are deferred until typing pauses; never clone the
+    // complete text buffer for every keystroke.
+    fn mark_changed(&mut self, now: f64) {
         self.dirty = true;
-        if self.observed_document != self.document {
-            self.history.truncate(self.history_index + 1);
-            self.history.push(self.document.clone());
-            if self.history.len() > 101 {
-                self.history.remove(0);
-            }
-            self.history_index = self.history.len() - 1;
-            self.observed_document = self.document.clone();
+        self.history_pending = true;
+        self.counts_dirty = true;
+        self.last_edit_time = now;
+    }
+
+    fn push_history_snapshot(&mut self) {
+        if !self.history_pending {
+            return;
+        }
+        self.history.truncate(self.history_index + 1);
+        self.history_bytes = self.history.iter().map(Self::document_cost).sum();
+        let snapshot = self.document.clone();
+        self.history_bytes += Self::document_cost(&snapshot);
+        self.history.push(snapshot);
+        while self.history.len() > 1
+            && (self.history.len() > Self::HISTORY_MAX_SNAPSHOTS
+                || self.history_bytes > Self::HISTORY_BUDGET_BYTES)
+        {
+            let removed = self.history.remove(0);
+            self.history_bytes = self.history_bytes.saturating_sub(Self::document_cost(&removed));
+        }
+        self.history_index = self.history.len() - 1;
+        self.history_pending = false;
+    }
+
+    fn flush_history_after_pause(&mut self, now: f64) {
+        if self.history_pending && now - self.last_edit_time >= 0.45 {
+            self.push_history_snapshot();
+        }
+        if self.counts_dirty && now - self.last_edit_time >= 0.25 {
+            self.counts = DocumentCounts::from_document(&self.document);
+            self.counts_dirty = false;
         }
     }
 
@@ -213,23 +270,30 @@ impl StrudelTextApp {
         self.history.clear();
         self.history.push(self.document.clone());
         self.history_index = 0;
-        self.observed_document = self.document.clone();
+        self.history_bytes = Self::document_cost(&self.document);
+        self.history_pending = false;
+        self.counts = DocumentCounts::from_document(&self.document);
+        self.counts_dirty = false;
     }
 
     fn undo(&mut self) {
+        self.push_history_snapshot();
         if self.history_index > 0 {
             self.history_index -= 1;
             self.document = self.history[self.history_index].clone();
-            self.observed_document = self.document.clone();
+            self.counts = DocumentCounts::from_document(&self.document);
+            self.counts_dirty = false;
             self.dirty = true;
         }
     }
 
     fn redo(&mut self) {
+        self.push_history_snapshot();
         if self.history_index + 1 < self.history.len() {
             self.history_index += 1;
             self.document = self.history[self.history_index].clone();
-            self.observed_document = self.document.clone();
+            self.counts = DocumentCounts::from_document(&self.document);
+            self.counts_dirty = false;
             self.dirty = true;
         }
     }
@@ -356,7 +420,12 @@ impl StrudelTextApp {
 impl eframe::App for StrudelTextApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let labels = Labels::for_locale(self.locale);
-        let accent = egui::Color32::from_rgb(238, 105, 35);
+        let now = ctx.input(|input| input.time);
+        self.flush_history_after_pause(now);
+        if self.history_pending || self.counts_dirty {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        let accent = office_ui::AppKind::Text.accent_color();
         let file_name = self
             .current_path
             .as_ref()
@@ -542,7 +611,7 @@ impl eframe::App for StrudelTextApp {
                         )
                         .changed();
                     if page_size_changed || margins_changed {
-                        self.mark_changed();
+                        self.mark_changed(now);
                     }
                 });
             } else {
@@ -626,15 +695,15 @@ impl eframe::App for StrudelTextApp {
 
         egui::TopBottomPanel::bottom("strudeltext_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(format!("{}: {}", labels.words, self.document.word_count()));
+                ui.label(format!("{}: {}", labels.words, self.counts.words));
                 ui.separator();
                 ui.label(format!(
                     "{}: {}",
                     labels.characters,
-                    self.document.character_count()
+                    self.counts.characters
                 ));
                 ui.separator();
-                ui.label(format!("{}: {}", labels.lines, self.document.line_count()));
+                ui.label(format!("{}: {}", labels.lines, self.counts.lines));
                 ui.separator();
                 ui.label(labels.page);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
