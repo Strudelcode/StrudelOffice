@@ -419,7 +419,7 @@ impl StrudelTextApp {
             TextCleanup::CollapseBlankLines => {
                 let mut output = Vec::new();
                 let mut previous_blank = false;
-                for line in self.document.body.split('\\n') {
+                for line in self.document.body.split('\n') {
                     let blank = line.trim().is_empty();
                     if !blank || !previous_blank {
                         output.push(line);
@@ -1240,13 +1240,13 @@ mod tests {
     fn markdown_import_is_plain_text_and_not_a_native_save_target() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let path = directory.path().join("notes.md");
-        std::fs::write(&path, "# Heading\\n\\nMarkdown **text**").expect("fixture should be written");
+        std::fs::write(&path, "# Heading\n\nMarkdown **text**").expect("fixture should be written");
         let mut app = StrudelTextApp::default();
         let labels = Labels::for_locale(Locale::English);
 
         app.open_path(&path, &labels);
 
-        assert_eq!(app.document.body, "# Heading\\n\\nMarkdown **text**");
+        assert_eq!(app.document.body, "# Heading\n\nMarkdown **text**");
         assert!(app.current_path.is_none());
         assert!(!app.dirty);
     }
