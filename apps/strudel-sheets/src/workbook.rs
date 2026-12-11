@@ -158,7 +158,23 @@ impl Workbook {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
         }
         for sheet in &workbook.sheets {
-            for address in sheet.cells.keys() { normalize_address(address).map_err(|error| WorkbookError::InvalidData(error.to_string()))?; }
+            let mut addresses = HashSet::new();
+            for (address, cell) in &sheet.cells {
+                let normalized = normalize_address(address)
+                    .map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
+                if !addresses.insert(normalized) {
+                    return Err(WorkbookError::InvalidData("duplicate cell address after normalization".into()));
+                }
+                match &cell.input {
+                    CellInput::Number(value) if !value.is_finite() => {
+                        return Err(WorkbookError::InvalidData("cell contains a non-finite number".into()));
+                    }
+                    CellInput::Formula(formula) if formula.len() > 8_192 => {
+                        return Err(WorkbookError::InvalidData("formula exceeds the supported length".into()));
+                    }
+                    _ => {}
+                }
+            }
         }
         Ok(workbook)
     }
@@ -217,7 +233,12 @@ fn normalize_address(address: &str) -> Result<String, FormulaError> {
         return Err(FormulaError::InvalidReference);
     }
     let row: u32 = address[split..].parse().map_err(|_| FormulaError::InvalidReference)?;
-    if row == 0 { return Err(FormulaError::InvalidReference); }
+    let column = address[..split].bytes().try_fold(0u32, |value, byte| {
+        value.checked_mul(26)?.checked_add((byte.to_ascii_uppercase() - b'A' + 1) as u32)
+    }).ok_or(FormulaError::InvalidReference)?;
+    if row == 0 || row > 1_000_000 || column == 0 || column > 16_384 {
+        return Err(FormulaError::InvalidReference);
+    }
     Ok(format!("{}{}", address[..split].to_ascii_uppercase(), row))
 }
 
@@ -561,6 +582,15 @@ mod tests {
         assert_eq!(Workbook::decode(&bytes).unwrap(), workbook);
         let invalid = br#"{"format_version":99,"name":"x","sheets":[],"active_sheet":0}"#;
         assert!(matches!(Workbook::decode(invalid), Err(WorkbookError::UnsupportedVersion(99))));
+    }
+
+    #[test]
+    fn workbook_rejects_duplicate_normalized_addresses_and_out_of_bounds_cells() {
+        let duplicate = br#"{"format_version":1,"name":"x","sheets":[{"name":"Sheet1","cells":{"a1":{"input":{"kind":"number","value":1.0}},"A1":{"input":{"kind":"number","value":2.0}}}}],"active_sheet":0}"#;
+        assert!(matches!(Workbook::decode(duplicate), Err(WorkbookError::InvalidData(_))));
+        let mut sheet = Worksheet::new("Sheet1");
+        assert_eq!(sheet.set("XFE1", CellInput::Number(1.0)), Err(FormulaError::InvalidReference));
+        assert_eq!(sheet.set("A1000001", CellInput::Number(1.0)), Err(FormulaError::InvalidReference));
     }
 
     #[test]
