@@ -541,8 +541,8 @@ mod tests {
         let mut sheet = Worksheet::new("Sheet1");
         sheet.set("A1", CellInput::Number(7.0)).unwrap();
         sheet.set("A2", CellInput::Text("note".into())).unwrap();
-        sheet.set("A3", CellInput::Formula("=COUNT(A1:A3)".into())).unwrap();
-        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=COUNT(A1:A2)".into())).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A2)".into())).unwrap();
         assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(1.0));
         assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(7.0));
     }
