@@ -1,0 +1,328 @@
+//! Deterministic, local spreadsheet data model and first formula engine.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+
+pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum CellInput {
+    Blank,
+    Number(f64),
+    Text(String),
+    Formula(String),
+}
+
+impl Default for CellInput {
+    fn default() -> Self { Self::Blank }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cell {
+    pub input: CellInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Worksheet {
+    pub name: String,
+    cells: BTreeMap<String, Cell>,
+}
+
+impl Worksheet {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), cells: BTreeMap::new() }
+    }
+
+    pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
+        let key = normalize_address(address)?;
+        if matches!(input, CellInput::Blank) {
+            self.cells.remove(&key);
+        } else {
+            if let CellInput::Number(value) = input {
+                if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
+                self.cells.insert(key, Cell { input: CellInput::Number(value) });
+            } else {
+                self.cells.insert(key, Cell { input });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn input(&self, address: &str) -> Result<CellInput, FormulaError> {
+        let key = normalize_address(address)?;
+        Ok(self.cells.get(&key).map(|cell| cell.input.clone()).unwrap_or(CellInput::Blank))
+    }
+
+    pub fn value(&self, address: &str) -> Result<CellValue, FormulaError> {
+        let key = normalize_address(address)?;
+        self.evaluate_cell(&key, &mut HashSet::new())
+    }
+
+    pub fn cells(&self) -> &BTreeMap<String, Cell> { &self.cells }
+
+    fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
+        let Some(cell) = self.cells.get(address) else { return Ok(CellValue::Number(0.0)); };
+        match &cell.input {
+            CellInput::Blank => Ok(CellValue::Number(0.0)),
+            CellInput::Number(value) => Ok(CellValue::Number(*value)),
+            CellInput::Text(value) => Ok(CellValue::Text(value.clone())),
+            CellInput::Formula(formula) => {
+                if !visiting.insert(address.to_owned()) { return Err(FormulaError::CircularReference); }
+                let result = Parser::new(formula, self, visiting).parse();
+                visiting.remove(address);
+                result.map(CellValue::Number)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Workbook {
+    pub format_version: u32,
+    pub name: String,
+    pub sheets: Vec<Worksheet>,
+    pub active_sheet: usize,
+}
+
+impl Default for Workbook {
+    fn default() -> Self {
+        Self {
+            format_version: WORKBOOK_FORMAT_VERSION,
+            name: "Untitled workbook".to_owned(),
+            sheets: vec![Worksheet::new("Sheet1")],
+            active_sheet: 0,
+        }
+    }
+}
+
+impl Workbook {
+    pub fn add_sheet(&mut self, name: impl Into<String>) -> Result<usize, FormulaError> {
+        let name = name.into();
+        if name.trim().is_empty() || self.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&name)) {
+            return Err(FormulaError::InvalidSheetName);
+        }
+        self.sheets.push(Worksheet::new(name));
+        Ok(self.sheets.len() - 1)
+    }
+
+    pub fn active_sheet(&self) -> &Worksheet { &self.sheets[self.active_sheet] }
+    pub fn active_sheet_mut(&mut self) -> &mut Worksheet { &mut self.sheets[self.active_sheet] }
+
+    pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec_pretty(self)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, WorkbookError> {
+        let workbook: Self = serde_json::from_slice(bytes).map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
+        if workbook.format_version != WORKBOOK_FORMAT_VERSION {
+            return Err(WorkbookError::UnsupportedVersion(workbook.format_version));
+        }
+        if workbook.sheets.is_empty() || workbook.active_sheet >= workbook.sheets.len() {
+            return Err(WorkbookError::InvalidData("workbook must contain a valid active worksheet".into()));
+        }
+        let mut names = HashSet::new();
+        if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || !names.insert(sheet.name.to_lowercase())) {
+            return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
+        }
+        for sheet in &workbook.sheets {
+            for address in sheet.cells.keys() { normalize_address(address).map_err(|error| WorkbookError::InvalidData(error.to_string()))?; }
+        }
+        Ok(workbook)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CellValue {
+    Number(f64),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormulaError {
+    InvalidReference,
+    InvalidFormula,
+    DivisionByZero,
+    CircularReference,
+    InvalidNumber,
+    InvalidSheetName,
+    Value,
+}
+
+impl std::fmt::Display for FormulaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::InvalidReference => "invalid cell reference",
+            Self::InvalidFormula => "invalid formula",
+            Self::DivisionByZero => "division by zero",
+            Self::CircularReference => "circular reference",
+            Self::InvalidNumber => "number must be finite",
+            Self::InvalidSheetName => "worksheet name is empty or already exists",
+            Self::Value => "formula requires numeric cell values",
+        };
+        f.write_str(message)
+    }
+}
+impl std::error::Error for FormulaError {}
+
+#[derive(Debug)]
+pub enum WorkbookError { InvalidData(String), UnsupportedVersion(u32) }
+impl std::fmt::Display for WorkbookError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self { Self::InvalidData(message) => write!(f, "invalid workbook: {message}"), Self::UnsupportedVersion(version) => write!(f, "unsupported workbook version {version}") }
+    }
+}
+impl std::error::Error for WorkbookError {}
+
+fn normalize_address(address: &str) -> Result<String, FormulaError> {
+    let bytes = address.as_bytes();
+    let split = bytes.iter().position(|byte| byte.is_ascii_digit()).ok_or(FormulaError::InvalidReference)?;
+    if split == 0 || split == bytes.len() || !bytes[..split].iter().all(u8::is_ascii_alphabetic) || !bytes[split..].iter().all(u8::is_ascii_digit) {
+        return Err(FormulaError::InvalidReference);
+    }
+    let row: u32 = address[split..].parse().map_err(|_| FormulaError::InvalidReference)?;
+    if row == 0 { return Err(FormulaError::InvalidReference); }
+    Ok(format!("{}{}", address[..split].to_ascii_uppercase(), row))
+}
+
+struct Parser<'a> {
+    bytes: &'a [u8],
+    position: usize,
+    sheet: &'a Worksheet,
+    visiting: &'a mut HashSet<String>,
+}
+impl<'a> Parser<'a> {
+    fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<String>) -> Self {
+        Self { bytes: formula.as_bytes(), position: usize::from(formula.starts_with('=')), sheet, visiting }
+    }
+    fn parse(mut self) -> Result<f64, FormulaError> {
+        let value = self.expression()?;
+        self.whitespace();
+        if self.position != self.bytes.len() { return Err(FormulaError::InvalidFormula); }
+        if value.is_finite() { Ok(value) } else { Err(FormulaError::InvalidNumber) }
+    }
+    fn expression(&mut self) -> Result<f64, FormulaError> {
+        let mut value = self.term()?;
+        loop {
+            self.whitespace();
+            match self.peek() {
+                Some(b'+') => { self.position += 1; value += self.term()?; }
+                Some(b'-') => { self.position += 1; value -= self.term()?; }
+                _ => return Ok(value),
+            }
+        }
+    }
+    fn term(&mut self) -> Result<f64, FormulaError> {
+        let mut value = self.factor()?;
+        loop {
+            self.whitespace();
+            match self.peek() {
+                Some(b'*') => { self.position += 1; value *= self.factor()?; }
+                Some(b'/') => {
+                    self.position += 1;
+                    let divisor = self.factor()?;
+                    if divisor == 0.0 { return Err(FormulaError::DivisionByZero); }
+                    value /= divisor;
+                }
+                _ => return Ok(value),
+            }
+        }
+    }
+    fn factor(&mut self) -> Result<f64, FormulaError> {
+        self.whitespace();
+        match self.peek() {
+            Some(b'+') => { self.position += 1; self.factor() }
+            Some(b'-') => { self.position += 1; Ok(-self.factor()?) }
+            Some(b'(') => {
+                self.position += 1;
+                let value = self.expression()?;
+                self.whitespace();
+                if self.peek() != Some(b')') { return Err(FormulaError::InvalidFormula); }
+                self.position += 1;
+                Ok(value)
+            }
+            Some(byte) if byte.is_ascii_digit() || byte == b'.' => self.number(),
+            Some(byte) if byte.is_ascii_alphabetic() => self.reference(),
+            _ => Err(FormulaError::InvalidFormula),
+        }
+    }
+    fn number(&mut self) -> Result<f64, FormulaError> {
+        let start = self.position;
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit() || byte == b'.') { self.position += 1; }
+        std::str::from_utf8(&self.bytes[start..self.position]).map_err(|_| FormulaError::InvalidFormula)?
+            .parse::<f64>().map_err(|_| FormulaError::InvalidFormula)
+    }
+    fn reference(&mut self) -> Result<f64, FormulaError> {
+        let start = self.position;
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_alphabetic()) { self.position += 1; }
+        let digits = self.position;
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) { self.position += 1; }
+        if digits == self.position { return Err(FormulaError::InvalidReference); }
+        let raw = std::str::from_utf8(&self.bytes[start..self.position]).map_err(|_| FormulaError::InvalidReference)?;
+        let address = normalize_address(raw)?;
+        match self.sheet.evaluate_cell(&address, self.visiting)? {
+            CellValue::Number(value) => Ok(value),
+            CellValue::Text(_) => Err(FormulaError::Value),
+        }
+    }
+    fn whitespace(&mut self) { while matches!(self.peek(), Some(byte) if byte.is_ascii_whitespace()) { self.position += 1; } }
+    fn peek(&self) -> Option<u8> { self.bytes.get(self.position).copied() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arithmetic_obeys_precedence_and_parentheses() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=2+3*4".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=(2+3)*4".into())).unwrap();
+        assert_eq!(sheet.value("A1").unwrap(), CellValue::Number(14.0));
+        assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(20.0));
+    }
+
+    #[test]
+    fn formulas_resolve_cell_references_and_recalculate_on_read() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Number(10.0)).unwrap();
+        sheet.set("B1", CellInput::Number(5.0)).unwrap();
+        sheet.set("C1", CellInput::Formula("=A1+B1*2".into())).unwrap();
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(20.0));
+        sheet.set("A1", CellInput::Number(20.0)).unwrap();
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(30.0));
+    }
+
+    #[test]
+    fn circular_references_are_reported() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=B1+1".into())).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::CircularReference));
+    }
+
+    #[test]
+    fn division_by_zero_and_text_arithmetic_are_errors() {
+        let mut sheet = Worksheet::new("Sheet1");
+        sheet.set("A1", CellInput::Formula("=1/0".into())).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::DivisionByZero));
+        sheet.set("A2", CellInput::Text("hello".into())).unwrap();
+        sheet.set("B2", CellInput::Formula("=A2+1".into())).unwrap();
+        assert_eq!(sheet.value("B2"), Err(FormulaError::Value));
+    }
+
+    #[test]
+    fn workbook_serialization_validates_version_and_active_sheet() {
+        let workbook = Workbook::default();
+        let bytes = workbook.encode().unwrap();
+        assert_eq!(Workbook::decode(&bytes).unwrap(), workbook);
+        let invalid = br#"{"format_version":99,"name":"x","sheets":[],"active_sheet":0}"#;
+        assert!(matches!(Workbook::decode(invalid), Err(WorkbookError::UnsupportedVersion(99))));
+    }
+
+    #[test]
+    fn sheet_names_must_be_unique() {
+        let mut workbook = Workbook::default();
+        assert_eq!(workbook.add_sheet("sheet1"), Err(FormulaError::InvalidSheetName));
+        assert_eq!(workbook.add_sheet("Budget").unwrap(), 1);
+    }
+}
