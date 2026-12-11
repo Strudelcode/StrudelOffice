@@ -20,7 +20,7 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Phase 2 — Core spreadsheet engine
 - [ ] Implement cells, ranges, rows, columns and styles.
-- [ ] Implement grid navigation, selection, editing and clipboard.
+- [x] Add initial editable grid, cell selection and 12-column/40-row viewport.\n- [ ] Add keyboard navigation, selection ranges and clipboard.
 - [ ] Implement undo/redo command history.
 - [x] Implement arithmetic formula parser with precedence, parentheses, unary operators and cell references.
 - [x] Detect circular references, division by zero, invalid references and text arithmetic.
