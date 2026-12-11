@@ -6,3 +6,8 @@
 - Added versioned presentation serialization and safe shared file persistence.
 - Added bounded undo/redo snapshots for slide and object actions.
 - Added a right-side object inspector for editing text, font size, bold/italic flags, shape fills, outlines and image metadata.
+
+- Added ellipse shapes and object z-order controls.
+- Added editable slide titles, background colours and speaker notes.
+- Added recent presentation reopening and clear-history controls.
+- Blocked opening another presentation while the current presentation has unsaved changes.
