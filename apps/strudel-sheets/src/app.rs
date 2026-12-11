@@ -383,7 +383,7 @@ impl eframe::App for SheetsApp {
                 ui.separator();
                 ui.label("fx");
                 let formula_response = ui.add_sized([360.0, 26.0], egui::TextEdit::singleline(&mut self.formula_edit).hint_text("Enter a value or formula…"));
-                if formula_response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                if formula_response.lost_focus() {
                     self.set_input(self.selected_cell.0, self.selected_cell.1, self.formula_edit.clone());
                     self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
                 }
