@@ -414,7 +414,7 @@ impl StrudelTextApp {
                     }
                 }).collect()
             }
-            TextCleanup::TrimLineWhitespace => self.document.body.lines()
+            TextCleanup::TrimLineWhitespace => self.document.body.split('\n')
                 .map(str::trim_end).collect::<Vec<_>>().join("\n"),
             TextCleanup::CollapseBlankLines => {
                 let mut output = Vec::new();
@@ -1370,6 +1370,14 @@ mod tests {
         assert!(app.apply_text_cleanup(TextCleanup::CollapseBlankLines, 2.0));
         assert_eq!(app.document.body, "  hello   world  \n\n next line  ");
         assert!(!app.apply_text_cleanup(TextCleanup::CollapseBlankLines, 3.0));
+    }
+
+    #[test]
+    fn trimming_line_whitespace_preserves_final_newline() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "line with spaces  \nlast line  \n".to_owned();
+        assert!(app.apply_text_cleanup(TextCleanup::TrimLineWhitespace, 1.0));
+        assert_eq!(app.document.body, "line with spaces\nlast line\n");
     }
 
     #[test]
