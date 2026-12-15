@@ -169,7 +169,8 @@ impl Worksheet {
             let delta=new_row as i64-old_row as i64;
             for cell in cells.iter_mut().flatten() {
                 if let CellInput::Formula(formula)=&cell.input {
-                    cell.input=CellInput::Formula(shift_formula_rows(formula,delta)?);
+                    let shifted=shift_formula_rows(formula,delta)?;
+                    cell.input=CellInput::Formula(shifted);
                 }
             }
             reordered.push((new_row,cells));
