@@ -1,3 +1,9 @@
+## 2026-12-15 — Aggregate memory guardrails
+- [x] Enforce a 4 MiB per-slide aggregate text/metadata budget before adding or duplicating objects.
+- [x] Enforce a 16 MiB presentation-wide text/metadata budget during validation and interactive inspector/metadata edits.
+- [x] Bound text entry by UTF-8 byte limits without truncating inside a multibyte character.
+- [ ] Add property-based tests for aggregate accounting and edit/revert behavior; execute on a Rust toolchain.
+
 ## 2026-12-15 — Model integrity
 - [x] Prevent slide/object ID wraparound and duplicate allocation at integer limits.
 - [x] Validate the persisted next-slide identifier against all existing slide IDs.
