@@ -920,4 +920,12 @@ mod tests {
         assert_eq!(workbook.add_sheet("sheet1"), Err(FormulaError::InvalidSheetName));
         assert_eq!(workbook.add_sheet("Budget").unwrap(), 1);
     }
+
+    #[test]
+    fn retained_memory_estimate_grows_with_populated_cells() {
+        let empty = Workbook::default().estimated_heap_bytes();
+        let mut workbook = Workbook::default();
+        workbook.active_sheet_mut().set("A1", CellInput::Text("x".repeat(4096))).unwrap();
+        assert!(workbook.estimated_heap_bytes() >= empty + 4096);
+    }
 }
