@@ -1,3 +1,6 @@
+## 2026-12-15 — Editing workflow expansion
+- Added alphabetical line sorting, duplicate-line removal and line numbering to Review cleanup tools, preserving final newline and undo history.
+
 # StrudelText Changelog
 
 ## [Unreleased]
