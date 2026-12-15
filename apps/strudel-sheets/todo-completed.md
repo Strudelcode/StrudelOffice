@@ -1,4 +1,11 @@
 
+## 2026-12-15 — Incremental formula dependency graph
+- Added per-worksheet forward/reverse dependency maps for supported cell and range references.
+- Cell edits invalidate only the edited formula and its transitive dependants; unrelated formula results remain cached.
+- Formula edits rewire dependency edges; sort/clear/load/clone rebuild graph state.
+- Enforced a 250,000-edge graph ceiling and safe full-invalidation fallback for unsupported or oversized dependency extraction.
+- Added tests for transitive invalidation, range expansion, formula rewiring, deserialization rebuild and fallback behavior.
+
 ## 2026-12-15 — Bounded formula result cache
 - Added a per-worksheet cache for numeric formula results, capped at 4,096 entries with fixed-size values.
 - Invalidates cached results after cell edits, range clearing and sorting; cache is disposable and excluded from workbook serialization.
