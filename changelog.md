@@ -1,3 +1,7 @@
+## 2026-12-15 — Atomic presentation growth limits
+- StrudelSlides now rejects slide insertion/duplication before mutation when the projected 4 MiB per-slide or 16 MiB presentation-wide text/metadata budget would be exceeded.
+- Slide duplication includes the copied title suffix in accounting and does not consume an ID when rejected. Regression tests were added but not executed.
+
 ## 2026-12-15 — Presentation aggregate memory hardening
 - StrudelSlides now enforces per-slide and presentation-wide aggregate text/metadata budgets, not only individual field limits. The limits include speaker notes, titles, shape strings and image source/alt metadata.
 - Interactive object creation and inspector editing reject or revert over-budget changes; UTF-8 byte truncation preserves valid character boundaries.
