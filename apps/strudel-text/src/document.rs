@@ -159,27 +159,16 @@ impl Document {
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), DocumentError> {
         self.validate()?;
-        let bytes = self
-            .encode()
-            .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
-        if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
-            return Err(DocumentError::TooLarge);
-        }
-
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let mut temporary = tempfile::Builder::new()
-            .prefix(".strudeltext-save-")
-            .tempfile_in(parent)
-            .map_err(DocumentError::Io)?;
-        temporary.write_all(&bytes).map_err(DocumentError::Io)?;
-        temporary.as_file().sync_all().map_err(DocumentError::Io)?;
-        temporary
-            .persist(path)
-            .map_err(|error| DocumentError::Io(error.error))?;
-        Ok(())
+        office_ui::files::DocumentFileService::write_atomic_with_limit(
+            path,
+            MAX_DOCUMENT_BYTES,
+            |writer| serde_json::to_writer_pretty(writer, self)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error)),
+        )
+        .map_err(|error| match error {
+            office_ui::files::DocumentFileError::TooLarge { .. } => DocumentError::TooLarge,
+            other => DocumentError::Storage(other.to_string()),
+        })
     }
 
     pub fn export_html(&self, path: &Path) -> Result<(), DocumentError> {
