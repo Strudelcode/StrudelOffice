@@ -240,6 +240,8 @@ impl SlidesApp {
             return;
         }
         self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
+        self.inspector_baseline = None;
+        self.metadata_baseline = None;
     }
 
     fn undo_edit(&mut self) {
