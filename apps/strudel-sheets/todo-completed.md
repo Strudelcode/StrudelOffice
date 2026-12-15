@@ -35,3 +35,8 @@
 - Replaced in-memory string cell keys with compact `(row, column)` coordinates, reducing per-cell key allocation and comparison overhead.
 - Preserved the existing address-based JSON representation and duplicate-address validation during deserialization.
 - Added regression coverage for address-format compatibility and coordinate round trips.
+
+## 2026-12-15 — Batch mutation path
+- [x] Add validation-atomic `Worksheet::set_many` with deterministic duplicate-coordinate handling and no-op suppression.
+- [x] Invalidate the union of transitive formula dependants once per batch.
+- [x] Route TSV paste through batch writes and enforce a 4 MiB clipboard-input cap before parsing.
