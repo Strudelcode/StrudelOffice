@@ -156,9 +156,12 @@ impl Worksheet {
             prepared.insert(coordinate, input);
         }
 
-        let new_cells = prepared.iter().filter(|(coordinate, input)| {
-            !self.cells.contains_key(coordinate) && **input != CellInput::Blank
-        }).count();
+        let mut new_cells = 0usize;
+        for (coordinate, input) in &prepared {
+            if !self.cells.contains_key(coordinate) && *input != CellInput::Blank {
+                new_cells = new_cells.saturating_add(1);
+            }
+        }
         if self.cells.len().saturating_add(new_cells) > MAX_CELLS_PER_WORKSHEET {
             return Err(FormulaError::ResourceLimit);
         }
@@ -520,6 +523,43 @@ impl Workbook {
 
     pub fn active_sheet(&self) -> &Worksheet { &self.sheets[self.active_sheet] }
     pub fn active_sheet_mut(&mut self) -> &mut Worksheet { &mut self.sheets[self.active_sheet] }
+
+    /// Applies a single cell mutation while enforcing the workbook-wide sparse
+    /// cell ceiling, not just the active worksheet's local ceiling.
+    pub fn set_cell(&mut self, sheet_index: usize, address: &str, input: CellInput) -> Result<(), FormulaError> {
+        self.set_many(sheet_index, std::iter::once((address.to_owned(), input))).map(|_| ())
+    }
+
+    /// Validates and applies a batch against the workbook-wide populated-cell
+    /// budget. The worksheet still performs its own atomic validation and
+    /// targeted formula-dependant invalidation.
+    pub fn set_many<I, A>(&mut self, sheet_index: usize, values: I) -> Result<usize, FormulaError>
+    where
+        I: IntoIterator<Item = (A, CellInput)>,
+        A: AsRef<str>,
+    {
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        let mut prepared = BTreeMap::<CellCoord, CellInput>::new();
+        for (address, input) in values {
+            let coordinate = parse_cell_coord(address.as_ref())?;
+            validate_cell_input(&input)?;
+            prepared.insert(coordinate, input);
+        }
+        let mut additional = 0usize;
+        for (coordinate, input) in &prepared {
+            if !sheet.cells.contains_key(coordinate) && *input != CellInput::Blank {
+                additional = additional.saturating_add(1);
+            }
+        }
+        let current_total = self.sheets.iter().map(|item| item.cells.len()).sum::<usize>();
+        if current_total.saturating_add(additional) > MAX_TOTAL_POPULATED_CELLS {
+            return Err(FormulaError::ResourceLimit);
+        }
+        let writes = prepared.into_iter().map(|(coordinate, input)| {
+            (format!("{}{}", column_label(coordinate.column), coordinate.row), input)
+        });
+        self.sheets[sheet_index].set_many(writes)
+    }
 
     pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
         serde_json::to_vec_pretty(self)
