@@ -11,6 +11,7 @@ pub const MAX_SHEET_METADATA_ENTRIES: usize = 100_000;
 pub const MAX_CELL_TEXT_BYTES: usize = 1 * 1024 * 1024;
 pub const MAX_TOTAL_CELL_TEXT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SHEET_NAME_BYTES: usize = 255;
+pub const MAX_WORKBOOK_NAME_BYTES: usize = 4_096;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -621,6 +622,7 @@ impl Workbook {
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), WorkbookError> {
+        if self.name.len() > MAX_WORKBOOK_NAME_BYTES { return Err(WorkbookError::InvalidData("workbook name exceeds the supported length".into())); }
         let bytes = self.encode().map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
         if bytes.len() > MAX_WORKBOOK_BYTES { return Err(WorkbookError::TooLarge); }
         office_ui::files::DocumentFileService::write_atomic(path, &bytes)
@@ -642,6 +644,9 @@ impl Workbook {
         if workbook.format_version != WORKBOOK_FORMAT_VERSION {
             return Err(WorkbookError::UnsupportedVersion(workbook.format_version));
         }
+        if workbook.name.len() > MAX_WORKBOOK_NAME_BYTES {
+            return Err(WorkbookError::InvalidData("workbook name exceeds the supported length".into()));
+        }
         if workbook.sheets.is_empty() || workbook.active_sheet >= workbook.sheets.len() {
             return Err(WorkbookError::InvalidData("workbook must contain a valid active worksheet".into()));
         }
@@ -649,7 +654,7 @@ impl Workbook {
         let mut total_cells = 0usize;
         let mut total_text_bytes = 0usize;
         let mut names = HashSet::new();
-        if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || !names.insert(sheet.name.to_lowercase())) {
+        if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES || !names.insert(sheet.name.to_lowercase())) {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
         }
         for sheet in &workbook.sheets {
