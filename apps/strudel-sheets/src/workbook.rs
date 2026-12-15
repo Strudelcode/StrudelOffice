@@ -61,7 +61,7 @@ impl Worksheet {
             return Err(FormulaError::InvalidFormula);
         }
         let format = self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default();
-        if matches!(input, CellInput::Blank) {
+        if matches!(&input, CellInput::Blank) {
             if format == CellFormat::default() { self.cells.remove(&key); }
             else { self.cells.insert(key, Cell { input: CellInput::Blank, format }); }
         } else {
