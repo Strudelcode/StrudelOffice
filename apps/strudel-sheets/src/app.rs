@@ -286,8 +286,7 @@ impl SheetsApp {
 
     fn undo_edit(&mut self) {
         if let Some(edit) = self.undo.pop() {
-            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
-                let _ = sheet.set(&edit.address, edit.before.clone());
+            if self.workbook.set_cell(edit.sheet, &edit.address, edit.before.clone()).is_ok() {
                 self.redo.push(edit);
                 self.dirty = true;
             }
@@ -296,8 +295,7 @@ impl SheetsApp {
 
     fn redo_edit(&mut self) {
         if let Some(edit) = self.redo.pop() {
-            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
-                let _ = sheet.set(&edit.address, edit.after.clone());
+            if self.workbook.set_cell(edit.sheet, &edit.address, edit.after.clone()).is_ok() {
                 self.undo.push(edit);
                 self.dirty = true;
             }
@@ -479,7 +477,7 @@ impl eframe::App for SheetsApp {
                 if style_changed {
                     cell_format.text_color = (!text_color.is_empty() && text_color != "#202020").then_some(text_color);
                     cell_format.fill_color = (!fill_color.is_empty() && fill_color != "#FFFFFF").then_some(fill_color);
-                    if let Err(error) = self.workbook.active_sheet_mut().set_format(&selected_address, cell_format) {
+                    if let Err(error) = self.workbook.set_format(self.workbook.active_sheet, &selected_address, cell_format) {
                         self.status = error.to_string();
                     } else { self.dirty = true; self.status = format!("Formatting applied to {selected_address}"); }
                 }
