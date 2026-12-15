@@ -1057,8 +1057,13 @@ impl<'a> Parser<'a> {
                             let end_column = self.identifier()?;
                             let end_address = self.reference_address_after_column(&end_column)?;
                             values.extend(self.range_values(&address, &end_address)?);
-                        } else if !matches!(self.sheet.input(&address)?, CellInput::Blank | CellInput::Text(_)) {
-                            values.push(self.evaluate_reference(&address)?);
+                        } else if matches!(self.peek(), Some(b',') | Some(b')')) {
+                            if !matches!(self.sheet.input(&address)?, CellInput::Blank | CellInput::Text(_)) {
+                                values.push(self.evaluate_reference(&address)?);
+                            }
+                        } else {
+                            self.position = saved;
+                            values.push(self.expression()?);
                         }
                     } else {
                         self.position = saved;
