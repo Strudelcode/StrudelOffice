@@ -1,3 +1,6 @@
+## 2026-12-15 — StrudelSheets worksheet integrity
+- Fixed a model-level gap where replacing a worksheet could introduce a case-insensitive duplicate name. Rejected replacements are atomic; regression coverage added but not executed.
+
 ## 2026-12-15 — Atomic presentation growth limits
 - StrudelSlides now rejects slide insertion/duplication before mutation when the projected 4 MiB per-slide or 16 MiB presentation-wide text/metadata budget would be exceeded.
 - Slide duplication includes the copied title suffix in accounting and does not consume an ID when rejected. Regression tests were added but not executed.
