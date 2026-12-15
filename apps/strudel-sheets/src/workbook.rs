@@ -1404,4 +1404,55 @@ mod tests {
         workbook.active_sheet_mut().set("A1", CellInput::Text("x".repeat(4096))).unwrap();
         assert!(workbook.estimated_heap_bytes() >= empty + 4096);
     }
+
+    #[test]
+    fn batch_cell_updates_validate_before_mutating_and_keep_last_duplicate() {
+        let mut sheet = Worksheet::new("Batch");
+        let invalid = sheet.set_many(vec![
+            ("A1", CellInput::Number(12.0)),
+            ("XFE1", CellInput::Number(99.0)),
+        ]);
+        assert_eq!(invalid, Err(FormulaError::InvalidReference));
+        assert_eq!(sheet.input("A1").unwrap(), CellInput::Blank);
+
+        let changed = sheet.set_many(vec![
+            ("A1", CellInput::Number(1.0)),
+            ("A1", CellInput::Number(7.0)),
+            ("B1", CellInput::Text("ready".into())),
+        ]).unwrap();
+        assert_eq!(changed, 2);
+        assert_eq!(sheet.input("A1").unwrap(), CellInput::Number(7.0));
+        assert_eq!(sheet.input("B1").unwrap(), CellInput::Text("ready".into()));
+    }
+
+    #[test]
+    fn batch_cell_updates_invalidate_all_transitive_dependants() {
+        let mut sheet = Worksheet::new("Batch dependencies");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("Z1", CellInput::Number(10.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        sheet.set("C1", CellInput::Formula("=B1+1".into())).unwrap();
+        sheet.set("D1", CellInput::Formula("=Z1+1".into())).unwrap();
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(3.0));
+        assert_eq!(sheet.value("D1").unwrap(), CellValue::Number(11.0));
+        assert_eq!(sheet.formula_cache.borrow().len(), 3);
+
+        sheet.set_many(vec![
+            ("A1", CellInput::Number(5.0)),
+            ("Z1", CellInput::Number(20.0)),
+        ]).unwrap();
+        assert!(sheet.formula_cache.borrow().is_empty());
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(7.0));
+        assert_eq!(sheet.value("D1").unwrap(), CellValue::Number(21.0));
+    }
+
+    #[test]
+    fn no_op_batch_does_not_invalidate_cached_formula_results() {
+        let mut sheet = Worksheet::new("No-op batch");
+        sheet.set("A1", CellInput::Number(2.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(3.0));
+        assert_eq!(sheet.set_many(vec![("A1", CellInput::Number(2.0))]).unwrap(), 0);
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+    }
 }
