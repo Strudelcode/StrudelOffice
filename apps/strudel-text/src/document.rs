@@ -490,4 +490,10 @@ mod tests {
             Err(DocumentError::UnsupportedVersion(99))
         ));
     }
+
+    #[test]
+    fn direct_decode_rejects_oversized_input_before_json_parsing() {
+        let bytes = vec![b' '; MAX_DOCUMENT_BYTES as usize + 1];
+        assert!(matches!(Document::decode(&bytes), Err(DocumentError::TooLarge)));
+    }
 }
