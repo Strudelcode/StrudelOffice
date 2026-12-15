@@ -244,7 +244,10 @@ impl Presentation {
 
     pub fn load(path: &Path) -> Result<Self, PresentationError> {
         let bytes = office_ui::files::DocumentFileService::read_with_limit(path, MAX_PRESENTATION_BYTES as u64)
-            .map_err(|error| PresentationError::Io(error.to_string()))?;
+            .map_err(|error| match error {
+                office_ui::files::DocumentFileError::TooLarge { .. } => PresentationError::ResourceLimit,
+                other => PresentationError::Io(other.to_string()),
+            })?;
         Self::decode(&bytes)
     }
 
@@ -493,6 +496,6 @@ mod tests {
         let path = directory.path().join("oversized.slides");
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MAX_PRESENTATION_BYTES as u64 + 1).unwrap();
-        assert!(matches!(Presentation::load(&path), Err(PresentationError::Io(_))));
+        assert_eq!(Presentation::load(&path), Err(PresentationError::ResourceLimit));
     }
 }
