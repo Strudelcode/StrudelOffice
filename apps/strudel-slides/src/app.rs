@@ -189,7 +189,28 @@ impl SlidesApp {
             self.status = "Undo entry skipped: change exceeds the history memory budget".into();
             return;
         }
-        self.undo.push(entry);
+        let mut coalesced = false;
+        if let Some(previous) = self.undo.last_mut() {
+            match (previous, entry) {
+                (
+                    HistoryEntry::Object { slide_id: old_slide, object_id: old_object, after: old_after, .. },
+                    HistoryEntry::Object { slide_id, object_id, after, .. },
+                ) if *old_slide == slide_id && *old_object == object_id => {
+                    *old_after = after;
+                    coalesced = true;
+                }
+                (
+                    HistoryEntry::Metadata { slide_id: old_slide, after: old_after, after_size: old_size, .. },
+                    HistoryEntry::Metadata { slide_id, after, after_size, .. },
+                ) if *old_slide == slide_id => {
+                    *old_after = after;
+                    *old_size = after_size;
+                    coalesced = true;
+                }
+                _ => {}
+            }
+        }
+        if !coalesced { self.undo.push(entry); }
         self.redo.clear();
         self.trim_history();
     }
@@ -218,6 +239,7 @@ impl SlidesApp {
             self.inspector_baseline = None;
             self.metadata_baseline = None;
             self.selected_object = None;
+            self.selected_objects.clear();
             self.dirty = true;
         }
     }
