@@ -108,11 +108,11 @@ impl Worksheet {
 
     pub fn cells(&self) -> &BTreeMap<CellCoord, Cell> { &self.cells }
     pub fn format(&self, address: &str) -> Result<CellFormat, FormulaError> {
-        let key = normalize_address(address)?;
+        let key = parse_cell_coord(address)?;
         Ok(self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default())
     }
     pub fn set_format(&mut self, address: &str, format: CellFormat) -> Result<(), FormulaError> {
-        let key = normalize_address(address)?;
+        let key = parse_cell_coord(address)?;
         for color in [&format.text_color, &format.fill_color].into_iter().flatten() {
             if color.len()!=7 || !color.starts_with('#') || !color[1..].bytes().all(|byte|byte.is_ascii_hexdigit()) {
                 return Err(FormulaError::InvalidFormat);
@@ -147,9 +147,9 @@ impl Worksheet {
         if (rmax-rmin+1).saturating_mul(cmax-cmin+1)>10_000 { return Err(FormulaError::InvalidRange); }
         let mut changed=0;
         for row in rmin..=rmax { for col in cmin..=cmax {
-            let address=format!("{}{}",column_label(col),row);
-            if clear_format { changed+=usize::from(self.cells.remove(&address).is_some()); }
-            else if let Some(cell)=self.cells.get_mut(&address) { if cell.input!=CellInput::Blank { cell.input=CellInput::Blank; changed+=1; } }
+            let coordinate = CellCoord { row, column: col };
+            if clear_format { changed+=usize::from(self.cells.remove(&coordinate).is_some()); }
+            else if let Some(cell)=self.cells.get_mut(&coordinate) { if cell.input!=CellInput::Blank { cell.input=CellInput::Blank; changed+=1; } }
         }}
         Ok(changed)
     }
@@ -164,11 +164,12 @@ impl Worksheet {
         let mut rows=Vec::with_capacity((last_row-first_row+1) as usize);
         for row in first_row..=last_row {
             let address=CellCoord { row, column: key_column };
+            let formula_address = format!("{}{}", column_label(key_column), row);
             let key=match self.cells.get(&address).map(|cell| cell.input.clone()).unwrap_or(CellInput::Blank) {
                 CellInput::Blank=>SortKey::Blank,
                 CellInput::Number(value)=>SortKey::Number(value),
                 CellInput::Text(value)=>SortKey::Text(value.to_lowercase()),
-                CellInput::Formula(_)=>match self.value(&address)? {
+                CellInput::Formula(_)=>match self.value(&formula_address)? {
                     CellValue::Number(value)=>SortKey::Number(value),
                     CellValue::Text(value)=>SortKey::Text(value.to_lowercase()),
                 },
