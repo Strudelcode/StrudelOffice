@@ -93,3 +93,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Follow-up: routed StrudelSheets single-cell edits, TSV paste, undo/redo and style-only cell creation through workbook-level resource checks, so the 500,000-cell cap applies across sheets during interactive use as well as file loading.
 
 - Final source review also corrected literal escaped newline sequences in StrudelSheets Rust code that would otherwise prevent compilation; no build was run to verify the whole workspace.
+
+- Further StrudelSheets hardening: text cells are limited to 1 MiB each and 16 MiB aggregate text/formula payload per workbook. Worksheet/workbook names and row/column metadata also have explicit limits, enforced on interactive changes, CSV replacement and decode.
