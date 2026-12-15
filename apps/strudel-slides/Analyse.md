@@ -1,3 +1,9 @@
+
+## Implementation update — 2026-12-15 — Compact history deltas
+- Object inspector edits now store only before/after state for the edited object instead of cloning the entire presentation. Slide title/background/speaker-note/page-size edits store a small metadata delta instead of cloning a full slide (including all its objects).
+- The UI keeps one baseline for the currently selected object and slide. It refreshes that baseline only when selection changes or an edit is committed, avoiding large object/slide clones on every frame.
+- Consecutive edits to the same object or slide metadata coalesce into one history step. Structural changes and canvas drag operations still use full presentation snapshots, with the 64 MiB/50-entry shared history budget.
+- This materially reduces retained undo data for inspector edits, but does not yet eliminate full snapshots for all structural operations; command-based add/delete/reorder/drag history remains future work.
 # StrudelSlides — Product and Engineering Analysis
 
 **Target:** a professional offline-first Rust presentation application with workflows comparable to Microsoft PowerPoint. This document defines the target scope, not the current implementation.
