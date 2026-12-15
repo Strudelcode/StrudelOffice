@@ -592,7 +592,14 @@ impl eframe::App for SlidesApp {
             if property_changed {
                 if let Some((baseline_slide, baseline_object, before)) = self.inspector_baseline.take() {
                     if baseline_slide == slide_id && baseline_object == selected_id {
-                        if let Some(after) = self.presentation.slides[slide_index].objects.iter()
+                        if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                            if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut()
+                                .find(|object| object.id == selected_id) {
+                                *object = before.clone();
+                            }
+                            self.inspector_baseline = Some((slide_id, selected_id, before));
+                            self.status = "Presentation reached the 16 MiB text budget; the last edit was reverted".into();
+                        } else if let Some(after) = self.presentation.slides[slide_index].objects.iter()
                             .find(|object| object.id == selected_id).cloned() {
                             self.push_history(HistoryEntry::Object {
                                 slide_id,
@@ -601,10 +608,10 @@ impl eframe::App for SlidesApp {
                                 after: after.clone(),
                             });
                             self.inspector_baseline = Some((slide_id, selected_id, after));
+                            self.dirty = true;
                         }
                     }
                 }
-                self.dirty = true;
             }
         } else {
             self.inspector_baseline = None;
@@ -655,17 +662,24 @@ impl eframe::App for SlidesApp {
                 if baseline_slide == metadata_slide_id {
                     let after = SlideMetadata::from_slide(&self.presentation.slides[metadata_slide_index]);
                     let after_size = self.presentation.page_size;
-                    self.push_history(HistoryEntry::Metadata {
-                        slide_id: metadata_slide_id,
-                        before,
-                        after: after.clone(),
-                        before_size,
-                        after_size,
-                    });
-                    self.metadata_baseline = Some((metadata_slide_id, after, after_size));
+                    if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                        before.apply(&mut self.presentation.slides[metadata_slide_index]);
+                        self.presentation.page_size = before_size;
+                        self.metadata_baseline = Some((metadata_slide_id, before, before_size));
+                        self.status = "Presentation reached the 16 MiB text budget; the last edit was reverted".into();
+                    } else {
+                        self.push_history(HistoryEntry::Metadata {
+                            slide_id: metadata_slide_id,
+                            before,
+                            after: after.clone(),
+                            before_size,
+                            after_size,
+                        });
+                        self.metadata_baseline = Some((metadata_slide_id, after, after_size));
+                        self.dirty = true;
+                    }
                 }
             }
-            self.dirty = true;
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
