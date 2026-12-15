@@ -1,3 +1,9 @@
+## 2026-12-15 — Incremental formula dependency tracking
+- Added a reverse dependency graph for direct cell references and bounded range references. Editing an input now invalidates only cached formulas that depend on that cell, including transitive dependants; unrelated cached formulas remain available.
+- Formula definitions update their graph edges when edited. Range clearing, sorting, workbook cloning and file decoding rebuild the graph safely.
+- Dependency graph storage is bounded to 250,000 edges and range expansion to 10,000 cells. If graph extraction or its memory bound cannot be guaranteed, the engine falls back to safe whole-sheet cache invalidation.
+- Added regression tests for transitive invalidation, unrelated formula preservation, range dependencies, formula rewiring, load-time rebuild and safe fallback.
+
 ## 2026-12-15 — Formula calculation cache
 - Added a disposable worksheet formula-result cache capped at 4,096 fixed-size numeric entries. Cell-input edits, range clears and sorting invalidate cached results to prevent stale calculations.
 - Formula cache memory is included in the worksheet retained-heap estimate; regression coverage checks cache reuse and invalidation.
