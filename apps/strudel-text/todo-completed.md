@@ -61,3 +61,9 @@
 ## 2026-12-15 — Streaming export and decode safety
 - [x] Enforce the 25 MiB document limit in direct decode calls.
 - [x] Stream escaped HTML to an atomic temporary file using an 8 KiB buffer.
+
+## 2026-12-15 — Event-driven recovery and idle CPU
+- Removed the permanent repaint timer for dirty documents; only pending history/statistics/recovery work schedules another frame.
+- Recovery writes now occur once after an edit burst, with a 10-second retry backoff after I/O failure.
+- Undo and redo schedule recovery; new/open/recover/save reset the pending state correctly.
+- Added regression tests for one-write-per-burst and failure backoff (not executed).
