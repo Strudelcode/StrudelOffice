@@ -47,7 +47,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Add precise X/Y/width/height geometry controls in the inspector.
 - [ ] Add canvas resize handles, guides and snap-to-grid.
 - [x] Add bounded presentation snapshot undo/redo for slide and object actions.
-- [ ] Replace snapshots with compact command-based history for large presentations; store changed properties/objects only and enforce a byte budget.
+- [x] Use compact before/after deltas for object-inspector and slide-metadata/page-size edits; coalesce repeated edits and enforce the shared byte budget.
+- [ ] Replace remaining full snapshots for structural operations and canvas drags with compact commands; store changed properties/objects only and enforce a byte budget.
 - [x] Add an object properties panel for text content, font size, bold/italic flags, shape fills and outlines.
 - [ ] Complete typography rendering, theme presets and advanced object styling.
 - [ ] Add keyboard navigation, clipboard, duplicate and multi-select.
@@ -90,3 +91,10 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - Ctrl/Shift-click supports multi-selection; align left/center/right/top/middle/bottom and distribute horizontally/vertically operate on the selected objects.
 - Object inspector supports direct geometry editing; duplicate object creates an offset copy.
 - Image import/rendering and full-screen slideshow are still not implemented.
+
+## Latest history implementation (verification pending)
+- [x] Inspector edits store object deltas rather than full presentation snapshots.
+- [x] Slide title/background/speaker notes/page-size edits store metadata deltas rather than full slide snapshots.
+- [x] Keep selection/slide baselines between frames; avoid cloning full objects/slides on unchanged frames.
+- [x] Coalesce repeated edits to the same object or metadata into one undo step.
+- [ ] Convert add/delete/duplicate/reorder/drag actions to compact commands; the remaining structural operations still use snapshots.
