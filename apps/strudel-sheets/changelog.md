@@ -4,6 +4,7 @@
 # StrudelSheets Changelog
 
 ## [Unreleased]
+- Replaced per-cell heap-allocated address keys with compact numeric row/column coordinates in memory. The serialized workbook remains backward-compatible with address keys such as `A1`; duplicate normalized addresses are rejected during decoding.
 - Bounded undo/redo by an 8 MiB estimated memory budget; TSV paste now validates the full destination range and trims history once per paste batch.
 - Added retained-heap estimates for populated worksheet/workbook data, including owned cell text and formatting strings.
 - Created the application specification and initial scope.
