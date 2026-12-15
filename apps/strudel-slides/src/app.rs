@@ -418,7 +418,7 @@ impl eframe::App for SlidesApp {
                     if let Some(id) = self.selected_object {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].bring_to_front(id) {
-                            Ok(()) => self.dirty = true,
+                            Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; },
                             Err(error) => self.status = error.to_string(),
                         }
                     }
@@ -427,7 +427,7 @@ impl eframe::App for SlidesApp {
                     if let Some(id) = self.selected_object {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].send_to_back(id) {
-                            Ok(()) => self.dirty = true,
+                            Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; },
                             Err(error) => self.status = error.to_string(),
                         }
                     }
@@ -450,21 +450,21 @@ impl eframe::App for SlidesApp {
                     self.checkpoint();
                     let ids = self.selected_objects.clone();
                     match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Left) {
-                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                        Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; }, Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.add_enabled(can_align, egui::Button::new("Center")).clicked() {
                     self.checkpoint();
                     let ids = self.selected_objects.clone();
                     match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::HorizontalCenter) {
-                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                        Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; }, Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.add_enabled(can_align, egui::Button::new("Align right")).clicked() {
                     self.checkpoint();
                     let ids = self.selected_objects.clone();
                     match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Right) {
-                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                        Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; }, Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.add_enabled(can_align, egui::Button::new("Align top")).clicked() {
@@ -489,7 +489,7 @@ impl eframe::App for SlidesApp {
                     self.checkpoint();
                     let ids = self.selected_objects.clone();
                     match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids, true) {
-                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                        Ok(()) => { self.dirty = true; self.spatial_index_dirty = true; }, Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute vertically")).clicked() {
@@ -532,6 +532,7 @@ impl eframe::App for SlidesApp {
                         let selected = self.presentation.active_slide == index;
                         if ui.selectable_label(selected, format!("{:02}  {}", index + 1, slide.title)).clicked() {
                             self.presentation.active_slide = index;
+                            self.spatial_index_dirty = true;
                             self.selected_object = None;
                         }
                     }
