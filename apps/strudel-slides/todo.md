@@ -112,3 +112,8 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Prevent object creation/duplication and slide duplication from exceeding configured limits.
 - [x] Cull fully off-canvas objects before interaction and painting.
 - [ ] Add a spatial index; the current culling still scans the active slide's object list.
+
+
+## Background resource policy
+- [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
+- [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
