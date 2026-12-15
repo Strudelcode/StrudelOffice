@@ -87,6 +87,11 @@ impl Worksheet {
     }
     pub fn set_format(&mut self, address: &str, format: CellFormat) -> Result<(), FormulaError> {
         let key = normalize_address(address)?;
+        for color in [&format.text_color, &format.fill_color].into_iter().flatten() {
+            if color.len()!=7 || !color.starts_with('#') || !color[1..].bytes().all(|byte|byte.is_ascii_hexdigit()) {
+                return Err(FormulaError::InvalidFormat);
+            }
+        }
         self.cells.entry(key).or_insert_with(|| Cell { input: CellInput::Blank, format: CellFormat::default() }).format = format;
         Ok(())
     }
@@ -334,7 +339,7 @@ impl std::fmt::Display for FormulaError {
             Self::CannotRemoveLastSheet => "a workbook must contain at least one worksheet",
             Self::Value => "formula requires numeric cell values",
             Self::InvalidDimension => "row height or column width is outside the supported range",
-            Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
+            Self::InvalidRange => "range is invalid or exceeds 10,000 cells",\n            Self::InvalidFormat => "cell colour must use the #RRGGBB format",
         };
         f.write_str(message)
     }
