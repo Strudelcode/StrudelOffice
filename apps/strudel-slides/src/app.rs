@@ -234,6 +234,11 @@ impl SlidesApp {
     }
 
     fn checkpoint(&mut self) {
+        if self.presentation.estimated_heap_bytes() > Self::HISTORY_MAX_BYTES {
+            self.redo.clear();
+            self.status = "Undo snapshot skipped: presentation exceeds the history memory budget".into();
+            return;
+        }
         self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
     }
 
@@ -660,7 +665,7 @@ impl eframe::App for SlidesApp {
                         self.selected_object = self.selected_objects.last().copied();
                     }
                     if response.drag_started() {
-                        self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
+                        self.checkpoint();
                     }
                     if response.dragged() {
                         moves.push((object.id, Rect {
