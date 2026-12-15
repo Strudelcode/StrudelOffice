@@ -95,3 +95,9 @@ Performance release gates: benchmark blank workbook, million-row sparse sheet, 1
 - Deserialization normalizes addresses into compact coordinates and rejects duplicate addresses that normalize to the same cell.
 - Range clearing, sorting, lookup and memory estimates now operate on compact coordinates.
 - Remaining high-priority engine work: dependency graph/dirty formula recalculation, bounded value caches, compact range undo and true viewport-widget virtualization. The current 12×40 visible block is a bounded navigation/rendering prototype, not a complete virtualized grid.
+
+
+## Implementation update — 2026-12-15 — Batch mutation path
+- Spreadsheet clipboard paste no longer calls the single-cell setter repeatedly. `Worksheet::set_many` first parses/validates every target and input, then applies changed cells, updates dependency edges and invalidates the union of transitive dependants in one graph walk.
+- This avoids repeated graph traversal when a pasted range contains many upstream inputs. TSV payloads are capped at 4 MiB before parsing, and the existing 10,000-cell range cap still applies.
+- The operation is validation-atomic: invalid input leaves the worksheet unchanged. Undo remains cell-delta based, with a single bounded history-trim pass after paste.
