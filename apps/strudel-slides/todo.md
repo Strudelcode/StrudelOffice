@@ -135,7 +135,7 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Bound presentations to 1,000 slides, 10,000 objects per slide, 1 MiB text/notes, and bounded title/image metadata.
 - [x] Prevent object creation/duplication and slide duplication from exceeding configured limits.
 - [x] Cull fully off-canvas objects before interaction and painting.
-- [ ] Add a spatial index; the current culling still scans the active slide's object list.
+- [x] Add a uniform-grid spatial index; the canvas queries visible objects in stable paint order and rebuilds after document mutations or slide switches.
 
 
 ## Background resource policy
@@ -154,3 +154,9 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Add stale-index object-count fallback and deterministic query tests.
 - [ ] Integrate a revision-invalidated index into the live slide editor; current rendering still uses its existing clip scan until all object mutations invalidate the cache.
 - [ ] Benchmark 1,000 / 5,000 / 10,000 objects per slide and compare query time and retained index memory.
+
+
+## 2026-12-15 — Live spatial-index integration
+- [x] Integrate the uniform-grid index into the slide canvas visible-object query.
+- [x] Rebuild the index after edits, slide switches, document open and new presentation; guard against stale indices from another slide.
+- [ ] Benchmark dense slides and tune cell size against real frame-time and memory measurements.

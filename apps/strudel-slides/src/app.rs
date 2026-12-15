@@ -1,3 +1,4 @@
+use crate::spatial_index::SpatialIndex;
 use crate::presentation::{ObjectAlignment, PositionedObject, Presentation, Rect, Size, SlideObject, MAX_OBJECT_TEXT_BYTES};
 use eframe::egui;
 use std::path::PathBuf;
@@ -98,6 +99,8 @@ pub struct SlidesApp {
     redo: Vec<HistoryEntry>,
     inspector_baseline: Option<(u64, u64, PositionedObject)>,
     metadata_baseline: Option<(u64, SlideMetadata, Size)>,
+    spatial_index: SpatialIndex,
+    spatial_index_dirty: bool,
 }
 
 impl SlidesApp {
@@ -105,7 +108,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -134,6 +137,7 @@ impl SlidesApp {
         match Presentation::load(&path) {
             Ok(presentation) => {
                 self.presentation = presentation;
+                self.spatial_index_dirty = true;
                 self.undo.clear();
                 self.redo.clear();
                 self.inspector_baseline = None;
@@ -254,7 +258,7 @@ impl SlidesApp {
             self.metadata_baseline = None;
             self.selected_object = None;
             self.selected_objects.clear();
-            self.dirty = true;
+            self.dirty = true; self.spatial_index_dirty = true;
         }
     }
 
@@ -266,7 +270,7 @@ impl SlidesApp {
             self.metadata_baseline = None;
             self.selected_object = None;
             self.selected_objects.clear();
-            self.dirty = true;
+            self.dirty = true; self.spatial_index_dirty = true;
         }
     }
 
@@ -275,7 +279,7 @@ impl SlidesApp {
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 100.0, y: 100.0, width: 600.0, height: 110.0 },
             SlideObject::TextBox { text: "Click to edit this text".into(), font_size: 42.0, bold: true, italic: false }) {
-            Ok(id) => { self.selected_object = Some(id); self.selected_objects = vec![id]; self.dirty = true; }
+            Ok(id) => { self.selected_object = Some(id); self.selected_objects = vec![id]; self.dirty = true; self.spatial_index_dirty = true; }
             Err(error) => self.status = error.to_string(),
         }
     }
@@ -285,7 +289,7 @@ impl SlidesApp {
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 240.0, y: 220.0, width: 220.0, height: 160.0 },
             SlideObject::Ellipse { fill: "#EDE9FE".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
-            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; self.spatial_index_dirty = true; }
             Err(error) => self.status = error.to_string(),
         }
     }
@@ -295,7 +299,7 @@ impl SlidesApp {
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 180.0, y: 180.0, width: 320.0, height: 180.0 },
             SlideObject::Rectangle { fill: "#E8E8EF".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
-            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; self.spatial_index_dirty = true; }
             Err(error) => self.status = error.to_string(),
         }
     }
@@ -305,6 +309,12 @@ impl eframe::App for SlidesApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if office_ui::should_suspend_background_work(ctx) {
             return;
+        }
+        if self.spatial_index_dirty {
+            if let Some(slide) = self.presentation.slides.get(self.presentation.active_slide) {
+                self.spatial_index.rebuild(slide);
+            }
+            self.spatial_index_dirty = false;
         }
         let accent = office_ui::AppKind::Slides.accent_color();
         let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled presentation");
@@ -376,11 +386,12 @@ impl eframe::App for SlidesApp {
                     match self.presentation.add_slide() {
                         Ok(index) => {
                             self.presentation.active_slide = index;
+                            self.spatial_index_dirty = true;
                             self.selected_object = None;
                             self.selected_objects.clear();
                             self.inspector_baseline = None;
                             self.metadata_baseline = None;
-                            self.dirty = true;
+                            self.dirty = true; self.spatial_index_dirty = true;
                         }
                         Err(error) => self.status = error.to_string(),
                     }
@@ -388,14 +399,14 @@ impl eframe::App for SlidesApp {
                 if ui.button("Duplicate slide").clicked() {
                     self.checkpoint();
                     match self.presentation.duplicate_slide(self.presentation.active_slide) {
-                        Ok(index) => { self.presentation.active_slide = index; self.selected_object = None; self.dirty = true; }
+                        Ok(index) => { self.presentation.active_slide = index; self.selected_object = None; self.dirty = true; self.spatial_index_dirty = true; }
                         Err(error) => self.status = error.to_string(),
                     }
                 }
                 if ui.button("Delete slide").clicked() {
                     self.checkpoint();
                     match self.presentation.remove_slide(self.presentation.active_slide) {
-                        Ok(()) => { self.selected_object = None; self.dirty = true; }
+                        Ok(()) => { self.selected_object = None; self.dirty = true; self.spatial_index_dirty = true; }
                         Err(error) => self.status = error.to_string(),
                     }
                 }
@@ -479,7 +490,7 @@ impl eframe::App for SlidesApp {
                     if let Some(id) = self.selected_object {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].duplicate_object(id) {
-                            Ok(new_id) => { self.selected_object = Some(new_id); self.selected_objects = vec![new_id]; self.dirty = true; }
+                            Ok(new_id) => { self.selected_object = Some(new_id); self.selected_objects = vec![new_id]; self.dirty = true; self.spatial_index_dirty = true; }
                             Err(error) => self.status = error.to_string(),
                         }
                     }
@@ -490,7 +501,7 @@ impl eframe::App for SlidesApp {
                         self.presentation.slides[self.presentation.active_slide].remove_object(id);
                         self.selected_objects.retain(|selected| *selected != id);
                         self.selected_object = self.selected_objects.last().copied();
-                        self.dirty = true;
+                        self.dirty = true; self.spatial_index_dirty = true;
                     }
                 }
             });
@@ -609,7 +620,7 @@ impl eframe::App for SlidesApp {
                                 after: after.clone(),
                             });
                             self.inspector_baseline = Some((slide_id, selected_id, after));
-                            self.dirty = true;
+                            self.dirty = true; self.spatial_index_dirty = true;
                         }
                     }
                 }
@@ -678,7 +689,7 @@ impl eframe::App for SlidesApp {
                             after_size,
                         });
                         self.metadata_baseline = Some((metadata_slide_id, after, after_size));
-                        self.dirty = true;
+                        self.dirty = true; self.spatial_index_dirty = true;
                     }
                 }
             }
@@ -697,8 +708,17 @@ impl eframe::App for SlidesApp {
 
                 let slide_index = self.presentation.active_slide;
                 let slide = &self.presentation.slides[slide_index];
+                let visible_clip = ui.clip_rect().intersect(canvas);
+                let query_bounds = Rect {
+                    x: ((visible_clip.min.x - canvas.min.x) / scale).max(0.0),
+                    y: ((visible_clip.min.y - canvas.min.y) / scale).max(0.0),
+                    width: visible_clip.width() / scale,
+                    height: visible_clip.height() / scale,
+                };
+                let visible_objects = self.spatial_index.query(slide, query_bounds);
                 let mut moves = Vec::new();
-                for object in &slide.objects {
+                for object_index in visible_objects {
+                    let object = &slide.objects[object_index];
                     let bounds = object.bounds;
                     let rect = egui::Rect::from_min_size(
                         canvas.min + egui::vec2(bounds.x * scale, bounds.y * scale),
@@ -756,7 +776,7 @@ impl eframe::App for SlidesApp {
                 for (id, bounds) in moves {
                     if let Err(error) = self.presentation.slides[slide_index].move_object(id, bounds) {
                         self.status = error.to_string();
-                    } else { self.dirty = true; }
+                    } else { self.dirty = true; self.spatial_index_dirty = true; }
                 }
             });
         });
@@ -778,6 +798,7 @@ impl eframe::App for SlidesApp {
                 self.status = "Save the current presentation before creating a new one".into();
             } else {
                 self.presentation = Presentation::default();
+                self.spatial_index_dirty = true;
                 self.current_path = None;
                 self.selected_object = None;
                 self.selected_objects.clear();

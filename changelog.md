@@ -1,4 +1,8 @@
 ## 2026-12-15
+- Integrated the StrudelSlides spatial index into the live canvas render and hit-test candidate loop, with rebuilds on edits, slide changes, open and reset.
+- Added a slide-identity fallback so same-sized decks cannot accidentally reuse another slide's index.
+
+## 2026-12-15
 - Added range-based, byte-bounded undo/redo history to the StrudelText piece-table engine, including typing coalescing and redo-branch invalidation.
 - History tests are authored but not executed; the current UI snapshot history remains until integration is complete.
 

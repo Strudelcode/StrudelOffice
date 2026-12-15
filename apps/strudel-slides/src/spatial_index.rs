@@ -12,13 +12,14 @@ pub struct SpatialIndex {
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
     oversized: Vec<usize>,
     object_count: usize,
+    slide_id: u64,
 }
 impl Default for SpatialIndex { fn default() -> Self { Self::new(DEFAULT_CELL_SIZE) } }
 
 impl SpatialIndex {
     pub fn new(cell_size: f32) -> Self {
         let cell_size = if cell_size.is_finite() && cell_size >= 16.0 { cell_size } else { DEFAULT_CELL_SIZE };
-        Self { cell_size, buckets: std::collections::HashMap::new(), oversized: Vec::new(), object_count: 0 }
+        Self { cell_size, buckets: std::collections::HashMap::new(), oversized: Vec::new(), object_count: 0, slide_id: 0 }
     }
     fn cell_range(&self, r: Rect) -> Option<(i32, i32, i32, i32)> {
         if [r.x, r.y, r.width, r.height].iter().any(|v| !v.is_finite()) || r.width <= 0.0 || r.height <= 0.0 { return None; }
@@ -32,6 +33,7 @@ impl SpatialIndex {
         self.buckets.clear();
         self.oversized.clear();
         self.object_count = slide.objects.len();
+        self.slide_id = slide.id;
         self.buckets.reserve(slide.objects.len().min(4_096));
         for (index, object) in slide.objects.iter().enumerate() {
             let Some((min_x, min_y, max_x, max_y)) = self.cell_range(object.bounds) else { continue; };
@@ -50,7 +52,7 @@ impl SpatialIndex {
         let Some((min_x, min_y, max_x, max_y)) = self.cell_range(area) else { return Vec::new(); };
         let width = i64::from(max_x) - i64::from(min_x) + 1;
         let height = i64::from(max_y) - i64::from(min_y) + 1;
-        if width <= 0 || height <= 0 || width.saturating_mul(height) > MAX_QUERY_CELLS || self.object_count != slide.objects.len() {
+        if width <= 0 || height <= 0 || width.saturating_mul(height) > MAX_QUERY_CELLS || self.object_count != slide.objects.len() || self.slide_id != slide.id {
             return slide.objects.iter().enumerate().filter_map(|(i, o)| Self::intersects(o.bounds, area).then_some(i)).collect();
         }
         let mut candidates = self.oversized.clone();
@@ -103,6 +105,15 @@ mod tests {
         let mut p = Presentation::default(); let s = &mut p.slides[0]; add(s, 10.0, 10.0, 40.0, 40.0);
         let mut index = SpatialIndex::default(); index.rebuild(s); add(s, 20.0, 20.0, 40.0, 40.0);
         assert_eq!(index.query(s, Rect { x: 0.0, y: 0.0, width: 100.0, height: 100.0 }), vec![0, 1]);
+    }
+    #[test] fn different_slide_with_same_object_count_uses_live_fallback() {
+        let mut first = Presentation::default();
+        let mut second = Presentation::default();
+        add(&mut first.slides[0], 10.0, 10.0, 40.0, 40.0);
+        add(&mut second.slides[0], 500.0, 500.0, 40.0, 40.0);
+        let mut index = SpatialIndex::default();
+        index.rebuild(&first.slides[0]);
+        assert!(index.query(&second.slides[0], Rect { x: 0.0, y: 0.0, width: 100.0, height: 100.0 }).is_empty());
     }
     #[test] fn invalid_queries_return_no_candidates() {
         let p = Presentation::default(); let s = &p.slides[0]; let index = SpatialIndex::default();

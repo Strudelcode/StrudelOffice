@@ -281,3 +281,8 @@ A feature is not complete until it has representative small, medium and large fi
 ## 2026-12-15 — StrudelText edit-history foundation
 - [x] Add a bounded range-command history implementation for the piece-table engine; records retain changed text only.
 - [ ] Integrate range history and piece-table storage into the live editor, including cursor/selection and save/recovery flows.
+
+
+## 2026-12-15 — StrudelSlides viewport indexing
+- [x] Integrate a uniform-grid spatial index into the live canvas so hit-testing and painting begin from visible object candidates rather than scanning the full object vector.
+- [ ] Profile index rebuild and query cost on dense slides; tune cell size and invalidation granularity.
