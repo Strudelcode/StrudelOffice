@@ -125,13 +125,13 @@ impl Worksheet {
         let mut rows:Vec<Vec<Option<Cell>>>=(first_row..=last_row).map(|row|(first_col..=last_col).map(|col|self.cells.get(&format!("{}{}",column_label(col),row)).cloned()).collect()).collect();
         let key_index=(key_column-first_col) as usize;
         rows.sort_by(|a,b| {
-            let key=|row:&Vec<Option<Cell>>| row[key_index].as_ref().map(|cell|match &cell.input {
-                CellInput::Number(v)=>(0u8,*v), CellInput::Formula(_)=>(1u8,0.0), CellInput::Text(_)=>(1u8,0.0), CellInput::Blank=>(2u8,0.0)
-            }).unwrap_or((2u8,0.0));
+            let rank=|row:&Vec<Option<Cell>>| row[key_index].as_ref().map(|cell|match &cell.input {
+                CellInput::Blank=>2u8, _=>1u8
+            }).unwrap_or(2u8);
             let ord=match (&a[key_index],&b[key_index]) {
                 (Some(Cell{input:CellInput::Number(x),..}),Some(Cell{input:CellInput::Number(y),..}))=>x.total_cmp(y),
                 (Some(Cell{input:CellInput::Text(x),..}),Some(Cell{input:CellInput::Text(y),..}))=>x.to_lowercase().cmp(&y.to_lowercase()),
-                _=>key(a).cmp(&key(b))
+                _=>rank(a).cmp(&rank(b))
             };
             if ascending {ord} else {ord.reverse()}
         });
