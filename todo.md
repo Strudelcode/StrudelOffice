@@ -1,3 +1,12 @@
+## 2026-12-15 — Local run and verification entry point
+- [x] Add stable Rust toolchain selection with rustfmt and Clippy components.
+- [x] Add Windows PowerShell launch/build and workspace test scripts.
+- [x] Add macOS/Linux shell launch/build and workspace test scripts.
+- [x] Document native prerequisites, exact launch commands and realistic app smoke tests.
+- [ ] Run `cargo check --workspace --all-targets`, `cargo test --workspace` and Clippy on a machine with Rust installed; fix every compiler/test failure.
+- [ ] Generate and commit `Cargo.lock` from a verified workspace resolution before preparing a distributable build.
+- [ ] Validate the three windows on real Windows, Linux and macOS desktops.
+
 ## 2026-12-15 — Spreadsheet worksheet invariants
 - [x] Enforce unique case-insensitive worksheet names on replacement as well as creation, rename and decode.
 - [ ] Add property-based worksheet lifecycle tests and run them on the supported platform matrix.
