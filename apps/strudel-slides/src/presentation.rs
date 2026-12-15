@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const PRESENTATION_FORMAT_VERSION: u32 = 1;
+pub const MAX_PRESENTATION_BYTES: usize = 50 * 1024 * 1024;
+pub const MAX_SLIDES: usize = 1_000;
+pub const MAX_OBJECTS_PER_SLIDE: usize = 10_000;
+pub const MAX_OBJECT_TEXT_BYTES: usize = 1 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Size { pub width: f32, pub height: f32 }
@@ -61,6 +65,9 @@ impl Slide {
 
     pub fn add_object(&mut self, bounds: Rect, object: SlideObject) -> Result<u64, PresentationError> {
         bounds.validate()?;
+        if self.objects.len() >= MAX_OBJECTS_PER_SLIDE {
+            return Err(PresentationError::ResourceLimit);
+        }
         validate_object(&object)?;
         let id = self.objects.iter().map(|item| item.id).max().unwrap_or(0).saturating_add(1);
         self.objects.push(PositionedObject { id, bounds, object });
@@ -95,6 +102,9 @@ impl Slide {
     }
     
     pub fn duplicate_object(&mut self, id: u64) -> Result<u64, PresentationError> {
+        if self.objects.len() >= MAX_OBJECTS_PER_SLIDE {
+            return Err(PresentationError::ResourceLimit);
+        }
         let mut duplicate=self.objects.iter().find(|object|object.id==id).cloned().ok_or(PresentationError::ObjectNotFound)?;
         duplicate.id=self.objects.iter().map(|object|object.id).max().unwrap_or(0).saturating_add(1);
         duplicate.bounds.x+=24.0; duplicate.bounds.y+=24.0; duplicate.bounds.validate()?;
@@ -197,6 +207,9 @@ impl Presentation {
     }
 
     pub fn duplicate_slide(&mut self, index: usize) -> Result<usize, PresentationError> {
+        if self.slides.len() >= MAX_SLIDES {
+            return Err(PresentationError::ResourceLimit);
+        }
         let mut duplicate = self.slides.get(index).cloned().ok_or(PresentationError::SlideNotFound)?;
         duplicate.id = self.next_slide_id;
         self.next_slide_id = self.next_slide_id.saturating_add(1);
@@ -232,6 +245,9 @@ impl Presentation {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, PresentationError> {
+        if bytes.len() > MAX_PRESENTATION_BYTES {
+            return Err(PresentationError::ResourceLimit);
+        }
         let presentation: Self = serde_json::from_slice(bytes)
             .map_err(|error| PresentationError::InvalidData(error.to_string()))?;
         presentation.validate()?;
@@ -250,8 +266,15 @@ impl Presentation {
         if self.slides.is_empty() || self.active_slide >= self.slides.len() {
             return Err(PresentationError::InvalidData("presentation must contain a valid active slide".into()));
         }
+        if self.slides.len() > MAX_SLIDES || self.title.len() > 4_096 {
+            return Err(PresentationError::ResourceLimit);
+        }
         let mut slide_ids = std::collections::HashSet::new();
         for slide in &self.slides {
+            if slide.title.len() > 4_096 || slide.notes.len() > MAX_OBJECT_TEXT_BYTES
+                || slide.background.len() > 32 || slide.objects.len() > MAX_OBJECTS_PER_SLIDE {
+                return Err(PresentationError::ResourceLimit);
+            }
             if !slide_ids.insert(slide.id) { return Err(PresentationError::InvalidData("slide IDs must be unique".into())); }
             let mut object_ids = std::collections::HashSet::new();
             for object in &slide.objects {
@@ -265,6 +288,13 @@ impl Presentation {
 }
 
 fn validate_object(object: &SlideObject) -> Result<(), PresentationError> {
+    let strings_are_bounded = match object {
+        SlideObject::TextBox { text, .. } => text.len() <= MAX_OBJECT_TEXT_BYTES,
+        SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } =>
+            fill.len() <= 32 && outline.len() <= 32,
+        SlideObject::Image { source, alt_text } => source.len() <= 16_384 && alt_text.len() <= 4_096,
+    };
+    if !strings_are_bounded { return Err(PresentationError::ResourceLimit); }
     match object {
         SlideObject::TextBox { font_size, .. } if !font_size.is_finite() || !(1.0..=500.0).contains(font_size) => Err(PresentationError::InvalidObject),
         SlideObject::Rectangle { outline_width, .. } | SlideObject::Ellipse { outline_width, .. }
@@ -284,6 +314,7 @@ pub enum PresentationError {
     ObjectNotFound,
     CannotRemoveLastSlide,
     InvalidSelection,
+    ResourceLimit,
     Io(String),
 }
 impl std::fmt::Display for PresentationError {
@@ -297,6 +328,7 @@ impl std::fmt::Display for PresentationError {
             Self::ObjectNotFound => f.write_str("object does not exist"),
             Self::CannotRemoveLastSlide => f.write_str("a presentation must contain at least one slide"),
             Self::InvalidSelection => f.write_str("selection needs at least two objects and a valid layout"),
+            Self::ResourceLimit => f.write_str("presentation exceeds a configured safety limit"),
             Self::Io(message) => write!(f, "presentation I/O failed: {message}"),
         }
     }
