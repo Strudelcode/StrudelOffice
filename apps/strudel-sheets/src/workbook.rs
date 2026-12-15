@@ -90,6 +90,14 @@ impl PartialEq for Worksheet {
     }
 }
 
+fn validate_cell_input(input: &CellInput) -> Result<(), FormulaError> {
+    match input {
+        CellInput::Number(value) if !value.is_finite() => Err(FormulaError::InvalidNumber),
+        CellInput::Formula(formula) if formula.len() > 8_192 => Err(FormulaError::InvalidFormula),
+        _ => Ok(()),
+    }
+}
+
 impl Worksheet {
     /// Estimates retained heap bytes for populated cells and sheet metadata.
     /// This is accounting for owned model data, not allocator/RSS measurement.
@@ -124,23 +132,48 @@ impl Worksheet {
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
-        let key = parse_cell_coord(address)?;
-        if let CellInput::Number(value) = &input {
-            if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
+        self.set_many(std::iter::once((address, input))).map(|_| ())
+    }
+
+    /// Applies a bounded batch atomically with respect to validation and performs
+    /// one transitive cache invalidation for all changed cells. This is the path
+    /// used by paste/import so thousands of cells do not repeatedly walk the
+    /// same dependant graph.
+    pub fn set_many<I, A>(&mut self, values: I) -> Result<usize, FormulaError>
+    where
+        I: IntoIterator<Item = (A, CellInput)>,
+        A: AsRef<str>,
+    {
+        let mut prepared = BTreeMap::<CellCoord, CellInput>::new();
+        for (address, input) in values {
+            let coordinate = parse_cell_coord(address.as_ref())?;
+            validate_cell_input(&input)?;
+            prepared.insert(coordinate, input);
         }
-        if matches!(&input, CellInput::Formula(formula) if formula.len() > 8_192) {
-            return Err(FormulaError::InvalidFormula);
+
+        let mut changed = Vec::with_capacity(prepared.len());
+        for (coordinate, input) in prepared {
+            if self.cells.get(&coordinate).is_some_and(|cell| cell.input == input)
+                || (!self.cells.contains_key(&coordinate) && input == CellInput::Blank)
+            {
+                continue;
+            }
+            let format = self.cells.get(&coordinate)
+                .map(|cell| cell.format.clone()).unwrap_or_default();
+            if input == CellInput::Blank && format == CellFormat::default() {
+                self.cells.remove(&coordinate);
+            } else {
+                self.cells.insert(coordinate, Cell { input, format });
+            }
+            changed.push(coordinate);
         }
-        let format = self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default();
-        if matches!(&input, CellInput::Blank) {
-            if format == CellFormat::default() { self.cells.remove(&key); }
-            else { self.cells.insert(key, Cell { input: CellInput::Blank, format }); }
-        } else {
-            self.cells.insert(key, Cell { input, format });
+
+        if changed.is_empty() { return Ok(0); }
+        for coordinate in &changed {
+            self.update_formula_dependencies(*coordinate);
         }
-        self.update_formula_dependencies(key);
-        self.invalidate_dependants(key);
-        Ok(())
+        self.invalidate_dependants_many(&changed);
+        Ok(changed.len())
     }
 
     pub fn input(&self, address: &str) -> Result<CellInput, FormulaError> {
@@ -321,12 +354,16 @@ impl Worksheet {
     }
 
     fn invalidate_dependants(&self, changed: CellCoord) {
+        self.invalidate_dependants_many(std::slice::from_ref(&changed));
+    }
+
+    fn invalidate_dependants_many(&self, changed: &[CellCoord]) {
         if !self.graph_complete.get() {
             self.formula_cache.borrow_mut().clear();
             return;
         }
-        let mut pending = vec![changed];
-        let mut invalidated = HashSet::new();
+        let mut pending = changed.to_vec();
+        let mut invalidated = HashSet::with_capacity(changed.len().saturating_mul(2));
         while let Some(coordinate) = pending.pop() {
             if !invalidated.insert(coordinate) { continue; }
             if let Some(users) = self.dependants.borrow().get(&coordinate) {
