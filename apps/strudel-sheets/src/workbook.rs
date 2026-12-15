@@ -1,6 +1,6 @@
 //! Deterministic, local spreadsheet data model and first formula engine.
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, HashSet}, path::Path};
+use std::{collections::{BTreeMap, BTreeSet, HashSet}, path::Path};
 
 pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
 
@@ -17,20 +17,39 @@ impl Default for CellInput {
     fn default() -> Self { Self::Blank }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberFormat { #[default] General, Integer, Decimal2, Percent, Currency }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct CellFormat {
+    #[serde(default)] pub bold: bool,
+    #[serde(default)] pub italic: bool,
+    #[serde(default)] pub underline: bool,
+    #[serde(default)] pub text_color: Option<String>,
+    #[serde(default)] pub fill_color: Option<String>,
+    #[serde(default)] pub number_format: NumberFormat,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cell {
     pub input: CellInput,
+    #[serde(default)] pub format: CellFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Worksheet {
     pub name: String,
-    cells: BTreeMap<String, Cell>,
+    #[serde(default)] cells: BTreeMap<String, Cell>,
+    #[serde(default)] row_heights: BTreeMap<u32, f32>,
+    #[serde(default)] column_widths: BTreeMap<u32, f32>,
+    #[serde(default)] hidden_rows: BTreeSet<u32>,
+    #[serde(default)] hidden_columns: BTreeSet<u32>,
 }
 
 impl Worksheet {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), cells: BTreeMap::new() }
+        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new() }
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
@@ -39,10 +58,10 @@ impl Worksheet {
             CellInput::Blank => { self.cells.remove(&key); }
             CellInput::Number(value) => {
                 if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
-                self.cells.insert(key, Cell { input: CellInput::Number(value) });
+                self.cells.insert(key, Cell { input: CellInput::Number(value), format: self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default() });
             }
             CellInput::Formula(formula) if formula.len() > 8_192 => return Err(FormulaError::InvalidFormula),
-            other => { self.cells.insert(key, Cell { input: other }); }
+            other => { self.cells.insert(key, Cell { input: other, format: self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default() }); }
         }
         Ok(())
     }
@@ -58,6 +77,71 @@ impl Worksheet {
     }
 
     pub fn cells(&self) -> &BTreeMap<String, Cell> { &self.cells }
+    pub fn format(&self, address: &str) -> Result<CellFormat, FormulaError> {
+        let key = normalize_address(address)?;
+        Ok(self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default())
+    }
+    pub fn set_format(&mut self, address: &str, format: CellFormat) -> Result<(), FormulaError> {
+        let key = normalize_address(address)?;
+        self.cells.entry(key).or_insert_with(|| Cell { input: CellInput::Blank, format: CellFormat::default() }).format = format;
+        Ok(())
+    }
+    pub fn set_row_height(&mut self, row: u32, points: f32) -> Result<(), FormulaError> {
+        if row == 0 || row > 1_000_000 || !points.is_finite() || !(8.0..=240.0).contains(&points) { return Err(FormulaError::InvalidDimension); }
+        self.row_heights.insert(row, points); Ok(())
+    }
+    pub fn row_height(&self, row: u32) -> Option<f32> { self.row_heights.get(&row).copied() }
+    pub fn set_column_width(&mut self, column: u32, points: f32) -> Result<(), FormulaError> {
+        if column == 0 || column > 16_384 || !points.is_finite() || !(24.0..=600.0).contains(&points) { return Err(FormulaError::InvalidDimension); }
+        self.column_widths.insert(column, points); Ok(())
+    }
+    pub fn column_width(&self, column: u32) -> Option<f32> { self.column_widths.get(&column).copied() }
+    pub fn set_row_hidden(&mut self, row: u32, hidden: bool) -> Result<(), FormulaError> {
+        if row == 0 || row > 1_000_000 { return Err(FormulaError::InvalidReference); }
+        if hidden { self.hidden_rows.insert(row); } else { self.hidden_rows.remove(&row); } Ok(())
+    }
+    pub fn is_row_hidden(&self, row: u32) -> bool { self.hidden_rows.contains(&row) }
+    pub fn set_column_hidden(&mut self, column: u32, hidden: bool) -> Result<(), FormulaError> {
+        if column == 0 || column > 16_384 { return Err(FormulaError::InvalidReference); }
+        if hidden { self.hidden_columns.insert(column); } else { self.hidden_columns.remove(&column); } Ok(())
+    }
+    pub fn is_column_hidden(&self, column: u32) -> bool { self.hidden_columns.contains(&column) }
+    pub fn clear_range(&mut self, start: &str, end: &str, clear_format: bool) -> Result<usize, FormulaError> {
+        let (r1,c1)=split_address(&normalize_address(start)?)?; let (r2,c2)=split_address(&normalize_address(end)?)?;
+        let (rmin,rmax)=(r1.min(r2),r1.max(r2)); let (cmin,cmax)=(c1.min(c2),c1.max(c2));
+        if (rmax-rmin+1).saturating_mul(cmax-cmin+1)>10_000 { return Err(FormulaError::InvalidRange); }
+        let mut changed=0;
+        for row in rmin..=rmax { for col in cmin..=cmax {
+            let address=format!("{}{}",column_label(col),row);
+            if clear_format { changed+=usize::from(self.cells.remove(&address).is_some()); }
+            else if let Some(cell)=self.cells.get_mut(&address) { if cell.input!=CellInput::Blank { cell.input=CellInput::Blank; changed+=1; } }
+        }}
+        Ok(changed)
+    }
+    pub fn sort_range(&mut self, start: &str, end: &str, key_column: u32, ascending: bool) -> Result<(), FormulaError> {
+        let (r1,c1)=split_address(&normalize_address(start)?)?; let (r2,c2)=split_address(&normalize_address(end)?)?;
+        let (first_row,last_row)=(r1.min(r2),r1.max(r2)); let (first_col,last_col)=(c1.min(c2),c1.max(c2));
+        if key_column<first_col || key_column>last_col || last_row-first_row>9_999 { return Err(FormulaError::InvalidRange); }
+        let mut rows:Vec<Vec<Option<Cell>>>=(first_row..=last_row).map(|row|(first_col..=last_col).map(|col|self.cells.get(&format!("{}{}",column_label(col),row)).cloned()).collect()).collect();
+        let key_index=(key_column-first_col) as usize;
+        rows.sort_by(|a,b| {
+            let key=|row:&Vec<Option<Cell>>| row[key_index].as_ref().map(|cell|match &cell.input {
+                CellInput::Number(v)=>(0u8,*v), CellInput::Formula(_)=>(1u8,0.0), CellInput::Text(_)=>(1u8,0.0), CellInput::Blank=>(2u8,0.0)
+            }).unwrap_or((2u8,0.0));
+            let ord=match (&a[key_index],&b[key_index]) {
+                (Some(Cell{input:CellInput::Number(x),..}),Some(Cell{input:CellInput::Number(y),..}))=>x.total_cmp(y),
+                (Some(Cell{input:CellInput::Text(x),..}),Some(Cell{input:CellInput::Text(y),..}))=>x.to_lowercase().cmp(&y.to_lowercase()),
+                _=>key(a).cmp(&key(b))
+            };
+            if ascending {ord} else {ord.reverse()}
+        });
+        for row in first_row..=last_row { for col in first_col..=last_col { self.cells.remove(&format!("{}{}",column_label(col),row)); }}
+        for (ro,cells) in rows.into_iter().enumerate() { for (co,cell) in cells.into_iter().enumerate() {
+            if let Some(cell)=cell { self.cells.insert(format!("{}{}",column_label(first_col+co as u32),first_row+ro as u32),cell); }
+        }}
+        Ok(())
+    }
+
 
     fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
         let Some(cell) = self.cells.get(address) else { return Ok(CellValue::Number(0.0)); };
@@ -159,6 +243,12 @@ impl Workbook {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
         }
         for sheet in &workbook.sheets {
+            if sheet.row_heights.iter().any(|(r,h)| *r==0 || *r>1_000_000 || !h.is_finite() || !(8.0..=240.0).contains(h))
+                || sheet.column_widths.iter().any(|(c,w)| *c==0 || *c>16_384 || !w.is_finite() || !(24.0..=600.0).contains(w))
+                || sheet.hidden_rows.iter().any(|r| *r==0 || *r>1_000_000)
+                || sheet.hidden_columns.iter().any(|c| *c==0 || *c>16_384) {
+                return Err(WorkbookError::InvalidData("worksheet dimensions or hidden indices are invalid".into()));
+            }
             let mut addresses = HashSet::new();
             for (address, cell) in &sheet.cells {
                 let normalized = normalize_address(address)
@@ -198,6 +288,8 @@ pub enum FormulaError {
     SheetNotFound,
     CannotRemoveLastSheet,
     Value,
+    InvalidDimension,
+    InvalidRange,
 }
 
 impl std::fmt::Display for FormulaError {
@@ -212,6 +304,8 @@ impl std::fmt::Display for FormulaError {
             Self::SheetNotFound => "worksheet does not exist",
             Self::CannotRemoveLastSheet => "a workbook must contain at least one worksheet",
             Self::Value => "formula requires numeric cell values",
+            Self::InvalidDimension => "row height or column width is outside the supported range",
+            Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
         };
         f.write_str(message)
     }
@@ -481,6 +575,35 @@ fn column_label(mut column: u32) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn formatting_dimensions_and_hidden_state_round_trip() {
+        let mut workbook=Workbook::default(); let sheet=workbook.active_sheet_mut();
+        sheet.set("B2",CellInput::Number(12.5)).unwrap();
+        let style=CellFormat{bold:true,italic:true,underline:false,text_color:Some("#FFFFFF".into()),fill_color:Some("#14532D".into()),number_format:NumberFormat::Currency};
+        sheet.set_format("b2",style.clone()).unwrap(); sheet.set_column_width(2,180.0).unwrap(); sheet.set_row_height(2,32.0).unwrap();
+        sheet.set_row_hidden(3,true).unwrap(); sheet.set_column_hidden(4,true).unwrap();
+        assert_eq!(sheet.format("B2").unwrap(),style); assert_eq!(sheet.column_width(2),Some(180.0)); assert_eq!(sheet.row_height(2),Some(32.0));
+        assert!(sheet.is_row_hidden(3)); assert!(sheet.is_column_hidden(4));
+        let restored=Workbook::decode(&workbook.encode().unwrap()).unwrap(); assert_eq!(restored,workbook);
+    }
+    #[test]
+    fn sort_and_clear_ranges_keep_formatting_attached_to_rows() {
+        let mut sheet=Worksheet::new("Data");
+        sheet.set("A1",CellInput::Text("Header".into())).unwrap(); sheet.set("B1",CellInput::Number(2.0)).unwrap();
+        sheet.set("A2",CellInput::Text("Zed".into())).unwrap(); sheet.set("B2",CellInput::Number(9.0)).unwrap();
+        sheet.set("A3",CellInput::Text("Amy".into())).unwrap(); sheet.set("B3",CellInput::Number(3.0)).unwrap();
+        sheet.set_format("A2",CellFormat{bold:true,..Default::default()}).unwrap();
+        sheet.sort_range("A2","B3",2,true).unwrap();
+        assert_eq!(sheet.input("A2").unwrap(),CellInput::Text("Amy".into())); assert_eq!(sheet.input("A3").unwrap(),CellInput::Text("Zed".into()));
+        assert!(sheet.format("A3").unwrap().bold); assert_eq!(sheet.clear_range("A2","B3",false).unwrap(),4);
+    }
+    #[test]
+    fn validates_dimension_and_range_limits() {
+        let mut sheet=Worksheet::new("Limits");
+        assert_eq!(sheet.set_row_height(1,f32::NAN),Err(FormulaError::InvalidDimension));
+        assert_eq!(sheet.set_column_width(1,10.0),Err(FormulaError::InvalidDimension));
+        assert_eq!(sheet.clear_range("A1","XFD1000000",false),Err(FormulaError::InvalidRange));
+    }
     #[test]
     fn arithmetic_obeys_precedence_and_parentheses() {
         let mut sheet = Worksheet::new("Sheet1");
