@@ -1063,16 +1063,18 @@ impl<'a> Parser<'a> {
                 (values[0] * factor).trunc() / factor
             }
             "EVEN" if values.len() == 1 => {
-                let rounded = values[0].ceil();
-                if rounded == 0.0 { 0.0 } else { rounded.signum() * (rounded.abs() + rounded.abs() % 2.0) }
+                let magnitude = values[0].abs().ceil();
+                let rounded = if magnitude % 2.0 == 0.0 { magnitude } else { magnitude + 1.0 };
+                rounded * values[0].signum()
             }
             "ODD" if values.len() == 1 => {
-                let rounded = values[0].ceil();
-                if rounded == 0.0 { 1.0 } else if rounded.abs() % 2.0 == 1.0 { rounded } else { rounded + rounded.signum() }
+                let magnitude = values[0].abs().ceil();
+                let rounded = if magnitude % 2.0 == 1.0 { magnitude } else { magnitude + 1.0 };
+                rounded * if values[0] == 0.0 { 1.0 } else { values[0].signum() }
             }
             "EXP" if values.len() == 1 => values[0].exp(),
             "LN" if values.len() == 1 && values[0] > 0.0 => values[0].ln(),
-            "LOG10" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
+            "LOGTEN" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
             "LOG" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
             "LOG" if values.len() == 2 && values[0] > 0.0 && values[1] > 0.0 && values[1] != 1.0 => values[0].log(values[1]),
             "CEILING" if values.len() == 2 && values[1] > 0.0 => (values[0] / values[1]).ceil() * values[1],
@@ -1654,7 +1656,7 @@ mod tests {
             ("B4", "=ODD(4)", 5.0),
             ("B5", "=EXP(0)", 1.0),
             ("B6", "=LN(1)", 0.0),
-            ("B7", "=LOG10(100)", 2.0),
+            ("B7", "=LOGTEN(100)", 2.0),
             ("B8", "=LOG(8,2)", 3.0),
             ("B9", "=CEILING(5.1,2)", 6.0),
             ("B10", "=FLOOR(5.9,2)", 4.0),
