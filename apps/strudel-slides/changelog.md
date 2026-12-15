@@ -1,3 +1,5 @@
+- Presentation file loading now passes the 50 MiB limit into the shared bounded reader, rejecting oversized files before allocating their contents; added a sparse-file regression test.
+
 - The interactive Add Slide action now handles the 1,000-slide resource ceiling and records undo state before mutating the presentation.
 
 ## 2026-12-15 — Presentation resource limits and canvas culling
