@@ -34,6 +34,13 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Test corrupted, read-only, interrupted and large workbook files.
 
 ## Phase 2 — Core spreadsheet engine
+- [ ] Enforce sparse storage: empty cells and unused rows/columns must allocate no cell records; million-row empty regions remain cheap.
+- [ ] Replace heap-allocated string cell keys with compact row/column coordinates where benchmarks confirm lower memory and lookup cost.
+- [ ] Virtualize rows and columns: allocate widgets and formatted display values only for the visible viewport plus bounded overscan.
+- [ ] Add a dependency graph and dirty-cell queue; editing one cell recalculates only affected formula dependants.
+- [ ] Cache formula results by cell revision and bound/evict calculated and formatted-value caches.
+- [ ] Use compact delta-based undo for edits, formatting and multi-cell operations; never clone the whole workbook per edit.
+- [ ] Parse large imports in bounded batches/streams with cancellation and explicit decompressed-size limits.
 - [x] Implement persistent cell formatting model (bold, italic, underline, text/fill colours and number formats) with backward-compatible decoding.
 - [x] Add row height/column width metadata, hide/show rows and columns, and bounded range clearing/sorting.
 - [ ] Implement row/column insertion and deletion, borders, alignment and conditional formatting.
@@ -60,6 +67,9 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Charts, print setup and PDF export.
 
 ## Phase 4 — Advanced analysis and compatibility
+- [ ] Benchmark blank workbook, million-row sparse sheet, 100k populated cells, formula-heavy workbook, large sort/filter and close/release.
+- [ ] Enforce the shared RAM, recalculation-latency, scroll-frame and idle-CPU budgets on low-memory hardware.
+- [ ] Ensure closing a workbook releases formula graphs, import buffers and workbook-specific caches.
 - [ ] Pivot-style summaries and advanced chart editing.
 - [ ] External data import from local files.
 - [ ] Advanced formula compatibility and calculation performance.
