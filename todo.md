@@ -184,5 +184,6 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Remove one unnecessary full-document clone during StrudelText startup and account text buffer capacity rather than logical length in undo estimates.
 - [x] Bound StrudelSheets undo and redo histories by both 500 operations and an 8 MiB estimated retained-data budget.
 - [x] Prevalidate TSV paste bounds before mutation and trim spreadsheet history once per paste batch rather than once per cell.
-- [x] Bound StrudelSlides snapshot undo history by 50 steps and 64 MiB estimated retained presentation data.
+- [x] Bound StrudelSlides snapshot undo history by 50 steps and 64 MiB estimated retained presentation data; skip oversized snapshots before cloning.
+- [x] Virtualize the slide navigation list so only visible slide rows are built for large decks.
 - [x] Expose lightweight model/undo diagnostics in app status bars without scanning whole workbooks or presentations every UI frame.
