@@ -20,7 +20,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Test corrupted, read-only, interrupted and large workbook files.
 
 ## Phase 2 — Core spreadsheet engine
-- [ ] Implement cells, ranges, rows, columns and styles.
+- [x] Implement persistent cell formatting model (bold, italic, underline, text/fill colours and number formats) with backward-compatible decoding.\n- [x] Add row height/column width metadata, hide/show rows and columns, and bounded range clearing/sorting.\n- [ ] Implement row/column insertion and deletion, borders, alignment and conditional formatting.
 - [x] Add initial editable grid, cell selection and 12-column/40-row viewport.
 - [ ] Add range selection and robust multi-cell clipboard integration (single-cell copy, TSV paste and basic navigation are implemented; verification pending).
 - [x] Add cell-level undo/redo command history to the grid editor.
@@ -34,10 +34,10 @@ Follow this order: first make the application start and load correctly, then pro
 
 ## Phase 3 — Everyday spreadsheet workflows
 - [ ] Relative, absolute and mixed references.
-- [ ] Add logical, text, date/time and lookup functions; common math/statistical functions SUM, AVERAGE, MIN, MAX, COUNT, ABS, ROUND, SQRT and POWER are implemented with tests pending.
-- [ ] Number formats, borders, fills, alignment and conditional formatting.
+- [ ] Add logical, text, date/time and lookup functions; common math/statistical functions SUM, AVERAGE, MIN, MAX, COUNT, MEDIAN, PRODUCT, ABS, INT, MOD, ROUND, SQRT and POWER are implemented with regression tests pending.
+- [x] Add number formats, text/fill colours and basic font emphasis.\n- [ ] Add borders, alignment and conditional formatting.
 - [ ] Add row/column operations and freeze panes (multiple-sheet add, rename and removal controls are implemented; verification pending).
-- [ ] Sorting, filtering, tables, named ranges and data validation.
+- [x] Add bounded stable range sorting by numeric, text or evaluated formula values.\n- [ ] Add filter views, tables, named ranges and data validation.
 - [ ] Verify CSV import/export tests; implement XLSX/ODS support.
 - [ ] Charts, print setup and PDF export.
 
@@ -60,3 +60,4 @@ Formula results must be deterministic and tested. Never display a successful cal
 - CSV import/export toolbar actions for the active worksheet; importing is blocked while unsaved workbook changes exist.
 - [ ] Verify keyboard shortcuts, formula bar, range functions, TSV clipboard, recent-file actions and worksheet lifecycle on a compiled build.
 - [ ] Verify selected-cell block viewport, formula/name-box focus commits and formula refresh when switching worksheets.
+\n## Additional implementation in the current development branch (verification pending)\n- Cell formatting and row/column layout settings are serialized with the workbook; old workbook files default missing style/layout fields safely.\n- The grid now applies hidden row/column state, custom dimensions and cell text/fill colours. Number formats affect the selected-cell value display.\n- Added bounded range sorting and clearing operations; sort keys can use evaluated formula results. Full range selection, filter views and multi-cell undo remain open work.\n
