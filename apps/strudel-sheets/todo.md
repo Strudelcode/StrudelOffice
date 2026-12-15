@@ -121,3 +121,8 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Rewire formula dependency edges for changed formulas and invalidate the union of affected dependants once per batch.
 - [x] Route TSV paste through the batch API, append undo entries in one pass and cap clipboard input at 4 MiB before parsing.
 - [ ] Add a cancellable background calculation scheduler and benchmark 10k-cell paste/recalculation on real builds.
+
+
+## Background resource policy
+- [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
+- [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
