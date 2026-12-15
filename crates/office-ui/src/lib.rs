@@ -10,6 +10,19 @@ use crate::runtime::{AppPaths, AppSettings, Language, StartupReport, ThemeMode};
 use crate::recent::RecentFiles;
 
 
+/// Returns true when the native window is not in the foreground.
+///
+/// The document model remains resident so restoring the window is immediate,
+/// but app update logic (render preparation, deferred statistics, autosave
+/// timers and future background jobs) must stop for this frame. egui/eframe
+/// already skips painting invisible viewports; this also stops our app logic.
+pub fn should_suspend_background_work(context: &egui::Context) -> bool {
+    context.input(|input| {
+        let viewport = input.viewport();
+        viewport.visible() == Some(false) || viewport.focused == Some(false)
+    })
+}
+
 pub fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
     let visuals = match mode {
         ThemeMode::System => egui::Visuals::default(),
@@ -239,6 +252,9 @@ impl OfficeShell {
 
 impl eframe::App for OfficeShell {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if should_suspend_background_work(ctx) {
+            return;
+        }
         let copy = Copy::for_locale(self.locale);
         let accent = self.kind.accent_color();
         let old_settings = self.settings.clone();
