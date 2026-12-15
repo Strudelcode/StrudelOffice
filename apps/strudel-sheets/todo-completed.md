@@ -10,3 +10,8 @@
 - Added an 8 MiB estimated retained-data budget to the existing 500-operation undo/redo history.
 - TSV paste validates the entire destination rectangle before changing any cells.
 - TSV paste now trims history once per batch instead of rescanning history for each pasted cell.
+
+## 2026-12-15 — Compact worksheet storage
+- Replaced in-memory string cell keys with compact `(row, column)` coordinates, reducing per-cell key allocation and comparison overhead.
+- Preserved the existing address-based JSON representation and duplicate-address validation during deserialization.
+- Added regression coverage for address-format compatibility and coordinate round trips.
