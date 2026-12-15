@@ -1,3 +1,10 @@
+## 2026-12-15 — Trigonometry and combinatorics
+- Added PI, RADIANS, DEGREES, SIN/COS/TAN, ASIN/ACOS/ATAN/ATAN2 and hyperbolic SINH/COSH/TANH functions.
+- Added FACT (bounded to the finite f64 factorial domain), GCD, LCM, COMBIN and PERMUT with integer/domain guards.
+- Formula names may now contain digits after their leading letters, enabling standard `LOG10(...)` while keeping cell references such as `A10` unambiguous.
+- Corrected SIGN(0) to return zero and added negative EVEN/ODD regression cases.
+- Regression tests authored; not executed.
+
 ## 2026-12-15 — Expanded spreadsheet calculation functions
 - Added bounded scalar math functions SIGN, TRUNC, EVEN, ODD, EXP, LN, LOGTEN and LOG, plus CEILING/FLOOR with explicit positive-significance rules.
 - Added population/sample variance and standard deviation functions (VARP, STDEVP, VAR, STDEV).
