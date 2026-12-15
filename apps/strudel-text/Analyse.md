@@ -74,7 +74,7 @@ Save through a temporary file in the destination directory; preserve the in-memo
 
 Performance work must cover short letters, long reports, image-heavy documents, large tables and complex imported files. Pagination should be incremental where possible and typing must remain responsive. Avoid whole-document work on every keystroke: use a rope/piece-table text buffer, incremental line layout and pagination invalidation, viewport-based rendering, cached statistics, command/delta-based undo and explicit memory budgets. Keep semantic document data independent from render caches so caches can be discarded and rebuilt.
 
-The current editor has begun applying these principles: undo snapshots are coalesced until a 450 ms typing pause and capped by both 100 snapshots and a 32 MiB estimated history budget; word/character/line counts are recalculated after a 250 ms idle interval rather than on every frame. Dirty documents are also written to a local recovery file on a two-second cadence, and the next launch offers recovery or discard. Recent documents can be reopened from the File workspace, with unsaved-change protection. This reduces some repeated work and protects against interrupted sessions, but the current egui multiline editor still owns and lays out a contiguous String; it is not yet a rope-backed virtualized editor and no measured RAM/latency claim is made.
+The current editor has begun applying these principles: undo snapshots are coalesced until a 450 ms typing pause and capped by both 100 snapshots and a 32 MiB estimated history budget; word/character/line counts are recalculated after a 250 ms idle interval rather than on every frame. Recovery is now event-driven: one atomic snapshot is written after an edit burst, then no further write occurs until content changes again. Failed writes back off for 10 seconds. Undo and redo also schedule recovery. The app no longer requests periodic repaints merely because the document remains dirty. Recent documents can be reopened from the File workspace, with unsaved-change protection. This reduces some repeated work and protects against interrupted sessions, but the current egui multiline editor still owns and lays out a contiguous String; it is not yet a rope-backed virtualized editor and no measured RAM/latency claim is made.
 
 ## 6. Milestones
 
@@ -119,3 +119,10 @@ Performance release gates: benchmark empty app, blank page, 1/100/500-page files
 - The direct `Document::decode` API now enforces the same 25 MiB byte ceiling as file loading, preventing callers from bypassing the import guard.
 - HTML export writes escaped text incrementally in an 8 KiB scratch buffer to an atomic temporary file. The previous implementation materialized a complete escaped body and then a second formatted HTML string, which could multiply peak memory for large documents.
 - The editor still uses a contiguous `String` with egui `TextEdit`; rope/piece-table storage, incremental statistics and page layout are not implemented yet.
+
+
+## Implementation update — 2026-12-15 — Idle-work correction
+- Removed the permanent 150 ms repaint loop for any dirty document. The UI schedules frames only while deferred history, statistics or recovery work is pending.
+- Recovery snapshots are written once per changed edit burst after a 1.5-second idle period. An unchanged dirty document is not rewritten periodically; failed I/O attempts use a 10-second backoff.
+- Undo/redo mark recovery pending, while new/open/recover/save clear or reset the pending state appropriately.
+- Regression tests cover debounce, one-write-per-burst and failed-write backoff; tests have not been executed.
