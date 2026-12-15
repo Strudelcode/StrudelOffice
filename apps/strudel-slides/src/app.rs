@@ -671,7 +671,7 @@ impl eframe::App for SlidesApp {
                     // Objects fully outside the slide canvas are not interactive
                     // or painted. The semantic object remains in the model and can
                     // be moved back onto the slide through the inspector.
-                    if !rect.intersects(canvas) {
+                    if !rect.intersects(canvas) || !rect.intersects(ui.clip_rect()) {
                         continue;
                     }
                     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -709,7 +709,7 @@ impl eframe::App for SlidesApp {
                             painter.circle_stroke(rect.center(), rect.width().min(rect.height()) / 2.0, egui::Stroke::new(outline_width * scale, parse_color(outline)));
                         }
                         SlideObject::Image { alt_text, .. } => {
-                            painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("Image: {alt_text}"), egui::FontId::proportional(16.0), egui::Color32::DARK_GRAY);
+                            painter.text(rect.center(), egui::Align2::CENTER_CENTER, alt_text, egui::FontId::proportional(16.0), egui::Color32::DARK_GRAY);
                         }
                     }
                     if self.selected_objects.contains(&object.id) || self.selected_object == Some(object.id) {
