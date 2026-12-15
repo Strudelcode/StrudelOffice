@@ -304,7 +304,10 @@ impl SheetsApp {
 
     fn cell_value_label(&self) -> String {
         match self.workbook.active_sheet().value(&self.address()) {
-            Ok(CellValue::Number(value)) => {\n                let format = self.workbook.active_sheet().format(&self.address()).unwrap_or_default().number_format;\n                format_cell_number(value, format)\n            },
+            Ok(CellValue::Number(value)) => {
+                let format = self.workbook.active_sheet().format(&self.address()).unwrap_or_default().number_format;
+                format_cell_number(value, format)
+            },
             Ok(CellValue::Text(value)) => value,
             Err(FormulaError::DivisionByZero) => "#DIV/0!".into(),
             Err(FormulaError::CircularReference) => "#CIRCULAR!".into(),
@@ -676,7 +679,17 @@ fn parse_hex_color(value: &str) -> Option<egui::Color32> {
     Some(egui::Color32::from_rgb(red, green, blue))
 }
 
-fn format_cell_number(value: f64, format: NumberFormat) -> String {\n    match format {\n        NumberFormat::General => format_number(value),\n        NumberFormat::Integer => format!("{value:.0}"),\n        NumberFormat::Decimal2 => format!("{value:.2}"),\n        NumberFormat::Percent => format!("{:.2}%", value * 100.0),\n        NumberFormat::Currency => format!("€{value:.2}"),\n    }\n}\n\nfn format_number(value: f64) -> String {
+fn format_cell_number(value: f64, format: NumberFormat) -> String {
+    match format {
+        NumberFormat::General => format_number(value),
+        NumberFormat::Integer => format!("{value:.0}"),
+        NumberFormat::Decimal2 => format!("{value:.2}"),
+        NumberFormat::Percent => format!("{:.2}%", value * 100.0),
+        NumberFormat::Currency => format!("€{value:.2}"),
+    }
+}
+
+fn format_number(value: f64) -> String {
     if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
 }
 
