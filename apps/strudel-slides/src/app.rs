@@ -356,13 +356,21 @@ impl eframe::App for SlidesApp {
         egui::SidePanel::left("slide_thumbnails").default_width(170.0).resizable(true).show(ctx, |ui| {
             ui.heading("Slides");
             ui.separator();
-            for (index, slide) in self.presentation.slides.iter().enumerate() {
-                let selected = self.presentation.active_slide == index;
-                if ui.selectable_label(selected, format!("{:02}  {}", index + 1, slide.title)).clicked() {
-                    self.presentation.active_slide = index;
-                    self.selected_object = None;
-                }
-            }
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(
+                ui,
+                28.0,
+                self.presentation.slides.len(),
+                |ui, visible_rows| {
+                    for index in visible_rows {
+                        let slide = &self.presentation.slides[index];
+                        let selected = self.presentation.active_slide == index;
+                        if ui.selectable_label(selected, format!("{:02}  {}", index + 1, slide.title)).clicked() {
+                            self.presentation.active_slide = index;
+                            self.selected_object = None;
+                        }
+                    }
+                },
+            );
         });
 
         if let Some(selected_id) = self.selected_object {
