@@ -639,6 +639,13 @@ mod tests {
         assert!(sheet.format("A3").unwrap().bold); assert_eq!(sheet.clear_range("A2","B3",false).unwrap(),4);
     }
     #[test]
+    fn rejects_invalid_cell_colour_values() {
+        let mut sheet=Worksheet::new("Style");
+        let bad=CellFormat { fill_color: Some("not-a-colour".into()), ..Default::default() };
+        assert_eq!(sheet.set_format("A1",bad),Err(FormulaError::InvalidFormat));
+    }
+
+    #[test]
     fn validates_dimension_and_range_limits() {
         let mut sheet=Worksheet::new("Limits");
         assert_eq!(sheet.set_row_height(1,f32::NAN),Err(FormulaError::InvalidDimension));
