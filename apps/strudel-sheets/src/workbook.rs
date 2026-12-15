@@ -358,7 +358,7 @@ impl std::fmt::Display for FormulaError {
             Self::Value => "formula requires numeric cell values",
             Self::InvalidDimension => "row height or column width is outside the supported range",
             Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
-            Self::InvalidFormat => "cell colour must use the #RRGGBB format",\n            Self::InvalidFormat => "cell colour must use the #RRGGBB format",
+            Self::InvalidFormat => "cell colour must use the #RRGGBB format",
         };
         f.write_str(message)
     }
