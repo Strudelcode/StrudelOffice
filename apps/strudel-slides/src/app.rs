@@ -1,4 +1,4 @@
-use crate::presentation::{ObjectAlignment, PositionedObject, Presentation, Rect, Size, SlideObject};
+use crate::presentation::{ObjectAlignment, PositionedObject, Presentation, Rect, Size, SlideObject, MAX_OBJECT_TEXT_BYTES};
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -547,7 +547,12 @@ impl eframe::App for SlidesApp {
                     match &mut object.object {
                         SlideObject::TextBox { text, font_size, bold, italic } => {
                             ui.label("Text");
-                            changed |= ui.text_edit_multiline(text).changed();
+                            let text_changed = ui.text_edit_multiline(text).changed();
+                            if text.len() > MAX_OBJECT_TEXT_BYTES {
+                                truncate_to_byte_limit(text, MAX_OBJECT_TEXT_BYTES);
+                                self.status = "Text object reached the 1 MiB safety limit".into();
+                            }
+                            changed |= text_changed;
                             ui.horizontal(|ui| {
                                 ui.label("Font size");
                                 changed |= ui.add(egui::Slider::new(font_size, 8.0..=120.0)).changed();
@@ -567,8 +572,16 @@ impl eframe::App for SlidesApp {
                         SlideObject::Image { source, alt_text } => {
                             ui.label("Image source");
                             changed |= ui.text_edit_singleline(source).changed();
+                            if source.len() > 16_384 {
+                                truncate_to_byte_limit(source, 16_384);
+                                self.status = "Image source reached the 16 KiB safety limit".into();
+                            }
                             ui.label("Alternative text");
                             changed |= ui.text_edit_singleline(alt_text).changed();
+                            if alt_text.len() > 4_096 {
+                                truncate_to_byte_limit(alt_text, 4_096);
+                                self.status = "Alternative text reached the 4 KiB safety limit".into();
+                            }
                         }
                     }
                     property_changed = changed;
@@ -616,6 +629,10 @@ impl eframe::App for SlidesApp {
             ui.horizontal(|ui| {
                 ui.label("Slide title");
                 changed |= ui.text_edit_singleline(&mut slide.title).changed();
+            if slide.title.len() > 4_096 {
+                truncate_to_byte_limit(&mut slide.title, 4_096);
+                self.status = "Slide title reached the 4 KiB safety limit".into();
+            }
                 ui.separator();
                 ui.label("Background");
                 changed |= ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut slide.background).hint_text("#FFFFFF")).changed();
@@ -627,6 +644,10 @@ impl eframe::App for SlidesApp {
             });
             ui.label("Speaker notes");
             changed |= ui.add(egui::TextEdit::multiline(&mut slide.notes).desired_rows(3).hint_text("Notes for the presenter…")).changed();
+            if slide.notes.len() > MAX_OBJECT_TEXT_BYTES {
+                truncate_to_byte_limit(&mut slide.notes, MAX_OBJECT_TEXT_BYTES);
+                self.status = "Speaker notes reached the 1 MiB safety limit".into();
+            }
             metadata_changed = changed;
         });
         if metadata_changed {
@@ -769,6 +790,14 @@ impl eframe::App for SlidesApp {
             });
         });
     }
+}
+
+
+fn truncate_to_byte_limit(value: &mut String, limit: usize) {
+    if value.len() <= limit { return; }
+    let mut boundary = limit;
+    while !value.is_char_boundary(boundary) { boundary -= 1; }
+    value.truncate(boundary);
 }
 
 fn parse_color(value: &str) -> egui::Color32 {
