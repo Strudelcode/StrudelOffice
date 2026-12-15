@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(b.piece_count(), 0);
     }
     #[test] fn append_and_delete_keep_adjacent_pieces_coalesced() {
-        let mut b = TextBuffer::new("base");
+        let mut b = TextBuffer::new("base").unwrap();
         for _ in 0..100 { let end = b.len_bytes(); b.insert(end, "x").unwrap(); }
         assert!(b.piece_count() <= 2);
         b.delete(4..b.len_bytes()).unwrap();
@@ -442,7 +442,7 @@ mod tests {
     } 
     #[test]
     fn command_history_undoes_and_redoes_only_changed_ranges() {
-        let mut buffer = TextBuffer::new("Hello");
+        let mut buffer = TextBuffer::new("Hello").unwrap();
         let mut history = TextHistory::default();
         history.apply(&mut buffer, 5..5, " world", 1.0).unwrap();
         history.apply(&mut buffer, 0..5, "Hi", 2.0).unwrap();
