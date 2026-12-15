@@ -244,22 +244,39 @@ impl SheetsApp {
             return;
         }
 
-        // A paste is one bounded batch: do not repeatedly rescan and trim the
-        // history while inserting thousands of individual cells.
+        // Parse and validate the whole clipboard batch before mutating the
+        // workbook. Formula dependants are invalidated once for the complete
+        // range, and undo entries are appended in one bounded pass.
         let start_row = self.selected_cell.0;
         let start_column = self.selected_cell.1;
+        let sheet_index = self.workbook.active_sheet;
+        let mut writes = Vec::with_capacity(cell_count);
+        let mut edits = Vec::with_capacity(cell_count);
         for (row_offset, row) in rows.into_iter().enumerate() {
             for (column_offset, value) in row.into_iter().enumerate() {
-                self.set_input_inner(
+                let address = cell_address(
                     start_row + row_offset as u32,
                     start_column + column_offset as u32,
-                    value,
-                    false,
                 );
+                let after = parse_input(value);
+                let before = self.workbook.sheets[sheet_index]
+                    .input(&address).unwrap_or(CellInput::Blank);
+                if before != after {
+                    writes.push((address.clone(), after.clone()));
+                    edits.push(CellEdit { sheet: sheet_index, address, before, after });
+                }
             }
         }
-        self.trim_history();
-        self.status = format!("Pasted {cell_count} cells");
+        match self.workbook.sheets[sheet_index].set_many(writes) {
+            Ok(changed) => {
+                self.undo.extend(edits);
+                self.redo.clear();
+                self.trim_history();
+                self.dirty |= changed > 0;
+                self.status = format!("Pasted {changed} changed cells");
+            }
+            Err(error) => self.status = format!("Paste rejected: {error}"),
+        }
     }
 
     fn undo_edit(&mut self) {
