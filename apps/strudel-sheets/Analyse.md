@@ -1,4 +1,10 @@
 
+## Implementation update — 2026-12-15 — Incremental formula dependencies
+- Added an in-memory reverse dependency graph per worksheet. Direct references and bounded range references are expanded into dependency edges; editing a source cell walks only its dependent formula chain and removes those formula results from the cache.
+- Unrelated cached formula results remain intact. Formula edits remove old edges and install new edges. Sort and range-clear operations rebuild the graph after their bulk mutations; decode and clone rebuild disposable graph state rather than serializing it.
+- The graph is limited to 250,000 edges and each expanded range to 10,000 cells. If extraction is unsupported or limits are exceeded, the graph is discarded and the engine deliberately falls back to full cache invalidation. This prioritizes correctness over partial dependency tracking.
+- This is targeted cache invalidation, not yet a full spreadsheet calculation scheduler: formula parsing still occurs on cache misses, recalculation is synchronous, and formula dependency graph memory/latency still needs benchmarking.
+
 ## Implementation update — 2026-12-15 — Formula result cache
 - Formula results are cached per worksheet in a disposable, non-serialized cache capped at 4,096 numeric entries.
 - Cell input edits, range clearing and sorting invalidate the cache; formatting changes do not trigger unnecessary recalculation.
