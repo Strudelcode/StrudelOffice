@@ -99,3 +99,13 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Add a bounded, non-serialized numeric formula-result cache (4,096 entries) with invalidation after cell edits, range clears and sorting.
 - [ ] Replace whole-sheet cache invalidation with a dependency graph and dirty-cell propagation.
 - [ ] Add cache hit/miss and recalculation timing diagnostics plus large formula-chain benchmarks.
+
+## 2026-12-15 — Incremental formula engine progress
+- [x] Add a disposable numeric formula-result cache with a 4,096-entry cap.
+- [x] Build forward/reverse formula dependency maps for direct references and bounded ranges.
+- [x] Invalidate only transitive formula dependants after a cell edit; preserve unrelated cached results.
+- [x] Rewire dependency edges after formula edits and rebuild after sort, clear, clone and decode.
+- [x] Bound dependency storage to 250,000 edges and fall back to safe whole-sheet invalidation when extraction is unsupported or too large.
+- [ ] Replace synchronous recursive evaluation with a cancellable, budgeted calculation scheduler.
+- [ ] Add a compiled formula AST cache and locale-aware formula syntax.
+- [ ] Benchmark formula chains, large ranges, graph memory, recalculation latency and high-fan-out edits on real builds.
