@@ -52,3 +52,21 @@ Support English, German and Italian, with locale-aware date/number display and c
 ## Current status
 
 Only the initial shared application shell exists. No real spreadsheet grid, workbook model, formula engine or file-format adapter is implemented. Do not mark target features complete until they work end-to-end and are tested.
+
+
+## Mandatory low-memory implementation contract
+
+A spreadsheet must scale by populated data, not by the theoretical size of its grid. The suite-wide target for a blank workbook is at or below 20 MiB incremental memory over the empty app baseline.
+
+Implementation requirements:
+- Use sparse storage: empty cells, unused rows and unused columns must not allocate cell objects.
+- Use compact numeric coordinates and intern/share repeated style data where measurements justify it; avoid per-cell heap strings for addresses and duplicate style objects.
+- Virtualize the grid: create widgets and calculate display values only for visible rows/columns plus bounded overscan.
+- Maintain a dependency graph and dirty-cell queue. Editing one input must recalculate only affected formulas, not the entire workbook.
+- Cache formula results and formatted display values by cell revision; bound caches and invalidate only changed dependants.
+- Keep recalculation deterministic, cancellable and scheduled in bounded background batches for large workbooks.
+- Use compact range/row/column operations and delta-based undo; do not clone entire workbooks for each edit.
+- Parse/import large CSV/XLSX/ODS data in streaming or bounded batches; never load unbounded decompressed content.
+- Release workbook caches, formula graph memory and temporary import buffers when a workbook closes.
+
+Performance release gates: benchmark blank workbook, million-row sparse sheet, 100k populated cells, formula-heavy workbook, large sort/filter, scrolling, recalculation, save and close. Record RAM, allocations, recalculation time, p95 frame time and idle CPU. Current prototypes are not considered compliant until measured.
