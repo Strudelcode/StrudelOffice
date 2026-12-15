@@ -73,12 +73,16 @@ impl SheetsApp {
         match crate::csv::import_csv(&path, &name) {
             Ok(sheet) => {
                 let active = self.workbook.active_sheet;
-                self.workbook.sheets[active] = sheet;
-                self.undo.clear();
-                self.redo.clear();
-                self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
-                self.dirty = true;
-                self.status = format!("Imported {}", path.display());
+                match self.workbook.replace_sheet(active, sheet) {
+                    Ok(()) => {
+                        self.undo.clear();
+                        self.redo.clear();
+                        self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+                        self.dirty = true;
+                        self.status = format!("Imported {}", path.display());
+                    }
+                    Err(error) => self.status = format!("CSV import rejected: {error}"),
+                }
             }
             Err(error) => self.status = format!("CSV import failed: {error}"),
         }
