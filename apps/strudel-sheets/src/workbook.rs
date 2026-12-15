@@ -99,6 +99,13 @@ impl Worksheet {
             .saturating_add(self.column_widths.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()));
         bytes = bytes.saturating_add(self.formula_cache.borrow().len().saturating_mul(std::mem::size_of::<(CellCoord, f64)>() + 3 * std::mem::size_of::<usize>()));
+        let dependency_edges = self.dependencies.borrow().values().map(Vec::len).sum::<usize>();
+        let reverse_edges = self.dependants.borrow().values().map(HashSet::len).sum::<usize>();
+        bytes = bytes
+            .saturating_add(self.dependencies.borrow().len().saturating_mul(std::mem::size_of::<(CellCoord, Vec<CellCoord>)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(dependency_edges.saturating_mul(std::mem::size_of::<CellCoord>()))
+            .saturating_add(self.dependants.borrow().len().saturating_mul(std::mem::size_of::<(CellCoord, HashSet<CellCoord>)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(reverse_edges.saturating_mul(std::mem::size_of::<CellCoord>() + 3 * std::mem::size_of::<usize>()));
         for cell in self.cells.values() {
             bytes = bytes.saturating_add(match &cell.input {
                 CellInput::Text(value) | CellInput::Formula(value) => value.capacity(),
@@ -1059,6 +1066,45 @@ mod tests {
         assert_eq!(restored.active_sheet().value("B1").unwrap(), CellValue::Number(3.0));
         restored.active_sheet_mut().set("A1", CellInput::Number(8.0)).unwrap();
         assert_eq!(restored.active_sheet().value("B1").unwrap(), CellValue::Number(9.0));
+    }
+
+    #[test]
+    fn changing_formula_definition_rewires_dependencies() {
+        let mut sheet = Worksheet::new("Rewire");
+        sheet.set("A1", CellInput::Number(2.0)).unwrap();
+        sheet.set("Z1", CellInput::Number(10.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(3.0));
+        sheet.set("B1", CellInput::Formula("=Z1+1".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(11.0));
+
+        sheet.set("A1", CellInput::Number(99.0)).unwrap();
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+        sheet.set("Z1", CellInput::Number(20.0)).unwrap();
+        assert!(!sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(21.0));
+    }
+
+    #[test]
+    fn unsupported_dependency_syntax_falls_back_to_safe_full_invalidation() {
+        let mut sheet = Worksheet::new("Fallback");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(2.0));
+        sheet.set("C1", CellInput::Formula("=XFE1+1".into())).unwrap();
+        assert!(!sheet.graph_complete.get());
+        assert!(sheet.formula_cache.borrow().is_empty());
+        sheet.set("A1", CellInput::Number(5.0)).unwrap();
+        assert!(sheet.formula_cache.borrow().is_empty());
+    }
+
+    #[test]
+    fn dependency_graph_memory_is_included_in_model_estimate() {
+        let mut sheet = Worksheet::new("Accounting");
+        let without_formula = sheet.estimated_heap_bytes();
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert!(sheet.estimated_heap_bytes() > without_formula);
     }
 
     #[test]
