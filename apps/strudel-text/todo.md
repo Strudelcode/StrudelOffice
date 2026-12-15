@@ -1,5 +1,19 @@
 # StrudelText TODO
 
+## Mandatory performance and memory requirements
+
+These requirements apply to every feature in StrudelText; they are not optional future polish. Follow the suite-wide budgets and rules in the root ARCHITECTURE.md. A blank app/document must remain lightweight, and a powerful feature must not require loading or recalculating the entire file.
+
+- [ ] Measure empty-app and blank-document memory before adding more UI or default resources; keep the blank document within the shared 20 MiB incremental target.
+- [ ] Keep the semantic model independent from rendering/layout caches; all caches must be disposable, revision-keyed and strictly bounded.
+- [ ] Render only visible content plus small overscan; large files must not create one UI object/widget per off-screen item.
+- [ ] Never deep-clone the whole document/model on a keystroke, selection change, frame or ordinary edit.
+- [ ] Use incremental commands/deltas for undo; enforce byte budgets as well as item-count limits.
+- [ ] Move expensive work off the UI thread with cancellation, bounded queues and progress reporting.
+- [ ] Add small/medium/large fixtures, peak/idle memory benchmarks, frame-time checks and memory-release tests.
+- [ ] Verify memory is released or caches are trimmed after closing a document and switching to a smaller one.
+- [ ] Keep optional resources lazy-loaded; do not preload large fonts, images, previews or format adapters without need.
+
 Follow this order. StrudelText must first start reliably, load its resources and protect files before advanced Word-style editing is added.
 
 ## Phase 0 — App startup and loading
@@ -32,7 +46,8 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [x] Add bounded undo/redo history with typing coalescing and memory budget.
 - [x] Add literal find/replace with undo support.
 - [x] Add platform-aware save/open/new/find keyboard shortcuts.
-- [x] Add undoable whole-document case conversion and whitespace cleanup tools.\n- [x] Add alphabetical line sorting, duplicate-line removal and line numbering with final-newline preservation.
+- [x] Add undoable whole-document case conversion and whitespace cleanup tools.
+- [x] Add alphabetical line sorting, duplicate-line removal and line numbering with final-newline preservation.
 - [x] Add paragraph, non-whitespace character and estimated reading-time statistics.
 - [ ] Add independent cursor and selection model.
 - [ ] Add keyboard navigation, selection, clipboard and multi-cursor-safe editing commands.
@@ -40,12 +55,16 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [ ] Add robust large-document tests and performance baselines.
 
 ## Phase 3 — Word document engine
-- [ ] Replace contiguous text buffer with rope/piece-table storage.
+- [ ] Replace contiguous text buffer with rope/piece-table storage; edits must touch only affected chunks and must not allocate/copy the full document.
+- [ ] Replace full-document undo snapshots with compact edit transactions/deltas and a strict byte budget.
+- [ ] Add incremental word/character/paragraph statistics rather than rescanning the entire document after edits.
 - [ ] Add structured paragraphs, text runs and character/paragraph styles.
 - [ ] Add selection-aware bold, italic, underline, color and font-family commands.
 - [ ] Add named styles, style inheritance, headings and theme fonts.
 - [ ] Add bullets, numbering, indentation, tabs and paragraph spacing.
-- [ ] Add incremental line layout and viewport-based rendering.
+- [ ] Add incremental line layout and viewport-based rendering; retain layout only for visible pages plus bounded overscan.
+- [ ] Invalidate only affected paragraphs/pages after a local edit; avoid repaginating the entire document while typing.
+- [ ] Add lazy image decode, bounded font/layout caches and memory-pressure eviction.
 - [ ] Add real pagination, page breaks, rulers and multi-page navigation.
 - [ ] Add headers, footers and page numbering.
 
@@ -69,9 +88,13 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [ ] Add offline spell-check dictionaries.
 - [ ] Add templates, themes and document inspector.
 - [ ] Complete accessibility and keyboard-only audit.
-- [ ] Benchmark 1-page, 100-page and 500-page documents.
+- [ ] Benchmark empty app, blank document, 1-page, 100-page and 500-page documents; enforce the shared memory budgets.
+- [ ] Benchmark typing, scrolling, selection, find/replace, open/save and close/release on low-memory hardware.
+- [ ] Add a regression test proving typing in a large document does not clone or traverse the full document.
 - [ ] Complete en/de/it localization and feature documentation.
 
 ## Acceptance rule
 A task is complete only when it works in the running app, persists through save/reopen, has en/de/it strings where user-facing, handles errors and has automated regression coverage.
-\n## Additional implementation in the current development branch (verification pending)\n- Added A–Z line sorting, duplicate-line removal and line numbering to the Review cleanup tools. These operations use the existing bounded undo/history path.\n
+
+## Additional implementation in the current development branch (verification pending)
+- Added A–Z line sorting, duplicate-line removal and line numbering to the Review cleanup tools. These operations use the existing bounded undo/history path.
