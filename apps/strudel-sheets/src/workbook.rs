@@ -558,7 +558,7 @@ impl Workbook {
         }
         let mut additional = 0usize;
         for (coordinate, input) in &prepared {
-            if !sheet.cells.contains_key(coordinate) && *input != CellInput::Blank {
+            if !sheet.cells.contains_key(coordinate) && input != &CellInput::Blank {
                 additional = additional.saturating_add(1);
             }
         }
