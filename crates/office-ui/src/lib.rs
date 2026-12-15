@@ -15,11 +15,12 @@ use crate::recent::RecentFiles;
 /// The document model remains resident so restoring the window is immediate,
 /// but app update logic (render preparation, deferred statistics, autosave
 /// timers and future background jobs) must stop for this frame. egui/eframe
-/// already skips painting invisible viewports; this also stops our app logic.
+/// already skips painting minimized viewports; this also stops our app logic.
 pub fn should_suspend_background_work(context: &egui::Context) -> bool {
     context.input(|input| {
         let viewport = input.viewport();
-        viewport.visible() == Some(false) || viewport.focused == Some(false)
+        viewport.minimized == Some(true) || viewport.occluded == Some(true)
+            || viewport.focused == Some(false)
     })
 }
 
