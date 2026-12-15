@@ -52,3 +52,5 @@
 - Added tests for direct decode limits, sparse default formatting and cell-cap rejection. Tests are not yet executed.
 
 - Follow-up: workbook-level setters now enforce the total populated-cell budget across all worksheets. Single-cell edits, paste, undo/redo and formatting use the guarded API; batch capacity checks account for cells removed in the same atomic operation.
+
+- Source review found and fixed literal `\\n` sequences in two Rust code blocks (cell-value formatting and number-format rendering) that were not valid source newlines.
