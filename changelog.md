@@ -73,3 +73,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Automated tests were added for recent history, workbook formulas/serialization/persistence and presentation model/persistence; CI execution is currently not providing usable runner results.
 - Added native workbook and presentation shortcuts (Ctrl/Cmd+N, O, S, Shift+S); added undo coverage for slide inspector and metadata edits.
 - Hardened workbook decoding against out-of-range/duplicate normalized cell addresses and oversized formulas.
+
+
+## 2026-12-15 — Foreground/background resource governance
+- Added one shared Rust lifecycle gate for all three apps and the shared shell.
+- Minimized, fully occluded or unfocused windows now return before document statistics, recovery scheduling, UI construction or other app update work.
+- No periodic repaint is requested while backgrounded; native restore/focus input wakes the app and the already-resident document model is rendered immediately.
+- Kept canonical document state and unsaved edits resident to avoid reload delays and data loss. Disposable cache eviction and pausing future worker queues remain integration points for when those systems exist.
