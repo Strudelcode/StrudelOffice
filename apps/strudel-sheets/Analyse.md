@@ -70,3 +70,10 @@ Implementation requirements:
 - Release workbook caches, formula graph memory and temporary import buffers when a workbook closes.
 
 Performance release gates: benchmark blank workbook, million-row sparse sheet, 100k populated cells, formula-heavy workbook, large sort/filter, scrolling, recalculation, save and close. Record RAM, allocations, recalculation time, p95 frame time and idle CPU. Current prototypes are not considered compliant until measured.
+
+## Implementation update — 2026-12-15
+- In-memory cell keys now use compact numeric row/column coordinates instead of one heap-allocated address string per populated cell.
+- The on-disk JSON remains address-keyed (`A1`, `B2`, …), so the storage change does not require a workbook format-version bump.
+- Deserialization normalizes addresses into compact coordinates and rejects duplicate addresses that normalize to the same cell.
+- Range clearing, sorting, lookup and memory estimates now operate on compact coordinates.
+- Remaining high-priority engine work: dependency graph/dirty formula recalculation, bounded value caches, compact range undo and true viewport-widget virtualization. The current 12×40 visible block is a bounded navigation/rendering prototype, not a complete virtualized grid.
