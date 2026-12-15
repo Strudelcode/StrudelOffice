@@ -50,3 +50,5 @@
 - Added limits for worksheet count, per-sheet and total populated cells, and per-sheet row/column metadata. Mutation and format paths enforce the per-sheet cell limit before changing state.
 - Setting a cell to default formatting no longer allocates a blank cell; clearing formatting removes blank style-only entries.
 - Added tests for direct decode limits, sparse default formatting and cell-cap rejection. Tests are not yet executed.
+
+- Follow-up: workbook-level setters now enforce the total populated-cell budget across all worksheets. Single-cell edits, paste, undo/redo and formatting use the guarded API; batch capacity checks account for cells removed in the same atomic operation.
