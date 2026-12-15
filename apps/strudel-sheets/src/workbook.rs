@@ -51,7 +51,7 @@ pub struct Worksheet {
     #[serde(default)] column_widths: BTreeMap<u32, f32>,
     #[serde(default)] hidden_rows: BTreeSet<u32>,
     #[serde(default)] hidden_columns: BTreeSet<u32>,
-    #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, CellValue>>,
+    #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, f64>>,
 }
 
 impl Worksheet {
@@ -64,6 +64,7 @@ impl Worksheet {
             .saturating_add(self.row_heights.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add(self.column_widths.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()));
+        bytes = bytes.saturating_add(self.formula_cache.borrow().len().saturating_mul(std::mem::size_of::<(CellCoord, f64)>() + 3 * std::mem::size_of::<usize>()));
         for cell in self.cells.values() {
             bytes = bytes.saturating_add(match &cell.input {
                 CellInput::Text(value) | CellInput::Formula(value) => value.capacity(),
@@ -224,7 +225,7 @@ impl Worksheet {
         let key = parse_cell_coord(address)?;
         let Some(cell) = self.cells.get(&key) else { return Ok(CellValue::Number(0.0)); };
         if let Some(value) = self.formula_cache.borrow().get(&key) {
-            return Ok(value.clone());
+            return Ok(CellValue::Number(*value));
         }
         match &cell.input {
             CellInput::Blank => Ok(CellValue::Number(0.0)),
@@ -234,13 +235,13 @@ impl Worksheet {
                 if !visiting.insert(address.to_owned()) { return Err(FormulaError::CircularReference); }
                 let result = Parser::new(formula, self, visiting).parse();
                 visiting.remove(address);
-                let value = result.map(CellValue::Number)?;
-                // Keep only a small, disposable result cache. Any cell input change
-                // invalidates it, so no stale formula result can survive an edit.
+                let value = result?;
+                // Cache numeric formula results only: this keeps every entry fixed-size.
+                // Any cell input change invalidates the cache, preventing stale results.
                 let mut cache = self.formula_cache.borrow_mut();
                 if cache.len() >= 4_096 { cache.clear(); }
-                cache.insert(key, value.clone());
-                Ok(value)
+                cache.insert(key, value);
+                Ok(CellValue::Number(value))
             }
         }
     }
