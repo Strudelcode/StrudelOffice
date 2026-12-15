@@ -1,6 +1,84 @@
-use crate::presentation::{ObjectAlignment, Presentation, Rect, SlideObject};
+use crate::presentation::{ObjectAlignment, PositionedObject, Presentation, Rect, Size, SlideObject};
 use eframe::egui;
 use std::path::PathBuf;
+
+#[derive(Clone)]
+struct SlideMetadata {
+    title: String,
+    notes: String,
+    background: String,
+}
+
+impl SlideMetadata {
+    fn from_slide(slide: &crate::presentation::Slide) -> Self {
+        Self { title: slide.title.clone(), notes: slide.notes.clone(), background: slide.background.clone() }
+    }
+
+    fn estimated_bytes(&self) -> usize {
+        self.title.capacity().saturating_add(self.notes.capacity()).saturating_add(self.background.capacity())
+    }
+
+    fn apply(&self, slide: &mut crate::presentation::Slide) {
+        slide.title.clone_from(&self.title);
+        slide.notes.clone_from(&self.notes);
+        slide.background.clone_from(&self.background);
+    }
+}
+
+#[derive(Clone)]
+enum HistoryEntry {
+    Snapshot(Presentation),
+    Object {
+        slide_id: u64,
+        object_id: u64,
+        before: PositionedObject,
+        after: PositionedObject,
+    },
+    Metadata {
+        slide_id: u64,
+        before: SlideMetadata,
+        after: SlideMetadata,
+        before_size: Size,
+        after_size: Size,
+    },
+}
+
+impl HistoryEntry {
+    fn estimated_bytes(&self) -> usize {
+        match self {
+            Self::Snapshot(presentation) => presentation.estimated_heap_bytes(),
+            Self::Object { before, after, .. } => object_history_bytes(before).saturating_add(object_history_bytes(after)),
+            Self::Metadata { before, after, .. } => before.estimated_bytes().saturating_add(after.estimated_bytes()).saturating_add(2 * std::mem::size_of::<Size>()),
+        }
+    }
+
+    fn apply(&mut self, presentation: &mut Presentation, undo: bool) {
+        match self {
+            Self::Snapshot(previous) => std::mem::swap(presentation, previous),
+            Self::Object { slide_id, object_id, before, after } => {
+                if let Some(object) = presentation.slides.iter_mut()
+                    .find(|slide| slide.id == *slide_id)
+                    .and_then(|slide| slide.objects.iter_mut().find(|object| object.id == *object_id)) {
+                    *object = if undo { before.clone() } else { after.clone() };
+                }
+            }
+            Self::Metadata { slide_id, before, after, before_size, after_size } => {
+                if let Some(slide) = presentation.slides.iter_mut().find(|slide| slide.id == *slide_id) {
+                    if undo { before.apply(slide); } else { after.apply(slide); }
+                    presentation.page_size = if undo { *before_size } else { *after_size };
+                }
+            }
+        }
+    }
+}
+
+fn object_history_bytes(object: &PositionedObject) -> usize {
+    std::mem::size_of::<PositionedObject>() + match &object.object {
+        SlideObject::TextBox { text, .. } => text.capacity(),
+        SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } => fill.capacity().saturating_add(outline.capacity()),
+        SlideObject::Image { source, alt_text } => source.capacity().saturating_add(alt_text.capacity()),
+    }
+}
 
 pub struct SlidesApp {
     presentation: Presentation,
@@ -25,7 +103,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -105,33 +183,51 @@ impl SlidesApp {
     const HISTORY_MAX_BYTES: usize = 64 * 1024 * 1024;
     const HISTORY_MAX_STEPS: usize = 50;
 
-    fn checkpoint(&mut self) {
-        let snapshot_cost = self.presentation.estimated_heap_bytes();
-        if snapshot_cost > Self::HISTORY_MAX_BYTES {
+    fn push_history(&mut self, entry: HistoryEntry) {
+        if entry.estimated_bytes() > Self::HISTORY_MAX_BYTES {
             self.redo.clear();
-            self.status = "Undo snapshot skipped: presentation exceeds the history memory budget".into();
+            self.status = "Undo entry skipped: change exceeds the history memory budget".into();
             return;
         }
-        self.undo.push(self.presentation.clone());
+        self.undo.push(entry);
         self.redo.clear();
-        let mut retained = self.undo.iter().map(Presentation::estimated_heap_bytes).fold(0usize, usize::saturating_add);
-        while self.undo.len() > 1 && (self.undo.len() > Self::HISTORY_MAX_STEPS || retained > Self::HISTORY_MAX_BYTES) {
-            let removed = self.undo.remove(0);
-            retained = retained.saturating_sub(removed.estimated_heap_bytes());
+        self.trim_history();
+    }
+
+    fn trim_history(&mut self) {
+        let mut retained = self.undo.iter().chain(self.redo.iter())
+            .map(HistoryEntry::estimated_bytes).fold(0usize, usize::saturating_add);
+        while self.undo.len() + self.redo.len() > Self::HISTORY_MAX_STEPS || retained > Self::HISTORY_MAX_BYTES {
+            let removed = if !self.undo.is_empty() {
+                self.undo.remove(0)
+            } else if !self.redo.is_empty() {
+                self.redo.remove(0)
+            } else { break; };
+            retained = retained.saturating_sub(removed.estimated_bytes());
         }
     }
 
+    fn checkpoint(&mut self) {
+        self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
+    }
+
     fn undo_edit(&mut self) {
-        if let Some(previous) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.presentation, previous));
+        if let Some(mut entry) = self.undo.pop() {
+            entry.apply(&mut self.presentation, true);
+            self.redo.push(entry);
+            self.inspector_baseline = None;
+            self.metadata_baseline = None;
             self.selected_object = None;
             self.dirty = true;
         }
     }
 
     fn redo_edit(&mut self) {
-        if let Some(next) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.presentation, next));
+        if let Some(mut entry) = self.redo.pop() {
+            entry.apply(&mut self.presentation, false);
+            self.undo.push(entry);
+            self.inspector_baseline = None;
+            self.metadata_baseline = None;
             self.selected_object = None;
             self.dirty = true;
         }
