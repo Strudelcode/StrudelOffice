@@ -87,3 +87,9 @@ Performance release gates: benchmark empty app, blank deck, 100-slide vector dec
 - The presentation model now rejects input payloads above 50 MiB before deserialization and validates a maximum of 1,000 slides and 10,000 objects per slide. Text/notes and title/image metadata have explicit byte ceilings; object/slide duplication also checks capacity.
 - The active canvas skips fully off-canvas objects before building egui hit-test interactions or painting. This is visibility culling, not spatial indexing: the current implementation still iterates the active slide's object vector and must be replaced with a measured spatial index for very large slides.
 - These safeguards reduce unbounded-input and off-canvas UI work but do not prove the process-level RAM targets; native benchmarks remain required.
+
+
+## Implementation update — 2026-12-15 — Canvas clipping
+- Active-slide objects are skipped before egui hit testing/painting when they fall outside the current clip rectangle or slide canvas.
+- Image placeholder text is borrowed directly from model alt text, avoiding a formatted String allocation on each frame.
+- This reduces work for clipped content but does not yet provide a spatial index: the object vector is still scanned. Large-slide benchmarks remain required.
