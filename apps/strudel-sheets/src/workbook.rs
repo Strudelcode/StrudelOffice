@@ -836,6 +836,24 @@ mod tests {
     }
 
     #[test]
+    fn formula_cache_is_excluded_from_serialization_and_model_clones() {
+        let mut workbook = Workbook::default();
+        let sheet = workbook.active_sheet_mut();
+        sheet.set("A1", CellInput::Number(4.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(5.0));
+        assert_eq!(sheet.formula_cache.borrow().len(), 1);
+
+        let clone = workbook.clone();
+        assert!(clone.active_sheet().formula_cache.borrow().is_empty());
+        assert_eq!(clone, workbook);
+
+        let restored = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        assert!(restored.active_sheet().formula_cache.borrow().is_empty());
+        assert_eq!(restored, workbook);
+    }
+
+    #[test]
     fn arithmetic_obeys_precedence_and_parentheses() {
         let mut sheet = Worksheet::new("Sheet1");
         sheet.set("A1", CellInput::Formula("=2+3*4".into())).unwrap();
