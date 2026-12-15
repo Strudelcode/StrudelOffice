@@ -1,3 +1,9 @@
+## 2026-12-15 — Streaming persistence
+- [x] Serialize workbook JSON directly into a byte-limited temporary file; enforce the 64 MiB limit during writing instead of after allocating a complete encoded buffer.
+- [x] Keep the previous workbook and backups intact when the streaming writer rejects an oversized save.
+- [ ] Benchmark 100k/500k-cell save peak memory, throughput and UI responsiveness on low-memory hardware.
+- [ ] Add cancellable background save/export handoff so large workbooks do not block the UI thread.
+
 # StrudelSheets TODO
 
 ## Mandatory performance and memory requirements
