@@ -299,6 +299,11 @@ impl Workbook {
                     }
                     _ => {}
                 }
+                for color in [&cell.format.text_color, &cell.format.fill_color].into_iter().flatten() {
+                    if color.len()!=7 || !color.starts_with('#') || !color[1..].bytes().all(|byte|byte.is_ascii_hexdigit()) {
+                        return Err(WorkbookError::InvalidData("cell colour must use the #RRGGBB format".into()));
+                    }
+                }
             }
         }
         Ok(workbook)
@@ -324,6 +329,7 @@ pub enum FormulaError {
     Value,
     InvalidDimension,
     InvalidRange,
+    InvalidFormat,
 }
 
 impl std::fmt::Display for FormulaError {
@@ -339,7 +345,8 @@ impl std::fmt::Display for FormulaError {
             Self::CannotRemoveLastSheet => "a workbook must contain at least one worksheet",
             Self::Value => "formula requires numeric cell values",
             Self::InvalidDimension => "row height or column width is outside the supported range",
-            Self::InvalidRange => "range is invalid or exceeds 10,000 cells",\n            Self::InvalidFormat => "cell colour must use the #RRGGBB format",
+            Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
+            Self::InvalidFormat => "cell colour must use the #RRGGBB format",\n            Self::InvalidFormat => "cell colour must use the #RRGGBB format",
         };
         f.write_str(message)
     }
