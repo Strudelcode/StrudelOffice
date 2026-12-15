@@ -1,3 +1,9 @@
+## 2026-12-15 — Expanded spreadsheet calculation functions
+- Added bounded scalar math functions SIGN, TRUNC, EVEN, ODD, EXP, LN, LOGTEN and LOG, plus CEILING/FLOOR with explicit positive-significance rules.
+- Added population/sample variance and standard deviation functions (VARP, STDEVP, VAR, STDEV).
+- MEDIAN now sorts its owned argument buffer in place instead of cloning the full numeric list, reducing temporary allocations for range calculations.
+- Added regression cases for signed rounding, statistical results and invalid logarithm/rounding domains. Tests are authored but not executed.
+
 ## 2026-12-15 — Lower-peak-memory workbook saves
 - Workbook JSON is now serialized directly into the shared bounded temporary-file writer. The 64 MiB cap is enforced while streaming, avoiding an extra full-workbook `Vec<u8>` allocation.
 - Existing workbook files are preserved if serialization fails or exceeds the cap. Tests remain unexecuted pending Rust/Cargo availability.
