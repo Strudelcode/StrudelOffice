@@ -252,7 +252,7 @@ impl Default for StrudelTextApp {
     fn default() -> Self {
         let document = Document::default();
         Self {
-            document: document.clone(),
+            document,
             current_path: None,
             dirty: false,
             locale: Locale::English,
@@ -322,7 +322,7 @@ impl StrudelTextApp {
     const HISTORY_MAX_SNAPSHOTS: usize = 100;
 
     fn document_cost(document: &Document) -> usize {
-        document.body.len() + document.title.len() + std::mem::size_of::<Document>()
+        document.body.capacity() + document.title.capacity() + std::mem::size_of::<Document>()
     }
 
     // Full-document snapshots are deferred until typing pauses; never clone the
@@ -1102,6 +1102,8 @@ impl eframe::App for StrudelTextApp {
                 ui.label(format!("{} chars (no spaces)", self.counts.characters_without_spaces));
                 ui.separator();
                 ui.label(format!("~{} min read", self.counts.reading_minutes));
+                ui.separator();
+                ui.label(format!("Model ~{} KiB", self.document.estimated_heap_bytes() / 1024));
                 ui.separator();
                 ui.label(labels.page);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
