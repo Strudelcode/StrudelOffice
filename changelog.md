@@ -1,4 +1,16 @@
-## 2026-12-15 — Spreadsheet, slide and text editing expansion\n- StrudelSheets: added persistent cell styles (bold/italic/underline, text/fill colours and number formats), row heights, column widths, hidden rows/columns, bounded range clearing/sorting and numeric/text/formula-evaluated sort keys. The grid applies custom dimensions, hidden state and colours.\n- StrudelSheets: expanded formulas with MEDIAN, PRODUCT, INT and MOD, alongside the existing arithmetic and aggregate functions; added regression tests for formatting, dimensions, sorting and validation.\n- StrudelSlides: added Ctrl/Shift multi-selection, object duplication, precise X/Y/width/height controls, six alignment modes and horizontal/vertical distribution.\n- StrudelText: added alphabetical line sorting, duplicate-line removal and line numbering while preserving a final newline; operations remain undoable.\n- Rust compilation and tests have not been run in this environment; GitHub Actions remain manual-only and no workflow was triggered.\n\n## 2026-12-11 — Further navigation and presentation controls
+## 2026-12-15 — Mandatory performance-first architecture
+- Added a suite-wide low-memory contract to the master TODO, roadmap and architecture: provisional RAM/CPU budgets, viewport virtualization, incremental work, compact undo, bounded caches/queues and lazy resource loading.
+- Added app-specific performance requirements and benchmark gates for StrudelText, StrudelSheets and StrudelSlides. These are requirements, not claims that current prototypes already meet the targets.
+- Corrected accidentally literal \\n sequences in Markdown task lists so TODO checkboxes render as proper separate lines.
+
+## 2026-12-15 — Spreadsheet, slide and text editing expansion
+- StrudelSheets: added persistent cell styles (bold/italic/underline, text/fill colours and number formats), row heights, column widths, hidden rows/columns, bounded range clearing/sorting and numeric/text/formula-evaluated sort keys. The grid applies custom dimensions, hidden state and colours.
+- StrudelSheets: expanded formulas with MEDIAN, PRODUCT, INT and MOD, alongside the existing arithmetic and aggregate functions; added regression tests for formatting, dimensions, sorting and validation.
+- StrudelSlides: added Ctrl/Shift multi-selection, object duplication, precise X/Y/width/height controls, six alignment modes and horizontal/vertical distribution.
+- StrudelText: added alphabetical line sorting, duplicate-line removal and line numbering while preserving a final newline; operations remain undoable.
+- Rust compilation and tests have not been run in this environment; GitHub Actions remain manual-only and no workflow was triggered.
+
+## 2026-12-11 — Further navigation and presentation controls
 - Made the StrudelSheets grid render a bounded 12 × 40 window around the selected cell block; the address box can jump to distant rows/columns without rendering an unbounded worksheet.
 - Ensured formula-bar/name-box edits commit on focus changes and refresh when the active worksheet changes.
 - Added adjustable StrudelSlides canvas width/height controls and included metadata changes in undo history.
