@@ -332,6 +332,8 @@ impl eframe::App for SlidesApp {
                     if let Some(id) = self.selected_object.take() {
                         self.checkpoint();
                         self.presentation.slides[self.presentation.active_slide].remove_object(id);
+                        self.selected_objects.retain(|selected| *selected != id);
+                        self.selected_object = self.selected_objects.last().copied();
                         self.dirty = true;
                     }
                 }
