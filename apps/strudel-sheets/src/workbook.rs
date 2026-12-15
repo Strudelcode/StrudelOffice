@@ -293,10 +293,13 @@ impl Worksheet {
         {
             let mut dependants = self.dependants.borrow_mut();
             for dependency in old {
-                if let Some(users) = dependants.get_mut(&dependency) {
+                let remove_entry = if let Some(users) = dependants.get_mut(&dependency) {
                     users.remove(&formula_cell);
-                    if users.is_empty() { dependants.remove(&dependency); }
-                }
+                    users.is_empty()
+                } else {
+                    false
+                };
+                if remove_entry { dependants.remove(&dependency); }
             }
             let edge_count = self.dependency_edge_count.get().saturating_sub(old_edge_count);
             if edge_count.saturating_add(next.len()) > 250_000 {
