@@ -471,12 +471,19 @@ impl eframe::App for SlidesApp {
 
         if let Some(selected_id) = self.selected_object {
             let slide_index = self.presentation.active_slide;
-            let mut property_before = None;
+            let slide_id = self.presentation.slides[slide_index].id;
+            let baseline_matches = self.inspector_baseline.as_ref()
+                .is_some_and(|(saved_slide, saved_object, _)| *saved_slide == slide_id && *saved_object == selected_id);
+            if !baseline_matches {
+                self.inspector_baseline = self.presentation.slides[slide_index].objects.iter()
+                    .find(|object| object.id == selected_id)
+                    .cloned()
+                    .map(|object| (slide_id, selected_id, object));
+            }
             let mut property_changed = false;
             egui::SidePanel::right("object_properties").default_width(250.0).resizable(true).show(ctx, |ui| {
                 ui.heading("Object properties");
                 if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
-                    property_before = Some(object.clone());
                     let mut changed = false;
                     ui.label(format!("Object #{}", object.id));
                     ui.separator();
@@ -523,27 +530,41 @@ impl eframe::App for SlidesApp {
                 }
             });
             if property_changed {
-                if let Some(before) = property_before {
-                    let mut previous = self.presentation.clone();
-                    if let Some(object) = previous.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
-                        *object = before;
+                if let Some((baseline_slide, baseline_object, before)) = self.inspector_baseline.take() {
+                    if baseline_slide == slide_id && baseline_object == selected_id {
+                        if let Some(after) = self.presentation.slides[slide_index].objects.iter()
+                            .find(|object| object.id == selected_id).cloned() {
+                            self.push_history(HistoryEntry::Object {
+                                slide_id,
+                                object_id: selected_id,
+                                before,
+                                after: after.clone(),
+                            });
+                            self.inspector_baseline = Some((slide_id, selected_id, after));
+                        }
                     }
-                    self.undo.push(previous);
-                    if self.undo.len() > 50 { self.undo.remove(0); }
-                    self.redo.clear();
-                    self.dirty = true;
                 }
+                self.dirty = true;
             }
+        } else {
+            self.inspector_baseline = None;
         }
 
         let metadata_slide_index = self.presentation.active_slide;
-        let page_size_before = self.presentation.page_size;
-        let mut metadata_before = None;
+        let metadata_slide_id = self.presentation.slides[metadata_slide_index].id;
+        let baseline_matches = self.metadata_baseline.as_ref()
+            .is_some_and(|(saved_slide, _, _)| *saved_slide == metadata_slide_id);
+        if !baseline_matches {
+            self.metadata_baseline = Some((
+                metadata_slide_id,
+                SlideMetadata::from_slide(&self.presentation.slides[metadata_slide_index]),
+                self.presentation.page_size,
+            ));
+        }
         let mut metadata_changed = false;
         egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(155.0).show(ctx, |ui| {
             let slide = &mut self.presentation.slides[metadata_slide_index];
             let page_size = &mut self.presentation.page_size;
-            metadata_before = Some(slide.clone());
             let mut changed = false;
             ui.horizontal(|ui| {
                 ui.label("Slide title");
@@ -562,15 +583,21 @@ impl eframe::App for SlidesApp {
             metadata_changed = changed;
         });
         if metadata_changed {
-            if let Some(before) = metadata_before {
-                let mut previous = self.presentation.clone();
-                previous.slides[metadata_slide_index] = before;
-                previous.page_size = page_size_before;
-                self.undo.push(previous);
-                if self.undo.len() > 50 { self.undo.remove(0); }
-                self.redo.clear();
-                self.dirty = true;
+            if let Some((baseline_slide, before, before_size)) = self.metadata_baseline.take() {
+                if baseline_slide == metadata_slide_id {
+                    let after = SlideMetadata::from_slide(&self.presentation.slides[metadata_slide_index]);
+                    let after_size = self.presentation.page_size;
+                    self.push_history(HistoryEntry::Metadata {
+                        slide_id: metadata_slide_id,
+                        before,
+                        after: after.clone(),
+                        before_size,
+                        after_size,
+                    });
+                    self.metadata_baseline = Some((metadata_slide_id, after, after_size));
+                }
             }
+            self.dirty = true;
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -605,9 +632,7 @@ impl eframe::App for SlidesApp {
                         self.selected_object = self.selected_objects.last().copied();
                     }
                     if response.drag_started() {
-                        self.undo.push(self.presentation.clone());
-                        if self.undo.len() > 50 { self.undo.remove(0); }
-                        self.redo.clear();
+                        self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
                     }
                     if response.dragged() {
                         moves.push((object.id, Rect {
