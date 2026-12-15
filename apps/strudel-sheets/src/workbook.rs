@@ -1095,6 +1095,44 @@ impl<'a> Parser<'a> {
                 let mean = values.iter().sum::<f64>() / values.len() as f64;
                 (values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (values.len() - 1) as f64).sqrt()
             }
+            "PI" if values.is_empty() => std::f64::consts::PI,
+            "RADIANS" if values.len() == 1 => values[0].to_radians(),
+            "DEGREES" if values.len() == 1 => values[0].to_degrees(),
+            "SIN" if values.len() == 1 => values[0].sin(),
+            "COS" if values.len() == 1 => values[0].cos(),
+            "TAN" if values.len() == 1 => values[0].tan(),
+            "ASIN" if values.len() == 1 && (-1.0..=1.0).contains(&values[0]) => values[0].asin(),
+            "ACOS" if values.len() == 1 && (-1.0..=1.0).contains(&values[0]) => values[0].acos(),
+            "ATAN" if values.len() == 1 => values[0].atan(),
+            "ATAN2" if values.len() == 2 => values[0].atan2(values[1]),
+            "SINH" if values.len() == 1 => values[0].sinh(),
+            "COSH" if values.len() == 1 => values[0].cosh(),
+            "TANH" if values.len() == 1 => values[0].tanh(),
+            "FACT" if values.len() == 1 && values[0] >= 0.0 && values[0] <= 170.0 && values[0].fract() == 0.0 => {
+                (2..=values[0] as u64).fold(1.0, |product, value| product * value as f64)
+            }
+            "GCD" if values.len() == 2 && values.iter().all(|value| value.is_finite() && value.fract() == 0.0 && value.abs() <= 1_000_000_000.0) => {
+                let (mut a, mut b) = (values[0].abs() as u64, values[1].abs() as u64);
+                while b != 0 { let remainder = a % b; a = b; b = remainder; }
+                a as f64
+            }
+            "LCM" if values.len() == 2 && values.iter().all(|value| value.is_finite() && value.fract() == 0.0 && value.abs() <= 1_000_000_000.0) => {
+                let (mut a, mut b) = (values[0].abs() as u64, values[1].abs() as u64);
+                let mut left = a;
+                let mut right = b;
+                while right != 0 { let remainder = left % right; left = right; right = remainder; }
+                if a == 0 || b == 0 { 0.0 } else { (a / left * b) as f64 }
+            }
+            "COMBIN" if values.len() == 2 && values[0] >= 0.0 && values[1] >= 0.0 && values[0] <= 170.0 && values[1] <= values[0] && values.iter().all(|value| value.fract() == 0.0) => {
+                let n = values[0] as u64;
+                let k = (values[1] as u64).min(n - values[1] as u64);
+                (1..=k).fold(1.0, |result, index| result * (n - k + index) as f64 / index as f64)
+            }
+            "PERMUT" if values.len() == 2 && values[0] >= 0.0 && values[1] >= 0.0 && values[0] <= 170.0 && values[1] <= values[0] && values.iter().all(|value| value.fract() == 0.0) => {
+                let n = values[0] as u64;
+                let k = values[1] as u64;
+                (0..k).fold(1.0, |result, index| result * (n - index) as f64)
+            }
             _ => return Err(FormulaError::InvalidFormula),
         };
         if result.is_finite() { Ok(result) } else { Err(FormulaError::InvalidNumber) }
@@ -1681,6 +1719,45 @@ mod tests {
         assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
         assert_eq!(sheet.value("A2"), Err(FormulaError::InvalidFormula));
         assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
+    }
+
+    #[test]
+    fn trigonometry_combinatorics_and_integer_number_theory_work() {
+        let mut sheet = Worksheet::new("More functions");
+        let cases = [
+            ("A1", "=PI()", std::f64::consts::PI),
+            ("A2", "=RADIANS(180)", std::f64::consts::PI),
+            ("A3", "=DEGREES(PI())", 180.0),
+            ("A4", "=SIN(0)", 0.0),
+            ("A5", "=COS(0)", 1.0),
+            ("A6", "=TAN(0)", 0.0),
+            ("A7", "=ASIN(1)", std::f64::consts::FRAC_PI_2),
+            ("A8", "=ACOS(1)", 0.0),
+            ("A9", "=ATAN(0)", 0.0),
+            ("A10", "=FACT(5)", 120.0),
+            ("A11", "=GCD(48,18)", 6.0),
+            ("A12", "=LCM(12,18)", 36.0),
+            ("A13", "=COMBIN(5,2)", 10.0),
+            ("A14", "=PERMUT(5,2)", 20.0),
+            ("A15", "=ATAN2(1,1)", std::f64::consts::FRAC_PI_4),
+        ];
+        for (address, formula, expected) in cases {
+            sheet.set(address, CellInput::Formula(formula.into())).unwrap();
+            let CellValue::Number(actual) = sheet.value(address).unwrap() else { panic!("expected numeric result") };
+            assert!((actual - expected).abs() < 1e-10, "{formula}: expected {expected}, got {actual}");
+        }
+    }
+
+    #[test]
+    fn combinatorics_and_trigonometry_reject_invalid_domains() {
+        let mut sheet = Worksheet::new("Invalid domains");
+        sheet.set("A1", CellInput::Formula("=FACT(-1)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=ASIN(2)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=COMBIN(3,4)".into())).unwrap();
+        sheet.set("A4", CellInput::Formula("=GCD(1.5,2)".into())).unwrap();
+        for address in ["A1", "A2", "A3", "A4"] {
+            assert_eq!(sheet.value(address), Err(FormulaError::InvalidFormula));
+        }
     }
 
     #[test]
