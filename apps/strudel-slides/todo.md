@@ -1,3 +1,9 @@
+## 2026-12-15 — Streaming persistence
+- [x] Serialize presentation JSON directly into a bounded temporary file; enforce the 50 MiB output ceiling during writing.
+- [x] Avoid a second full serialized presentation buffer during normal saves.
+- [ ] Benchmark large-deck save peak memory and UI responsiveness.
+- [ ] Add cancellable background save/export handoff for large presentations.
+
 # StrudelSlides TODO
 
 ## Mandatory performance and memory requirements
