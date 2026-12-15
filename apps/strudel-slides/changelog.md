@@ -1,3 +1,8 @@
+## 2026-12-15 — Atomic slide duplication and aggregate-budget checks
+- Slide insertion now validates the current model and checks the projected presentation-wide text/metadata budget before mutation.
+- Slide duplication now checks the copied slide against both the 4 MiB per-slide and 16 MiB presentation-wide ceilings, including the copied title suffix.
+- Slide IDs are advanced only after a successful insertion; rejected operations leave slide count and ID state unchanged. Added regression tests for aggregate overflow and title-limit boundaries (not executed).
+
 ## 2026-12-15 — Presentation memory ceilings
 - Added a 4 MiB per-slide and 16 MiB presentation-wide aggregate text/metadata budget, counting shape strings and image references as well as slide titles and speaker notes.
 - Object creation/duplication now checks the per-slide budget before allocation; inspector text fields are byte-truncated safely at their individual limits, and edits that exceed the presentation-wide budget are reverted.
