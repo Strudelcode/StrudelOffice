@@ -1,3 +1,8 @@
+## 2026-12-15 — Presentation resource limits and canvas culling
+- Presentation decoding rejects payloads above 50 MiB before JSON deserialization. Validation also bounds slide count, objects per slide, text/notes, titles and image metadata; object/slide duplication paths enforce relevant limits.
+- Added `ResourceLimit` errors and regression tests for oversized payloads, notes/object counts and slide duplication limits.
+- Fully off-canvas objects are skipped before egui hit-test interaction creation and painting. This reduces UI work for off-slide content, but a spatial index is still required to avoid scanning every object.
+
 - Repeated inspector edits to the same object and repeated metadata edits to the same slide are coalesced, so long typing sessions do not retain one full object copy per keystroke.
 ## 2026-12-15 — Compact editing history
 - Replaced presentation-wide snapshots for object-inspector and slide-metadata edits with compact object/metadata deltas. Full snapshots remain for structural operations and canvas drag start.
