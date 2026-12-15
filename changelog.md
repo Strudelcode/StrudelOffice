@@ -30,6 +30,10 @@
 
 # Changelog
 
+## Unreleased
+- Added a shared byte- and entry-bounded LRU cache with eviction accounting and a common document/undo/cache/decoded-asset memory snapshot for the three apps.
+
+
 All notable repository-wide changes are recorded here. Application-specific changes belong in each app's changelog.
 
 ## [Unreleased]
