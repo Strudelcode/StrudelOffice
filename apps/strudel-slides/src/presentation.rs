@@ -230,27 +230,44 @@ impl Presentation {
     }
 
     pub fn add_slide(&mut self) -> Result<usize, PresentationError> {
+        self.validate()?;
         if self.slides.len() >= MAX_SLIDES {
             return Err(PresentationError::ResourceLimit);
         }
         let id = self.next_slide_id;
-        self.next_slide_id = self.next_slide_id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
-        self.slides.push(Slide::blank(id));
+        let next_id = id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
+        let slide = Slide::blank(id);
+        if self.text_bytes().saturating_add(slide_text_bytes(&slide))
+            > MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+            return Err(PresentationError::ResourceLimit);
+        }
+        self.slides.push(slide);
+        self.next_slide_id = next_id;
         Ok(self.slides.len() - 1)
     }
 
     pub fn duplicate_slide(&mut self, index: usize) -> Result<usize, PresentationError> {
+        self.validate()?;
         if self.slides.len() >= MAX_SLIDES {
             return Err(PresentationError::ResourceLimit);
         }
         let mut duplicate = self.slides.get(index).cloned().ok_or(PresentationError::SlideNotFound)?;
+        let next_id = self.next_slide_id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         duplicate.id = self.next_slide_id;
-        self.next_slide_id = self.next_slide_id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         for (next_id, object) in duplicate.objects.iter_mut().enumerate() {
             object.id = next_id as u64 + 1;
         }
         duplicate.title.push_str(" (copy)");
+        if duplicate.title.len() > 4_096 {
+            return Err(PresentationError::ResourceLimit);
+        }
+        let projected_text_bytes = self.text_bytes().saturating_add(slide_text_bytes(&duplicate));
+        if projected_text_bytes > MAX_TOTAL_PRESENTATION_TEXT_BYTES
+            || slide_text_bytes(&duplicate) > MAX_SLIDE_TEXT_BYTES {
+            return Err(PresentationError::ResourceLimit);
+        }
         self.slides.insert(index + 1, duplicate);
+        self.next_slide_id = next_id;
         Ok(index + 1)
     }
 
@@ -642,6 +659,43 @@ mod tests {
             ),
             Err(PresentationError::ResourceLimit)
         );
+    }
+
+    #[test]
+    fn adding_and_duplicating_slides_respect_aggregate_text_budget_atomically() {
+        let mut presentation = Presentation::default();
+        presentation.title = "Budget test".into();
+        presentation.slides[0].notes = "n".repeat(3_000_000);
+        presentation.slides[0].objects.push(PositionedObject {
+            id: 1,
+            bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+            object: SlideObject::TextBox {
+                text: "x".repeat(1_000_000),
+                font_size: 12.0,
+                bold: false,
+                italic: false,
+            },
+        });
+        let before_count = presentation.slides.len();
+        let before_next_id = presentation.next_slide_id;
+        assert_eq!(presentation.duplicate_slide(0), Err(PresentationError::ResourceLimit));
+        assert_eq!(presentation.slides.len(), before_count);
+        assert_eq!(presentation.next_slide_id, before_next_id);
+
+        presentation.slides[0].notes = "n".repeat(MAX_OBJECT_TEXT_BYTES);
+        presentation.slides[0].objects.clear();
+        assert_eq!(presentation.add_slide(), Ok(1));
+        assert_eq!(presentation.validate(), Ok(()));
+    }
+
+    #[test]
+    fn duplicating_a_slide_rejects_title_growth_past_field_limit() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].title = "t".repeat(4_090);
+        let before_next_id = presentation.next_slide_id;
+        assert_eq!(presentation.duplicate_slide(0), Err(PresentationError::ResourceLimit));
+        assert_eq!(presentation.slides.len(), 1);
+        assert_eq!(presentation.next_slide_id, before_next_id);
     }
 
     #[test]
