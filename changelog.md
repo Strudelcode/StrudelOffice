@@ -1,3 +1,8 @@
+## 2026-12-15 — More spreadsheet capabilities and shared cache safety
+- StrudelSheets gained trigonometric, angle conversion, hyperbolic, factorial, number-theory, combination and permutation formulas; formula identifiers now support standard digit-bearing names such as LOG10 while preserving A1 references.
+- Corrected SIGN(0), added negative rounding tests, and reduced risk of stale LRU ordering when the shared cache clock reaches its integer limit.
+- Regression tests added; no local Rust toolchain is available, so they have not been executed.
+
 ## 2026-12-15 — Additional model and calculation work
 - StrudelSheets gained additional bounded math/rounding/statistics functions and lower-allocation MEDIAN evaluation.
 - StrudelSlides now validates persisted slide-ID allocation state and rejects ID overflow instead of risking duplicate IDs.
