@@ -1,3 +1,8 @@
+## 2026-12-15 — Presentation memory ceilings
+- Added a 4 MiB per-slide and 16 MiB presentation-wide aggregate text/metadata budget, counting shape strings and image references as well as slide titles and speaker notes.
+- Object creation/duplication now checks the per-slide budget before allocation; inspector text fields are byte-truncated safely at their individual limits, and edits that exceed the presentation-wide budget are reverted.
+- Added regression coverage for per-slide and aggregate limits. Tests are authored, not executed.
+
 ## 2026-12-15 — Presentation identifier safety
 - Slide and object ID allocation now uses checked arithmetic and returns a resource-limit error rather than saturating and accidentally reusing an existing ID.
 - Presentation validation rejects stale/invalid next-slide identifiers so a loaded file cannot silently create duplicate slide IDs on the next insertion.
