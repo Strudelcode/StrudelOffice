@@ -1,0 +1,683 @@
+use crate::workbook::{CellFormat, CellInput, CellValue, FormulaError, NumberFormat, Workbook};
+use eframe::egui;
+use std::path::PathBuf;
+
+#[derive(Clone)]
+struct CellEdit {
+    sheet: usize,
+    address: String,
+    before: CellInput,
+    after: CellInput,
+}
+
+pub struct SheetsApp {
+    workbook: Workbook,
+    current_path: Option<PathBuf>,
+    selected_cell: (u32, u32),
+    formula_edit: String,
+    formula_edit_address: String,
+    formula_edit_sheet: usize,
+    name_box: String,
+    sheet_name_edit: String,
+    sheet_name_edit_index: usize,
+    dirty: bool,
+    status: String,
+    locale: office_ui::runtime::Language,
+    settings: office_ui::runtime::AppSettings,
+    settings_path: PathBuf,
+    persisted_language: office_ui::runtime::Language,
+    persisted_theme: office_ui::runtime::ThemeMode,
+    recent_path: PathBuf,
+    recent: office_ui::recent::RecentFiles,
+    undo: Vec<CellEdit>,
+    redo: Vec<CellEdit>,
+}
+
+impl SheetsApp {
+    fn new(report: office_ui::runtime::StartupReport) -> Self {
+        let recent_path = report.paths.data.join("recent.json");
+        let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
+        Self {
+            workbook: Workbook::default(),
+            current_path: None,
+            selected_cell: (1, 1),
+            formula_edit: String::new(),
+            formula_edit_address: "A1".into(),
+            formula_edit_sheet: 0,
+            name_box: "A1".into(),
+            sheet_name_edit: "Sheet1".into(),
+            sheet_name_edit_index: 0,
+            dirty: false,
+            status: "Ready · Stored locally".into(),
+            locale: report.settings.language,
+            settings: report.settings.clone(),
+            settings_path: report.paths.settings_file,
+            persisted_language: report.settings.language,
+            persisted_theme: report.settings.theme,
+            recent_path,
+            recent,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
+
+    fn import_csv(&mut self) {
+        if self.dirty {
+            self.status = "Save the workbook before replacing a worksheet with CSV data".into();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"]).pick_file() else { return; };
+        let name = self.workbook.active_sheet().name.clone();
+        match crate::csv::import_csv(&path, &name) {
+            Ok(sheet) => {
+                let active = self.workbook.active_sheet;
+                self.workbook.sheets[active] = sheet;
+                self.undo.clear();
+                self.redo.clear();
+                self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+                self.dirty = true;
+                self.status = format!("Imported {}", path.display());
+            }
+            Err(error) => self.status = format!("CSV import failed: {error}"),
+        }
+    }
+
+    fn export_csv(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"])
+            .set_file_name("Sheet.csv").save_file() else { return; };
+        match crate::csv::export_csv(&self.workbook, &path) {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(error) => self.status = format!("CSV export failed: {error}"),
+        }
+    }
+
+    fn save(&mut self, save_as: bool) {
+        let path = if save_as { None } else { self.current_path.clone() }.or_else(|| {
+            rfd::FileDialog::new().add_filter("StrudelSheets workbook", &["sheets"])
+                .set_file_name("Workbook.sheets").save_file()
+        });
+        let Some(path) = path else { return; };
+        match self.workbook.save_atomic(&path) {
+            Ok(()) => {
+                self.current_path = Some(path.clone());
+                self.dirty = false;
+                self.status = format!("Saved {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Save failed: {error}"),
+        }
+    }
+
+    fn open(&mut self) {
+        if self.dirty {
+            self.status = "Save the current workbook before opening another file".into();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new().add_filter("StrudelSheets workbook", &["sheets"]).pick_file() else { return; };
+        match Workbook::load(&path) {
+            Ok(workbook) => {
+                self.workbook = workbook;
+                self.undo.clear();
+                self.redo.clear();
+                self.current_path = Some(path.clone());
+                self.selected_cell = (1, 1);
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = self.workbook.active_sheet;
+                self.formula_edit.clear();
+                self.name_box = "A1".into();
+                self.sheet_name_edit_index = self.workbook.active_sheet;
+                self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Open failed: {error}"),
+        }
+    }
+
+    fn open_recent(&mut self, path: PathBuf) {
+        if self.dirty {
+            self.status = "Save the current workbook before opening a recent file".into();
+            return;
+        }
+        match Workbook::load(&path) {
+            Ok(workbook) => {
+                self.workbook = workbook;
+                self.undo.clear();
+                self.redo.clear();
+                self.current_path = Some(path.clone());
+                self.selected_cell = (1, 1);
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = self.workbook.active_sheet;
+                self.formula_edit.clear();
+                self.name_box = "A1".into();
+                self.sheet_name_edit_index = self.workbook.active_sheet;
+                self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Could not open recent workbook: {error}"),
+        }
+    }
+
+    fn clear_recent(&mut self) {
+        self.recent.clear();
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not clear recent files: {error}");
+        } else {
+            self.status = "Recent workbook history cleared".into();
+        }
+    }
+
+    fn record_recent(&mut self, path: &std::path::Path) {
+        self.recent.record_open(path);
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not update recent files: {error}");
+        }
+    }
+
+    fn input_text(&self, row: u32, column: u32) -> String {
+        match self.workbook.active_sheet().input(&cell_address(row, column)) {
+            Ok(CellInput::Blank) => String::new(),
+            Ok(CellInput::Number(value)) => value.to_string(),
+            Ok(CellInput::Text(value)) | Ok(CellInput::Formula(value)) => value,
+            Err(_) => String::new(),
+        }
+    }
+
+    fn edit_cost(edit: &CellEdit) -> usize {
+        fn input_cost(input: &CellInput) -> usize {
+            std::mem::size_of::<CellInput>() + match input { CellInput::Text(value) | CellInput::Formula(value) => value.capacity(), _ => 0 }
+        }
+        edit.address.capacity() + input_cost(&edit.before) + input_cost(&edit.after) + std::mem::size_of::<CellEdit>()
+    }
+
+    const HISTORY_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    fn trim_history(&mut self) {
+        let mut bytes = self.undo.iter().map(Self::edit_cost).sum::<usize>();
+        while !self.undo.is_empty() && (self.undo.len() > 500 || bytes > Self::HISTORY_MAX_BYTES) {
+            let removed = self.undo.remove(0);
+            bytes = bytes.saturating_sub(Self::edit_cost(&removed));
+        }
+        let mut redo_bytes = self.redo.iter().map(Self::edit_cost).sum::<usize>();
+        while !self.redo.is_empty() && (self.redo.len() > 500 || redo_bytes > Self::HISTORY_MAX_BYTES) {
+            let removed = self.redo.remove(0);
+            redo_bytes = redo_bytes.saturating_sub(Self::edit_cost(&removed));
+        }
+    }
+
+    fn set_input(&mut self, row: u32, column: u32, text: String) {
+        let address = cell_address(row, column);
+        let input = parse_input(text);
+        let sheet = self.workbook.active_sheet;
+        let before = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
+        if before == input { return; }
+        match self.workbook.sheets[sheet].set(&address, input.clone()) {
+            Ok(()) => {
+                self.undo.push(CellEdit { sheet, address, before, after: input });
+                self.redo.clear();
+                self.trim_history();
+                self.dirty = true;
+            }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn paste_tsv(&mut self, text: &str) {
+        let rows = parse_tsv(text);
+        let cell_count: usize = rows.iter().map(Vec::len).sum();
+        if cell_count == 0 { return; }
+        if cell_count > 10_000 || self.selected_cell.0 as usize + rows.len() > 1_000_000 {
+            self.status = "Paste rejected: clipboard range is too large".into();
+            return;
+        }
+        let start_row = self.selected_cell.0;
+        let start_column = self.selected_cell.1;
+        for (row_offset, row) in rows.into_iter().enumerate() {
+            for (column_offset, value) in row.into_iter().enumerate() {
+                let row = start_row.saturating_add(row_offset as u32);
+                let column = start_column.saturating_add(column_offset as u32);
+                if column > 16_384 {
+                    self.status = "Paste stopped at the worksheet column limit".into();
+                    return;
+                }
+                self.set_input(row, column, value);
+            }
+        }
+        self.status = format!("Pasted {cell_count} cells");
+    }
+
+    fn undo_edit(&mut self) {
+        if let Some(edit) = self.undo.pop() {
+            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
+                let _ = sheet.set(&edit.address, edit.before.clone());
+                self.redo.push(edit);
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn redo_edit(&mut self) {
+        if let Some(edit) = self.redo.pop() {
+            if let Some(sheet) = self.workbook.sheets.get_mut(edit.sheet) {
+                let _ = sheet.set(&edit.address, edit.after.clone());
+                self.undo.push(edit);
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn cell_value_label(&self) -> String {
+        match self.workbook.active_sheet().value(&self.address()) {
+            Ok(CellValue::Number(value)) => {\n                let format = self.workbook.active_sheet().format(&self.address()).unwrap_or_default().number_format;\n                format_cell_number(value, format)\n            },
+            Ok(CellValue::Text(value)) => value,
+            Err(FormulaError::DivisionByZero) => "#DIV/0!".into(),
+            Err(FormulaError::CircularReference) => "#CIRCULAR!".into(),
+            Err(FormulaError::InvalidReference) => "#REF!".into(),
+            Err(error) => format!("#ERROR: {error}"),
+        }
+    }
+}
+
+impl eframe::App for SheetsApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let accent = office_ui::AppKind::Sheets.accent_color();
+        let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled workbook");
+        egui::TopBottomPanel::top("sheets_title").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("StrudelSheets").strong().size(18.0).color(accent));
+                ui.separator();
+                ui.label(title);
+                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("sheets_theme")
+                        .selected_text(match self.settings.theme {
+                            office_ui::runtime::ThemeMode::System => "System",
+                            office_ui::runtime::ThemeMode::Light => "Light",
+                            office_ui::runtime::ThemeMode::Dark => "Dark",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::System, "System");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Light, "Light");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Dark, "Dark");
+                        });
+                    egui::ComboBox::from_id_salt("sheets_language")
+                        .selected_text(match self.locale { office_ui::runtime::Language::English => "English", office_ui::runtime::Language::German => "Deutsch", office_ui::runtime::Language::Italian => "Italiano" })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::English, "English");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::German, "Deutsch");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::Italian, "Italiano");
+                        });
+                });
+            });
+        });
+
+        self.settings.language = self.locale;
+        if self.settings.language != self.persisted_language || self.settings.theme != self.persisted_theme {
+            if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                self.status = format!("Could not save settings: {error}");
+            }
+            self.persisted_language = self.settings.language;
+            self.persisted_theme = self.settings.theme;
+            office_ui::apply_theme_mode(ctx, self.settings.theme);
+            office_ui::apply_theme(ctx, office_ui::AppKind::Sheets);
+        }
+
+        egui::TopBottomPanel::top("sheets_toolbar").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Open").clicked() { self.open(); }
+                egui::ComboBox::from_id_salt("recent_workbooks").selected_text("Recent")
+                    .show_ui(ui, |ui| {
+                        for entry in self.recent.entries.clone() {
+                            if ui.selectable_label(false, entry.display_name()).clicked() {
+                                self.open_recent(entry.path);
+                            }
+                        }
+                        if self.recent.entries.is_empty() { ui.label("No recent workbooks"); }
+                        if ui.button("Clear history").clicked() { self.clear_recent(); }
+                    });
+                if ui.button("Import CSV").clicked() { self.import_csv(); }
+                if ui.button("Export CSV").clicked() { self.export_csv(); }
+                if ui.button("Save").clicked() { self.save(false); }
+                if ui.button("Save as").clicked() { self.save(true); }
+                if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
+                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
+                if ui.button("Add sheet").clicked() {
+                    let name = format!("Sheet{}", self.workbook.sheets.len() + 1);
+                    match self.workbook.add_sheet(name) {
+                        Ok(index) => { self.workbook.active_sheet = index; self.dirty = true; }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                egui::ComboBox::from_id_salt("active_sheet")
+                    .selected_text(&self.workbook.active_sheet().name)
+                    .show_ui(ui, |ui| {
+                        for (index, sheet) in self.workbook.sheets.iter().enumerate() {
+                            ui.selectable_value(&mut self.workbook.active_sheet, index, &sheet.name);
+                        }
+                    });
+                if self.sheet_name_edit_index != self.workbook.active_sheet {
+                    self.sheet_name_edit_index = self.workbook.active_sheet;
+                    self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                }
+                ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.sheet_name_edit).hint_text("Sheet name"));
+                if ui.button("Rename").clicked() {
+                    let active_index = self.workbook.active_sheet;
+                    match self.workbook.rename_sheet(active_index, self.sheet_name_edit.clone()) {
+                        Ok(()) => { self.dirty = true; self.status = "Worksheet renamed".into(); }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.button("Remove sheet").clicked() {
+                    let active_index = self.workbook.active_sheet;
+                    match self.workbook.remove_sheet(active_index) {
+                        Ok(()) => {
+                            self.undo.clear();
+                            self.redo.clear();
+                            self.sheet_name_edit_index = self.workbook.active_sheet;
+                            self.sheet_name_edit = self.workbook.active_sheet().name.clone();
+                            self.dirty = true;
+                            self.status = "Worksheet removed".into();
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                let name_response = ui.add_sized([72.0, 26.0], egui::TextEdit::singleline(&mut self.name_box).hint_text("A1"));
+                if name_response.lost_focus() {
+                    match parse_cell_address(&self.name_box) {
+                        Some((row, column)) => {
+                            self.selected_cell = (row, column);
+                            self.formula_edit_address = self.address();
+                            self.formula_edit_sheet = self.workbook.active_sheet;
+                            self.formula_edit = self.input_text(row, column);
+                            self.name_box = self.address();
+                        }
+                        None => self.status = "Invalid cell address".into(),
+                    }
+                }
+                ui.separator();
+                ui.label("fx");
+                let formula_response = ui.add_sized([360.0, 26.0], egui::TextEdit::singleline(&mut self.formula_edit).hint_text("Enter a value or formula…"));
+                if formula_response.changed() || formula_response.lost_focus() {
+                    self.set_input(self.selected_cell.0, self.selected_cell.1, self.formula_edit.clone());
+                    self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+                }
+                ui.separator();
+                ui.label(egui::RichText::new(self.cell_value_label()).color(accent).strong());
+            });
+            ui.label(egui::RichText::new("Functions: SUM · AVERAGE · MIN · MAX · COUNT · MEDIAN · PRODUCT · ABS · INT · MOD · ROUND · SQRT · POWER").weak().small());
+            let selected_address = self.address();
+            let mut cell_format = self.workbook.active_sheet().format(&selected_address).unwrap_or_default();
+            let mut style_changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("Cell format").strong().small());
+                style_changed |= ui.checkbox(&mut cell_format.bold, "Bold").changed();
+                style_changed |= ui.checkbox(&mut cell_format.italic, "Italic").changed();
+                style_changed |= ui.checkbox(&mut cell_format.underline, "Underline").changed();
+                egui::ComboBox::from_id_salt("cell_number_format")
+                    .selected_text(match cell_format.number_format {
+                        NumberFormat::General => "General", NumberFormat::Integer => "Integer",
+                        NumberFormat::Decimal2 => "2 decimals", NumberFormat::Percent => "Percent",
+                        NumberFormat::Currency => "Currency",
+                    })
+                    .show_ui(ui, |ui| {
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::General, "General").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Integer, "Integer").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Decimal2, "2 decimals").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Percent, "Percent").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Currency, "Currency").changed();
+                    });
+                let mut text_color = cell_format.text_color.clone().unwrap_or_else(|| "#202020".into());
+                let mut fill_color = cell_format.fill_color.clone().unwrap_or_else(|| "#FFFFFF".into());
+                ui.label("Text");
+                style_changed |= ui.add_sized([82.0, 22.0], egui::TextEdit::singleline(&mut text_color)).changed();
+                ui.label("Fill");
+                style_changed |= ui.add_sized([82.0, 22.0], egui::TextEdit::singleline(&mut fill_color)).changed();
+                if style_changed {
+                    cell_format.text_color = (!text_color.is_empty() && text_color != "#202020").then_some(text_color);
+                    cell_format.fill_color = (!fill_color.is_empty() && fill_color != "#FFFFFF").then_some(fill_color);
+                    if let Err(error) = self.workbook.active_sheet_mut().set_format(&selected_address, cell_format) {
+                        self.status = error.to_string();
+                    } else { self.dirty = true; self.status = format!("Formatting applied to {selected_address}"); }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let row = self.selected_cell.0;
+                let column = self.selected_cell.1;
+                let mut row_height = self.workbook.active_sheet().row_height(row).unwrap_or(24.0);
+                let mut column_width = self.workbook.active_sheet().column_width(column).unwrap_or(92.0);
+                let mut row_hidden = self.workbook.active_sheet().is_row_hidden(row);
+                let mut column_hidden = self.workbook.active_sheet().is_column_hidden(column);
+                if ui.add(egui::Slider::new(&mut row_height, 8.0..=80.0).text(format!("Row {row} height"))).changed() {
+                    let _ = self.workbook.active_sheet_mut().set_row_height(row, row_height); self.dirty = true;
+                }
+                if ui.add(egui::Slider::new(&mut column_width, 40.0..=260.0).text(format!("Column {} width", column_name(column)))).changed() {
+                    let _ = self.workbook.active_sheet_mut().set_column_width(column, column_width); self.dirty = true;
+                }
+                if ui.checkbox(&mut row_hidden, "Hide row").changed() {
+                    let _ = self.workbook.active_sheet_mut().set_row_hidden(row, row_hidden); self.dirty = true;
+                }
+                if ui.checkbox(&mut column_hidden, "Hide column").changed() {
+                    let _ = self.workbook.active_sheet_mut().set_column_hidden(column, column_hidden); self.dirty = true;
+                }
+            });
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Workbook").strong());
+                ui.label(egui::RichText::new("· Select a cell and type to edit. Formulas begin with =").weak().small());
+            });
+            let first_row = ((self.selected_cell.0 - 1) / 40) * 40 + 1;
+            let last_row = first_row + 39;
+            let first_column = ((self.selected_cell.1 - 1) / 12) * 12 + 1;
+            let last_column = first_column + 11;
+            ui.label(egui::RichText::new(format!("Rows {first_row}–{last_row} · Columns {}–{}", column_name(first_column), column_name(last_column))).weak().small());
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                egui::Grid::new("spreadsheet_grid").striped(true).min_col_width(92.0).show(ui, |ui| {
+                    ui.label("");
+                    for column in first_column..=last_column {
+                        if !self.workbook.active_sheet().is_column_hidden(column) {
+                            ui.label(egui::RichText::new(column_name(column)).strong().color(accent));
+                        }
+                    }
+                    ui.end_row();
+                    for row in first_row..=last_row {
+                        if self.workbook.active_sheet().is_row_hidden(row) { continue; }
+                        ui.label(egui::RichText::new(row.to_string()).weak());
+                        let row_height = self.workbook.active_sheet().row_height(row).unwrap_or(25.0);
+                        for column in first_column..=last_column {
+                            if self.workbook.active_sheet().is_column_hidden(column) { continue; }
+                            let mut value = self.input_text(row, column);
+                            let address = cell_address(row, column);
+                            let format = self.workbook.active_sheet().format(&address).unwrap_or_default();
+                            let mut editor = egui::TextEdit::singleline(&mut value);
+                            if let Some(color) = format.text_color.as_deref() { editor = editor.text_color(parse_hex_color(color).unwrap_or(egui::Color32::DARK_GRAY)); }
+                            if let Some(color) = format.fill_color.as_deref() { editor = editor.background_color(parse_hex_color(color).unwrap_or(egui::Color32::WHITE)); }
+                            let width = self.workbook.active_sheet().column_width(column).unwrap_or(92.0);
+                            let response = ui.add_sized([width, row_height], editor);
+                            if response.has_focus() || response.clicked() { self.selected_cell = (row, column); }
+                            if response.changed() { self.set_input(row, column, value); }
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+
+
+        let selected_address = self.address();
+        if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
+            self.formula_edit_address = selected_address.clone();
+            self.formula_edit_sheet = self.workbook.active_sheet;
+            self.name_box = selected_address;
+            self.formula_edit = self.input_text(self.selected_cell.0, self.selected_cell.1);
+        }
+
+        if !ctx.wants_keyboard_input() {
+            ctx.input(|input| {
+                if input.key_pressed(egui::Key::ArrowUp) { self.selected_cell.0 = self.selected_cell.0.saturating_sub(1).max(1); }
+                if input.key_pressed(egui::Key::ArrowDown) { self.selected_cell.0 = self.selected_cell.0.saturating_add(1).min(1_000_000); }
+                if input.key_pressed(egui::Key::ArrowLeft) { self.selected_cell.1 = self.selected_cell.1.saturating_sub(1).max(1); }
+                if input.key_pressed(egui::Key::ArrowRight) { self.selected_cell.1 = self.selected_cell.1.saturating_add(1).min(16_384); }
+                if input.key_pressed(egui::Key::Tab) { self.selected_cell.1 = self.selected_cell.1.saturating_add(1).min(16_384); }
+                if input.key_pressed(egui::Key::Enter) { self.selected_cell.0 = self.selected_cell.0.saturating_add(1).min(1_000_000); }
+            });
+        }
+
+        if !ctx.wants_keyboard_input() {
+            let events = ctx.input(|input| input.events.clone());
+            for event in events {
+                match event {
+                    egui::Event::Copy => ctx.copy_text(self.input_text(self.selected_cell.0, self.selected_cell.1)),
+                    egui::Event::Paste(text) => self.paste_tsv(&text),
+                    _ => {}
+                }
+            }
+        }
+
+        let wants_keyboard_input = ctx.wants_keyboard_input();
+        let (save_as_shortcut, save_shortcut, open_shortcut, new_shortcut, undo_shortcut, redo_shortcut) = ctx.input(|input| (
+            input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && !input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && input.key_pressed(egui::Key::O),
+            input.modifiers.command && input.key_pressed(egui::Key::N),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Z),
+            !wants_keyboard_input && input.modifiers.command && (input.key_pressed(egui::Key::Y) || (input.modifiers.shift && input.key_pressed(egui::Key::Z))),
+        ));
+        if save_as_shortcut { self.save(true); }
+        else if save_shortcut { self.save(false); }
+        if open_shortcut { self.open(); }
+        if new_shortcut {
+            if self.dirty {
+                self.status = "Save the current workbook before creating a new one".into();
+            } else {
+                self.workbook = Workbook::default();
+                self.current_path = None;
+                self.selected_cell = (1, 1);
+                self.formula_edit.clear();
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = 0;
+                self.name_box = "A1".into();
+                self.sheet_name_edit_index = 0;
+                self.sheet_name_edit = "Sheet1".into();
+                self.undo.clear();
+                self.redo.clear();
+                self.dirty = false;
+                self.status = "New workbook".into();
+            }
+        }
+        if undo_shortcut { self.undo_edit(); }
+        if redo_shortcut { self.redo_edit(); }
+
+        egui::TopBottomPanel::bottom("sheets_status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.status);
+                ui.separator();
+                ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
+                ui.separator();
+                ui.label("Offline · Local file");
+                ui.separator();
+                ui.label(format!("Undo {} / 500", self.undo.len()));
+            });
+        });
+    }
+}
+
+fn parse_cell_address(address: &str) -> Option<(u32, u32)> {
+    let split = address.bytes().position(|byte| byte.is_ascii_digit())?;
+    if split == 0 || !address[..split].bytes().all(|byte| byte.is_ascii_alphabetic())
+        || !address[split..].bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let column = address[..split].bytes().try_fold(0u32, |value, byte| {
+        value.checked_mul(26)?.checked_add((byte.to_ascii_uppercase() - b'A' + 1) as u32)
+    })?;
+    let row = address[split..].parse::<u32>().ok()?;
+    if row == 0 || column == 0 || column > 16_384 || row > 1_000_000 { return None; }
+    Some((row, column))
+}
+
+fn parse_tsv(text: &str) -> Vec<Vec<String>> {
+    text.trim_end_matches(|ch| ch == '\r' || ch == '\n')
+        .split(|ch| ch == '\r' || ch == '\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split('\t').map(str::to_owned).collect())
+        .collect()
+}
+
+fn parse_input(text: String) -> CellInput {
+    if text.is_empty() { CellInput::Blank }
+    else if text.starts_with('=') { CellInput::Formula(text) }
+    else if let Ok(number) = text.parse::<f64>() { CellInput::Number(number) }
+    else { CellInput::Text(text) }
+}
+
+fn column_name(mut column: u32) -> String {
+    let mut name = String::new();
+    while column > 0 {
+        let remainder = (column - 1) % 26;
+        name.insert(0, char::from(b'A' + remainder as u8));
+        column = (column - 1) / 26;
+    }
+    name
+}
+fn cell_address(row: u32, column: u32) -> String { format!("{}{}", column_name(column), row) }
+fn parse_hex_color(value: &str) -> Option<egui::Color32> {
+    let raw = value.strip_prefix("#")?;
+    if raw.len() != 6 { return None; }
+    let red = u8::from_str_radix(&raw[0..2], 16).ok()?;
+    let green = u8::from_str_radix(&raw[2..4], 16).ok()?;
+    let blue = u8::from_str_radix(&raw[4..6], 16).ok()?;
+    Some(egui::Color32::from_rgb(red, green, blue))
+}
+
+fn format_cell_number(value: f64, format: NumberFormat) -> String {\n    match format {\n        NumberFormat::General => format_number(value),\n        NumberFormat::Integer => format!("{value:.0}"),\n        NumberFormat::Decimal2 => format!("{value:.2}"),\n        NumberFormat::Percent => format!("{:.2}%", value * 100.0),\n        NumberFormat::Currency => format!("€{value:.2}"),\n    }\n}\n\nfn format_number(value: f64) -> String {
+    if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
+}
+
+pub fn launch() -> eframe::Result<()> {
+    let report = office_ui::runtime::StartupReport::initialize("StrudelSheets")
+        .unwrap_or_else(|error| panic!("[StrudelSheets] startup failed: {error}"));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([900.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native("StrudelSheets", options, Box::new(move |context| {
+        office_ui::apply_theme_mode(&context.egui_ctx, report.settings.theme);
+        office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Sheets);
+        Ok(Box::new(SheetsApp::new(report)))
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cell_addresses_case_insensitively_and_rejects_invalid_values() {
+        assert_eq!(parse_cell_address("a1"), Some((1, 1)));
+        assert_eq!(parse_cell_address("AA42"), Some((42, 27)));
+        assert_eq!(parse_cell_address("XFD1048576"), None);
+        assert_eq!(parse_cell_address("A0"), None);
+        assert_eq!(parse_cell_address("1A"), None);
+        assert_eq!(parse_cell_address("A"), None);
+    }
+
+    #[test]
+    fn parses_tsv_clipboard_rows_and_columns() {
+        assert_eq!(parse_tsv("one\ttwo\nthree\tfour\n"), vec![
+            vec!["one".to_owned(), "two".to_owned()],
+            vec!["three".to_owned(), "four".to_owned()],
+        ]);
+        assert_eq!(parse_tsv("single"), vec![vec!["single".to_owned()]]);
+        assert!(parse_tsv("").is_empty());
+    }
+}
