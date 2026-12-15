@@ -109,3 +109,10 @@ Performance release gates: benchmark blank workbook, million-row sparse sheet, 1
 - Interactive single-cell writes, TSV batches, undo/redo and formatting-only cells use workbook-level capacity checks; the worksheet retains its own local limit as a second guard.
 - Default formatting does not allocate empty cells. Batch capacity accounting includes cells removed by the same batch.
 - These are resource ceilings, not proof of the RAM target. Large-workbook benchmarks and compiled test runs remain required.
+
+
+## Implementation update — 2026-12-15 — Cell payload and metadata ceilings
+- Text cells are limited to 1 MiB each and all text/formula payloads together to 16 MiB per workbook. These checks happen before interactive writes and during decode.
+- Workbook and worksheet names are bounded; row/column size and hidden-state metadata are capped at 100,000 entries per sheet and 250,000 across the workbook.
+- Row/column controls and CSV sheet replacement now use workbook-level guarded APIs, so imports cannot silently bypass the workbook-wide budgets.
+- The 64 MiB serialized workbook cap remains the final persistence boundary. These limits reduce unbounded growth but do not replace large-workbook memory benchmarks.
