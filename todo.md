@@ -1,3 +1,8 @@
+## 2026-12-15 — StrudelSlides aggregate memory guardrails
+- [x] Cap aggregate slide text/metadata at 4 MiB per slide and 16 MiB per presentation, including notes, titles, shape strings and image metadata.
+- [x] Reject over-budget object additions/duplications before mutation and revert inspector edits that exceed the document-wide budget.
+- [ ] Add property-based accounting tests and run the complete presentation suite on Windows/Linux/macOS toolchains.
+
 ## 2026-12-15 — Further formula and cache work
 - [x] Extend StrudelSheets with trigonometry, angle conversions, hyperbolic math, factorial, GCD/LCM, combinations and permutations.
 - [x] Preserve unambiguous A1 cell-reference parsing while accepting function names containing digits, including LOG10.
