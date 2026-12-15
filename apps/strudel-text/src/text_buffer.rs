@@ -251,6 +251,128 @@ impl TextBuffer {
     }
 }
 
+/// One reversible text edit. The record owns only the changed text, not a document snapshot.
+#[derive(Debug, Clone)]
+struct EditRecord {
+    start: usize,
+    removed: String,
+    inserted: String,
+    timestamp: f64,
+}
+impl EditRecord {
+    fn cost(&self) -> usize {
+        std::mem::size_of::<Self>()
+            .saturating_add(self.removed.capacity())
+            .saturating_add(self.inserted.capacity())
+    }
+}
+
+/// Byte-bounded command history for TextBuffer. Consecutive typing at the end
+/// of the previous insertion is coalesced within a short idle window.
+#[derive(Debug, Clone)]
+pub struct TextHistory {
+    edits: Vec<EditRecord>,
+    cursor: usize,
+    retained_bytes: usize,
+    byte_budget: usize,
+    max_edits: usize,
+}
+impl Default for TextHistory {
+    fn default() -> Self { Self::new(32 * 1024 * 1024, 1_000) }
+}
+impl TextHistory {
+    pub fn new(byte_budget: usize, max_edits: usize) -> Self {
+        Self { edits: Vec::new(), cursor: 0, retained_bytes: 0,
+            byte_budget: byte_budget.max(1), max_edits: max_edits.max(1) }
+    }
+    pub fn can_undo(&self) -> bool { self.cursor > 0 }
+    pub fn can_redo(&self) -> bool { self.cursor < self.edits.len() }
+    pub fn len(&self) -> usize { self.edits.len() }
+    pub fn is_empty(&self) -> bool { self.edits.is_empty() }
+    pub fn retained_bytes(&self) -> usize { self.retained_bytes }
+    pub fn clear(&mut self) {
+        self.edits.clear();
+        self.cursor = 0;
+        self.retained_bytes = 0;
+    }
+    fn recalculate_bytes(&mut self) {
+        self.retained_bytes = self.edits.iter().map(EditRecord::cost).sum();
+    }
+
+    /// Applies a replacement and records its inverse. Returns false when the
+    /// edit is a no-op or too large to retain safely in the undo budget.
+    pub fn apply(
+        &mut self,
+        buffer: &mut TextBuffer,
+        range: Range<usize>,
+        replacement: &str,
+        timestamp: f64,
+    ) -> Result<bool, TextBufferError> {
+        let removed = buffer.slice(range.clone())?;
+        if removed == replacement { return Ok(false); }
+        let edit_cost = std::mem::size_of::<EditRecord>()
+            .saturating_add(removed.len())
+            .saturating_add(replacement.len());
+        buffer.replace(range.clone(), replacement)?;
+
+        if self.cursor < self.edits.len() {
+            self.edits.truncate(self.cursor);
+            self.recalculate_bytes();
+        }
+        if edit_cost > self.byte_budget {
+            self.clear();
+            return Ok(false);
+        }
+
+        let can_coalesce = range.is_empty() && removed.is_empty()
+            && self.cursor > 0
+            && self.cursor == self.edits.len()
+            && self.edits.last().is_some_and(|last| {
+                last.removed.is_empty()
+                    && last.start.saturating_add(last.inserted.len()) == range.start
+                    && timestamp >= last.timestamp
+                    && timestamp - last.timestamp <= 0.45
+            });
+        if can_coalesce {
+            let previous = self.edits.last_mut().expect("cursor checked above");
+            previous.inserted.push_str(replacement);
+            previous.timestamp = timestamp;
+        } else {
+            self.edits.push(EditRecord {
+                start: range.start, removed, inserted: replacement.to_owned(), timestamp,
+            });
+            self.cursor = self.edits.len();
+        }
+        self.recalculate_bytes();
+        while self.edits.len() > self.max_edits || self.retained_bytes > self.byte_budget {
+            if self.edits.is_empty() { break; }
+            self.edits.remove(0);
+            self.cursor = self.cursor.saturating_sub(1);
+            self.recalculate_bytes();
+        }
+        self.cursor = self.cursor.min(self.edits.len());
+        Ok(true)
+    }
+
+    pub fn undo(&mut self, buffer: &mut TextBuffer) -> Result<bool, TextBufferError> {
+        if !self.can_undo() { return Ok(false); }
+        let edit = &self.edits[self.cursor - 1];
+        let range = edit.start..edit.start + edit.inserted.len();
+        buffer.replace(range, &edit.removed)?;
+        self.cursor -= 1;
+        Ok(true)
+    }
+
+    pub fn redo(&mut self, buffer: &mut TextBuffer) -> Result<bool, TextBufferError> {
+        if !self.can_redo() { return Ok(false); }
+        let edit = &self.edits[self.cursor];
+        let range = edit.start..edit.start + edit.removed.len();
+        buffer.replace(range, &edit.inserted)?;
+        self.cursor += 1;
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +438,62 @@ mod tests {
         assert!(b.piece_count() <= 2);
         b.delete(4..b.len_bytes()).unwrap();
         assert_eq!(b.to_string(), "base");
+    } 
+    #[test]
+    fn command_history_undoes_and_redoes_only_changed_ranges() {
+        let mut buffer = TextBuffer::new("Hello");
+        let mut history = TextHistory::default();
+        history.apply(&mut buffer, 5..5, " world", 1.0).unwrap();
+        history.apply(&mut buffer, 0..5, "Hi", 2.0).unwrap();
+        assert_eq!(buffer.to_string(), "Hi world");
+        assert!(history.undo(&mut buffer).unwrap());
+        assert_eq!(buffer.to_string(), "Hello world");
+        assert!(history.undo(&mut buffer).unwrap());
+        assert_eq!(buffer.to_string(), "Hello");
+        assert!(history.redo(&mut buffer).unwrap());
+        assert_eq!(buffer.to_string(), "Hello world");
+        assert!(history.redo(&mut buffer).unwrap());
+        assert_eq!(buffer.to_string(), "Hi world");
     }
+
+    #[test]
+    fn consecutive_typing_coalesces_and_new_edits_discard_redo() {
+        let mut buffer = TextBuffer::default();
+        let mut history = TextHistory::default();
+        history.apply(&mut buffer, 0..0, "S", 1.0).unwrap();
+        history.apply(&mut buffer, 1..1, "trudel", 1.2).unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(history.undo(&mut buffer).unwrap());
+        assert_eq!(buffer.to_string(), "");
+        history.apply(&mut buffer, 0..0, "New", 2.0).unwrap();
+        assert!(!history.can_redo());
+        assert_eq!(buffer.to_string(), "New");
+    }
+
+    #[test]
+    fn history_enforces_byte_and_entry_budgets() {
+        let mut buffer = TextBuffer::default();
+        let mut history = TextHistory::new(256, 2);
+        history.apply(&mut buffer, 0..0, "a", 1.0).unwrap();
+        history.apply(&mut buffer, 1..1, "b", 2.0).unwrap();
+        history.apply(&mut buffer, 2..2, "c", 3.0).unwrap();
+        assert!(history.len() <= 2);
+        assert!(history.retained_bytes() <= 256);
+        assert_eq!(buffer.to_string(), "abc");
+        let mut tiny = TextHistory::new(8, 2);
+        tiny.apply(&mut buffer, 0..3, "a much larger replacement", 4.0).unwrap();
+        assert!(!tiny.can_undo());
+        assert_eq!(buffer.to_string(), "a much larger replacement");
+    }
+
+    #[test]
+    fn history_preserves_unicode_ranges() {
+        let mut buffer = TextBuffer::new("A🦀B");
+        let mut history = TextHistory::default();
+        history.apply(&mut buffer, 1..5, "✓", 1.0).unwrap();
+        assert_eq!(buffer.to_string(), "A✓B");
+        history.undo(&mut buffer).unwrap();
+        assert_eq!(buffer.to_string(), "A🦀B");
+    }
+
 }

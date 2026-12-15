@@ -1,4 +1,8 @@
 ## 2026-12-15
+- Added range-based, byte-bounded undo/redo history to the StrudelText piece-table engine, including typing coalescing and redo-branch invalidation.
+- History tests are authored but not executed; the current UI snapshot history remains until integration is complete.
+
+## 2026-12-15
 - StrudelSheets now supports numeric comparison operators, logical functions, conditional IF and additional rounding/aggregation functions.
 - Regression tests cover boolean composition, negative rounding and invalid formula inputs; execution is pending.
 

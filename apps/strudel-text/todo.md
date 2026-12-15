@@ -126,3 +126,10 @@ A task is complete only when it works in the running app, persists through save/
 - [x] Bound document bytes, append-buffer bytes and piece count; avoid implicit full-document compaction during typing.
 - [ ] Integrate the piece table with the editor cursor/selection and command-based undo model; do not mark the editor migration complete until the UI no longer owns a duplicate String.
 - [ ] Add typing/selection latency and memory benchmarks against 100-page and 500-page fixtures.
+
+
+## 2026-12-15 — Range-based undo foundation
+- [x] Add byte-bounded edit records that store only removed/inserted ranges instead of full-document snapshots.
+- [x] Coalesce contiguous typing, discard redo after branch edits and enforce both byte and entry budgets.
+- [ ] Connect TextHistory to the live editor and replace its snapshot history before marking command-based undo complete.
+- [ ] Add randomized edit/undo/redo property tests and long-document latency benchmarks.

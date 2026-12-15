@@ -276,3 +276,8 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Add numeric comparisons and common logical, conditional and rounding functions to StrudelSheets.
 - [ ] Replace eager function argument evaluation with a compiled AST and short-circuit semantics.
 - [ ] Run the expanded formula suite locally and fuzz malformed formulas before release.
+
+
+## 2026-12-15 — StrudelText edit-history foundation
+- [x] Add a bounded range-command history implementation for the piece-table engine; records retain changed text only.
+- [ ] Integrate range history and piece-table storage into the live editor, including cursor/selection and save/recovery flows.
