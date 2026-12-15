@@ -1,3 +1,9 @@
+## 2026-12-15 — Incremental calculation and compact slide history
+- StrudelSheets: added bounded formula dependency tracking for direct and range references; cell edits now invalidate only cached formulas in the transitive dependency chain. Unrelated cached results remain available. Formula edits rewire graph edges; sort, clear, clone and decode rebuild disposable graph state.
+- StrudelSheets: bounded graph to 250,000 edges and range expansion to 10,000 cells, with safe full-invalidation fallback. Dependency-edge counts are maintained incrementally. Formula recursion uses compact coordinates, range evaluation avoids address-string allocation, and formula depth/parser nesting are bounded.
+- StrudelSlides: object inspector and slide metadata/page-size edits now use compact undo deltas rather than cloning the entire presentation or slide. Baselines are captured only on selection/slide changes, repeated edits are coalesced, and undo/redo share a 50-entry/64 MiB budget.
+- Regression tests were authored for dependency invalidation, range dependencies, formula rewiring, graph rebuild/fallback, formula recursion limits and slide delta undo/redo. They remain unexecuted pending Rust/Cargo availability.
+
 ## 2026-12-15 — Mandatory performance-first architecture
 - Added a suite-wide low-memory contract to the master TODO, roadmap and architecture: provisional RAM/CPU budgets, viewport virtualization, incremental work, compact undo, bounded caches/queues and lazy resource loading.
 - Added app-specific performance requirements and benchmark gates for StrudelText, StrudelSheets and StrudelSlides. These are requirements, not claims that current prototypes already meet the targets.
