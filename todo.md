@@ -86,7 +86,11 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ## Phase 3 — Core editing engines
 - [ ] StrudelText: independent text model, cursor/selection, undo commands and incremental layout.
-- [ ] StrudelSheets: grid model, formula parser, dependency graph and deterministic calculation engine.
+- [x] StrudelSheets: sparse numeric cell coordinates, formula parser/evaluator, bounded dependency graph and targeted invalidation of transitive dependants.
+- [ ] StrudelSheets: compiled formula AST, cancellable calculation scheduler, locale-aware syntax and measured large-workbook recalculation.
+- [ ] StrudelText: replace contiguous String editor storage with a rope/piece-table and incremental paragraph/page layout.
+- [x] StrudelSlides: use compact object/metadata undo deltas for inspector edits; coalesce repeated edits.
+- [ ] StrudelSlides: replace remaining structural/drag presentation snapshots with compact commands and add object viewport culling/spatial indexing.
 - [ ] StrudelSlides: slide/object model, canvas renderer, selection and transforms.
 - [ ] Add performance benchmarks and memory budgets for representative large files.
 - [ ] Keep semantic document models separate from disposable rendering caches.
@@ -188,3 +192,10 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Bound StrudelSlides snapshot undo history by 50 steps and 64 MiB estimated retained presentation data; skip oversized snapshots before cloning.
 - [x] Virtualize the slide navigation list so only visible slide rows are built for large decks.
 - [x] Expose lightweight model/undo diagnostics in app status bars without scanning whole workbooks or presentations every UI frame.
+
+## 2026-12-15 — Latest engine work (verification pending)
+- [x] StrudelSheets: numeric coordinate storage with backward-compatible A1 JSON; bounded numeric result cache; bounded direct/range dependency graph; targeted transitive cache invalidation; constant-time dependency-edge accounting; coordinate-based evaluation and recursion/nesting safety limits.
+- [x] StrudelSlides: object inspector and slide metadata use coalesced deltas instead of full presentation/slide clones on every edit/frame; unified 50-entry/64 MiB history budget across undo and redo.
+- [ ] StrudelSheets: async calculation scheduler, compiled formula AST, full virtualized cell widgets and performance benchmarks.
+- [ ] StrudelSlides: delta commands for every structural and drag action; viewport culling and spatial index.
+- [ ] StrudelText: rope/piece-table and incremental layout; current editor remains String-backed.
