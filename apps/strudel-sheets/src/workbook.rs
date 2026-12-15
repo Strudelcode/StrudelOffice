@@ -43,7 +43,7 @@ pub struct CellCoord {
     pub column: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Worksheet {
     pub name: String,
     #[serde(default, with = "cell_map")] cells: BTreeMap<CellCoord, Cell>,
@@ -52,6 +52,33 @@ pub struct Worksheet {
     #[serde(default)] hidden_rows: BTreeSet<u32>,
     #[serde(default)] hidden_columns: BTreeSet<u32>,
     #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, f64>>,
+
+}
+
+impl Clone for Worksheet {
+    fn clone(&self) -> Self {
+        // Calculation results are disposable and must not be copied into undo snapshots.
+        Self {
+            name: self.name.clone(),
+            cells: self.cells.clone(),
+            row_heights: self.row_heights.clone(),
+            column_widths: self.column_widths.clone(),
+            hidden_rows: self.hidden_rows.clone(),
+            hidden_columns: self.hidden_columns.clone(),
+            formula_cache: RefCell::new(HashMap::new()),
+        }
+    }
+}
+
+impl PartialEq for Worksheet {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.cells == other.cells
+            && self.row_heights == other.row_heights
+            && self.column_widths == other.column_widths
+            && self.hidden_rows == other.hidden_rows
+            && self.hidden_columns == other.hidden_columns
+    }
 }
 
 impl Worksheet {
