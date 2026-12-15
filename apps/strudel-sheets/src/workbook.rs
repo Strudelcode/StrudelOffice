@@ -1,6 +1,6 @@
 //! Deterministic, local spreadsheet data model and first formula engine.
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, BTreeSet, HashSet}, path::Path};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
 
 pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
 
@@ -51,6 +51,7 @@ pub struct Worksheet {
     #[serde(default)] column_widths: BTreeMap<u32, f32>,
     #[serde(default)] hidden_rows: BTreeSet<u32>,
     #[serde(default)] hidden_columns: BTreeSet<u32>,
+    #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, CellValue>>,
 }
 
 impl Worksheet {
@@ -75,7 +76,7 @@ impl Worksheet {
     }
 
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new() }
+        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()) }
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
@@ -86,6 +87,7 @@ impl Worksheet {
         if matches!(&input, CellInput::Formula(formula) if formula.len() > 8_192) {
             return Err(FormulaError::InvalidFormula);
         }
+        self.formula_cache.get_mut().clear();
         let format = self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default();
         if matches!(&input, CellInput::Blank) {
             if format == CellFormat::default() { self.cells.remove(&key); }
@@ -151,6 +153,7 @@ impl Worksheet {
             if clear_format { changed+=usize::from(self.cells.remove(&coordinate).is_some()); }
             else if let Some(cell)=self.cells.get_mut(&coordinate) { if cell.input!=CellInput::Blank { cell.input=CellInput::Blank; changed+=1; } }
         }}
+        if changed > 0 { self.formula_cache.get_mut().clear(); }
         Ok(changed)
     }
     pub fn sort_range(&mut self, start: &str, end: &str, key_column: u32, ascending: bool) -> Result<(), FormulaError> {
@@ -212,6 +215,7 @@ impl Worksheet {
                 }
             }
         }
+        self.formula_cache.get_mut().clear();
         Ok(())
     }
 
@@ -219,6 +223,9 @@ impl Worksheet {
     fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
         let key = parse_cell_coord(address)?;
         let Some(cell) = self.cells.get(&key) else { return Ok(CellValue::Number(0.0)); };
+        if let Some(value) = self.formula_cache.borrow().get(&key) {
+            return Ok(value.clone());
+        }
         match &cell.input {
             CellInput::Blank => Ok(CellValue::Number(0.0)),
             CellInput::Number(value) => Ok(CellValue::Number(*value)),
@@ -227,7 +234,13 @@ impl Worksheet {
                 if !visiting.insert(address.to_owned()) { return Err(FormulaError::CircularReference); }
                 let result = Parser::new(formula, self, visiting).parse();
                 visiting.remove(address);
-                result.map(CellValue::Number)
+                let value = result.map(CellValue::Number)?;
+                // Keep only a small, disposable result cache. Any cell input change
+                // invalidates it, so no stale formula result can survive an edit.
+                let mut cache = self.formula_cache.borrow_mut();
+                if cache.len() >= 4_096 { cache.clear(); }
+                cache.insert(key, value.clone());
+                Ok(value)
             }
         }
     }
