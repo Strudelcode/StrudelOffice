@@ -369,9 +369,9 @@ impl eframe::App for SlidesApp {
                 if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 ui.separator();
                 if ui.button("Add slide").clicked() {
+                    self.checkpoint();
                     match self.presentation.add_slide() {
                         Ok(index) => {
-                            self.checkpoint();
                             self.presentation.active_slide = index;
                             self.selected_object = None;
                             self.selected_objects.clear();
