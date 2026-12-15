@@ -36,6 +36,10 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Test corrupted, read-only, interrupted and large presentation files.
 
 ## Phase 2 — Core slide editor
+- [ ] Use a compact semantic slide/object model; do not retain duplicate renderer trees or full-presentation clones.
+- [ ] Add viewport culling and spatial indexing so only visible objects are laid out, painted and hit-tested.
+- [ ] Keep thumbnail generation lazy and retain only a bounded window around the current slide.
+- [ ] Replace per-drag/per-frame undo snapshots with one compact geometry command committed when the interaction ends.
 - [x] Add first slide canvas, thumbnail navigation and fit-to-window zoom.
 - [ ] Add zoom controls, guides and rulers.
 - [x] Add text boxes and basic shapes with selection, drag movement and z-order.
@@ -62,6 +66,9 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Benchmark empty presentation, 100-slide vector deck, 1,000-object slide and image-heavy deck.
 
 ## Phase 4 — Advanced presentation workflows
+- [ ] Benchmark blank deck, 100-slide vector deck, 1,000 objects on one slide, image-heavy deck, slide switching and close/release.
+- [ ] Enforce shared RAM, frame-time, decode-peak and idle-CPU budgets on low-memory hardware.
+- [ ] Ensure closing a presentation releases decoded images, thumbnails and presentation-specific layout caches.
 - [ ] Add transitions and animation timeline.
 - [ ] Add presenter view and multi-display support.
 - [ ] Add media playback and timing controls.
