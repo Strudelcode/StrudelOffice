@@ -390,7 +390,7 @@ impl eframe::App for SheetsApp {
                 ui.separator();
                 ui.label(egui::RichText::new(self.cell_value_label()).color(accent).strong());
             });
-            ui.label(egui::RichText::new("Functions: SUM · AVERAGE · MIN · MAX · COUNT · ABS · ROUND · SQRT · POWER").weak().small());
+            ui.label(egui::RichText::new("Functions: SUM · AVERAGE · MIN · MAX · COUNT · MEDIAN · PRODUCT · ABS · INT · MOD · ROUND · SQRT · POWER").weak().small());
             let selected_address = self.address();
             let mut cell_format = self.workbook.active_sheet().format(&selected_address).unwrap_or_default();
             let mut style_changed = false;
