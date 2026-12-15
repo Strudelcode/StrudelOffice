@@ -87,6 +87,47 @@ Rendering should separate document semantics from screen coordinates. Text layou
 
 The current StrudelText prototype coalesces full-document undo snapshots after a typing pause, caps history at 100 snapshots and an estimated 32 MiB, and refreshes word/character/line counters after an idle interval. This is an intermediate optimization only; a rope-backed model and virtualized line/page rendering remain required before large-document performance can be considered complete.
 
+## Mandatory performance and memory contract
+
+This is a product requirement, not a late optimization task. StrudelOffice must remain powerful on small laptops and ordinary integrated-graphics systems. A blank window or empty document must never need gigabytes of RAM. Every feature must be designed, implemented and reviewed against this contract from its first commit.
+
+### Initial measurable budgets
+
+These are provisional engineering targets for a warmed, idle application on a documented reference machine. Measure process private working set and RSS separately; report GPU memory and OS file cache separately. Do not silently relax targets: any proposed change needs benchmark evidence and an architecture decision.
+
+- Empty app after startup and 30 seconds idle: target at or below 100 MiB private working set.
+- Opening a blank document/workbook/presentation: target incremental allocation at or below 20 MiB over the empty app baseline.
+- Plain-text document with 100 pages: target at or below 180 MiB total process working set.
+- Plain-text document with 500 pages: target at or below 350 MiB total process working set.
+- Spreadsheet with 100,000 populated simple cells: target at or below 300 MiB; one million empty coordinates must not allocate one million cell objects.
+- Vector-only presentation with 100 slides: target at or below 250 MiB.
+- Stable idle CPU after loading and settling: target below 1% average on the reference machine, excluding OS scheduling noise.
+- Common editing interactions should target a 16 ms frame budget; long operations must be cancellable or run off the UI thread.
+
+These are goals to validate and tune using real measurements, not claims about the current prototype. Establish reproducible baseline fixtures before declaring any budget met.
+
+### Mandatory implementation rules
+
+- Never clone, serialize, parse, scan, paginate or recalculate an entire document for every keystroke or frame.
+- Keep canonical semantic data separate from disposable layout, thumbnail, formula and rendering caches.
+- Use incremental updates, dirty regions and revision-based invalidation. Recompute only affected paragraphs/pages/cells/objects and their dependants.
+- Use viewport virtualization: create/render only visible rows, columns, pages, slides and objects plus a small overscan area.
+- Use rope/piece-table or equivalent chunked text storage; use compact command/delta undo instead of full-document snapshots.
+- Use sparse spreadsheet storage; empty cells and unused rows/columns consume no per-cell allocation. Track formula dependencies and recalculate only dirty dependants.
+- Decode images and generate thumbnails on demand. Keep originals compressed, share immutable byte buffers, and bound decoded-image and thumbnail caches.
+- Avoid duplicate copies of strings, cell values, images, fonts and document trees. Prefer borrowed views and shared immutable buffers where ownership allows.
+- Bound every cache, history, queue, import, image decode and background task. Evict least-recently-used disposable data under memory pressure.
+- Move expensive parsing, import/export, image decode, full recalculation and pagination off the UI thread, with cancellation, progress and safe result handoff.
+- Keep idle apps idle: no polling loops, repeated full refreshes, unnecessary timers, continuous autosaves or background work when no content changed.
+- Lazy-load optional panels, dictionaries, fonts, thumbnails and format adapters. Do not preload every feature's resources at startup.
+- Avoid unbounded task spawning and unbounded channel queues. Apply backpressure and explicit concurrency limits.
+- Provide memory diagnostics in development builds: document bytes, cache bytes, undo bytes, decoded-image bytes, live object/cell counts and peak working set.
+- Every performance optimization must preserve correctness, accessibility, localization, undo, save/reopen and file compatibility.
+
+### Performance definition of done
+
+A feature is not complete until it has representative small, medium and large fixtures; automated correctness tests; a repeatable CPU/RAM benchmark; an idle-CPU check; and evidence that memory remains bounded when opening, editing, switching documents and closing them. Benchmark cold start, warmed idle, peak import, editing, save, reopen and memory release after close. Record hardware, OS, build profile, fixture size and measurement method.
+
 ## 6. Storage and recovery
 
 - Store user settings in the platform-appropriate per-user application data directory.
