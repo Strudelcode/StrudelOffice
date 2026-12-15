@@ -1,6 +1,6 @@
 //! Deterministic, local spreadsheet data model and first formula engine.
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
+use std::{cell::{Cell as FlagCell, RefCell}, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
 
 pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
 
@@ -52,13 +52,15 @@ pub struct Worksheet {
     #[serde(default)] hidden_rows: BTreeSet<u32>,
     #[serde(default)] hidden_columns: BTreeSet<u32>,
     #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, f64>>,
-
+    #[serde(skip)] dependencies: RefCell<HashMap<CellCoord, Vec<CellCoord>>>,
+    #[serde(skip)] dependants: RefCell<HashMap<CellCoord, HashSet<CellCoord>>>,
+    #[serde(skip, default = "default_graph_complete")] graph_complete: FlagCell<bool>,
 }
 
 impl Clone for Worksheet {
     fn clone(&self) -> Self {
         // Calculation results are disposable and must not be copied into undo snapshots.
-        Self {
+        let mut cloned = Self {
             name: self.name.clone(),
             cells: self.cells.clone(),
             row_heights: self.row_heights.clone(),
@@ -66,7 +68,12 @@ impl Clone for Worksheet {
             hidden_rows: self.hidden_rows.clone(),
             hidden_columns: self.hidden_columns.clone(),
             formula_cache: RefCell::new(HashMap::new()),
-        }
+            dependencies: RefCell::new(HashMap::new()),
+            dependants: RefCell::new(HashMap::new()),
+            graph_complete: FlagCell::new(true),
+        };
+        cloned.rebuild_dependency_graph();
+        cloned
     }
 }
 
@@ -104,7 +111,7 @@ impl Worksheet {
     }
 
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()) }
+        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true) }
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
@@ -115,7 +122,6 @@ impl Worksheet {
         if matches!(&input, CellInput::Formula(formula) if formula.len() > 8_192) {
             return Err(FormulaError::InvalidFormula);
         }
-        self.formula_cache.get_mut().clear();
         let format = self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default();
         if matches!(&input, CellInput::Blank) {
             if format == CellFormat::default() { self.cells.remove(&key); }
@@ -123,6 +129,8 @@ impl Worksheet {
         } else {
             self.cells.insert(key, Cell { input, format });
         }
+        self.update_formula_dependencies(key);
+        self.invalidate_dependants(key);
         Ok(())
     }
 
@@ -181,7 +189,10 @@ impl Worksheet {
             if clear_format { changed+=usize::from(self.cells.remove(&coordinate).is_some()); }
             else if let Some(cell)=self.cells.get_mut(&coordinate) { if cell.input!=CellInput::Blank { cell.input=CellInput::Blank; changed+=1; } }
         }}
-        if changed > 0 { self.formula_cache.get_mut().clear(); }
+        if changed > 0 {
+            self.formula_cache.get_mut().clear();
+            self.rebuild_dependency_graph();
+        }
         Ok(changed)
     }
     pub fn sort_range(&mut self, start: &str, end: &str, key_column: u32, ascending: bool) -> Result<(), FormulaError> {
@@ -244,9 +255,102 @@ impl Worksheet {
             }
         }
         self.formula_cache.get_mut().clear();
+        self.rebuild_dependency_graph();
         Ok(())
     }
 
+
+    fn update_formula_dependencies(&self, formula_cell: CellCoord) {
+        if !self.graph_complete.get() {
+            self.formula_cache.borrow_mut().clear();
+            return;
+        }
+        let next = match self.cells.get(&formula_cell).map(|cell| &cell.input) {
+            Some(CellInput::Formula(formula)) => match formula_dependencies(formula) {
+                Ok(dependencies) => dependencies,
+                Err(()) => {
+                    self.graph_complete.set(false);
+                    self.dependencies.borrow_mut().clear();
+                    self.dependants.borrow_mut().clear();
+                    self.formula_cache.borrow_mut().clear();
+                    return;
+                }
+            },
+            _ => Vec::new(),
+        };
+        let old = self.dependencies.borrow_mut().remove(&formula_cell).unwrap_or_default();
+        {
+            let mut dependants = self.dependants.borrow_mut();
+            for dependency in old {
+                if let Some(users) = dependants.get_mut(&dependency) {
+                    users.remove(&formula_cell);
+                    if users.is_empty() { dependants.remove(&dependency); }
+                }
+            }
+            let edge_count: usize = self.dependencies.borrow().values().map(Vec::len).sum();
+            if edge_count.saturating_add(next.len()) > 250_000 {
+                self.graph_complete.set(false);
+                self.dependencies.borrow_mut().clear();
+                dependants.clear();
+                self.formula_cache.borrow_mut().clear();
+                return;
+            }
+            if !next.is_empty() {
+                for dependency in &next {
+                    dependants.entry(*dependency).or_default().insert(formula_cell);
+                }
+                self.dependencies.borrow_mut().insert(formula_cell, next);
+            }
+        }
+    }
+
+    fn invalidate_dependants(&self, changed: CellCoord) {
+        if !self.graph_complete.get() {
+            self.formula_cache.borrow_mut().clear();
+            return;
+        }
+        let mut pending = vec![changed];
+        let mut invalidated = HashSet::new();
+        while let Some(coordinate) = pending.pop() {
+            if !invalidated.insert(coordinate) { continue; }
+            if let Some(users) = self.dependants.borrow().get(&coordinate) {
+                pending.extend(users.iter().copied());
+            }
+        }
+        let mut cache = self.formula_cache.borrow_mut();
+        for coordinate in invalidated { cache.remove(&coordinate); }
+    }
+
+    fn rebuild_dependency_graph(&mut self) {
+        self.dependencies.get_mut().clear();
+        self.dependants.get_mut().clear();
+        self.graph_complete.set(true);
+        let formulas: Vec<(CellCoord, String)> = self.cells.iter().filter_map(|(coordinate, cell)| {
+            if let CellInput::Formula(formula) = &cell.input { Some((*coordinate, formula.clone())) } else { None }
+        }).collect();
+        let mut edges = 0usize;
+        for (formula_cell, formula) in formulas {
+            let Ok(dependencies) = formula_dependencies(&formula) else {
+                self.graph_complete.set(false);
+                break;
+            };
+            edges = edges.saturating_add(dependencies.len());
+            if edges > 250_000 {
+                self.graph_complete.set(false);
+                break;
+            }
+            if !dependencies.is_empty() {
+                for dependency in &dependencies {
+                    self.dependants.get_mut().entry(*dependency).or_default().insert(formula_cell);
+                }
+                self.dependencies.get_mut().insert(formula_cell, dependencies);
+            }
+        }
+        if !self.graph_complete.get() {
+            self.dependencies.get_mut().clear();
+            self.dependants.get_mut().clear();
+        }
+    }
 
     fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
         let key = parse_cell_coord(address)?;
@@ -746,6 +850,60 @@ fn shift_formula_rows(formula: &str, delta: i64) -> Result<String, FormulaError>
         }
     }
     Ok(output)
+}
+
+fn default_graph_complete() -> FlagCell<bool> { FlagCell::new(true) }
+
+/// Extracts cell dependencies from formulas; range expansion is strictly bounded.
+fn formula_dependencies(formula: &str) -> Result<Vec<CellCoord>, ()> {
+    let bytes = formula.as_bytes();
+    let mut index = 0usize;
+    let mut dependencies = HashSet::new();
+    while index < bytes.len() {
+        if !bytes[index].is_ascii_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && bytes[index].is_ascii_alphabetic() { index += 1; }
+        let column_end = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() { index += 1; }
+        if column_end == index {
+            let mut lookahead = index;
+            while lookahead < bytes.len() && bytes[lookahead].is_ascii_whitespace() { lookahead += 1; }
+            if lookahead < bytes.len() && bytes[lookahead] == b'(' { continue; }
+            continue;
+        }
+        let first = std::str::from_utf8(&bytes[start..index]).map_err(|_| ())?;
+        let first_coord = parse_cell_coord(first).map_err(|_| ())?;
+        let mut lookahead = index;
+        while lookahead < bytes.len() && bytes[lookahead].is_ascii_whitespace() { lookahead += 1; }
+        if lookahead < bytes.len() && bytes[lookahead] == b':' {
+            let mut end = lookahead + 1;
+            while end < bytes.len() && bytes[end].is_ascii_whitespace() { end += 1; }
+            let second_start = end;
+            while end < bytes.len() && bytes[end].is_ascii_alphabetic() { end += 1; }
+            while end < bytes.len() && bytes[end].is_ascii_digit() { end += 1; }
+            let second = std::str::from_utf8(&bytes[second_start..end]).map_err(|_| ())?;
+            let second_coord = parse_cell_coord(second).map_err(|_| ())?;
+            let row_min = first_coord.row.min(second_coord.row);
+            let row_max = first_coord.row.max(second_coord.row);
+            let col_min = first_coord.column.min(second_coord.column);
+            let col_max = first_coord.column.max(second_coord.column);
+            let count = (row_max - row_min + 1).saturating_mul(col_max - col_min + 1);
+            if count > 10_000 { return Err(()); }
+            for row in row_min..=row_max {
+                for column in col_min..=col_max {
+                    dependencies.insert(CellCoord { row, column });
+                }
+            }
+            index = end;
+        } else {
+            dependencies.insert(first_coord);
+        }
+        if dependencies.len() > 10_000 { return Err(()); }
+    }
+    Ok(dependencies.into_iter().collect())
 }
 
 fn split_address(address: &str) -> Result<(u32, u32), FormulaError> {
