@@ -34,7 +34,10 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ### 0.4 Shared desktop shell
 - [x] Add initial shared app shell and app-specific accent tokens.
-- [ ] Complete consistent window lifecycle, menus, dialogs and command routing.\n- [x] Add application-specific spreadsheet cell formatting and row/column layout controls.\n- [x] Add slide multi-selection, alignment/distribution and precise object geometry editing.\n- [x] Expand StrudelText review cleanup with sorting, de-duplication and line numbering.
+- [ ] Complete consistent window lifecycle, menus, dialogs and command routing.
+- [x] Add application-specific spreadsheet cell formatting and row/column layout controls.
+- [x] Add slide multi-selection, alignment/distribution and precise object geometry editing.
+- [x] Expand StrudelText review cleanup with sorting, de-duplication and line numbering.
 - [x] Add persistent System/Light/Dark theme selection in the shared shell.
 - [ ] Complete typography, icons, spacing and high-DPI scaling.
 - [x] Persist language selection in StrudelText and the shared shell.
@@ -44,6 +47,17 @@ This is the single source of truth for project order. Work strictly from top to 
 - [x] Add shared recent-file list, remove and clear controls to the shared shell.
 - [x] Record saved/opened StrudelText documents in persistent recent history.
 - [ ] Add functional recent-file reopen actions and complete the welcome/start screen.
+
+## Phase 0.5 — Performance architecture and memory budgets (mandatory gate)
+
+- [ ] Adopt the mandatory performance and memory contract in ARCHITECTURE.md across all three apps.
+- [ ] Establish reproducible empty-app and blank-document baselines on Windows, Linux and macOS; record RSS and private working set separately.
+- [ ] Add benchmark fixtures for 1/100/500-page text documents, 100k populated spreadsheet cells, sparse million-row sheets and 100-slide vector presentations.
+- [ ] Add a shared memory diagnostics layer for document, undo, cache, image and peak process allocations.
+- [ ] Add explicit per-document undo and cache budgets, bounded queues and background-task concurrency limits.
+- [ ] Add UI-frame and idle-CPU benchmarks; investigate any repeated work while idle.
+- [ ] Ensure all new feature designs describe data structures, incremental invalidation, viewport behavior, memory ownership and large-file limits before implementation.
+- [ ] Do not mark performance complete until measured targets and release regression gates pass.
 
 ## Phase 1 — Safe document lifecycle (before advanced editing)
 - [ ] Implement shared file open/save/save-as service with explicit error reporting.
@@ -105,8 +119,51 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] Run cross-platform GUI, accessibility, security, performance and compatibility audits.
 - [ ] Complete English, German and Italian handbook/release documentation.
 
+## Mandatory performance and memory contract
+
+This is a product requirement, not a late optimization task. StrudelOffice must remain powerful on small laptops and ordinary integrated-graphics systems. A blank window or empty document must never need gigabytes of RAM. Every feature must be designed, implemented and reviewed against this contract from its first commit.
+
+### Initial measurable budgets
+
+These are provisional engineering targets for a warmed, idle application on a documented reference machine. Measure process private working set and RSS separately; report GPU memory and OS file cache separately. Do not silently relax targets: any proposed change needs benchmark evidence and an architecture decision.
+
+- Empty app after startup and 30 seconds idle: target at or below 100 MiB private working set.
+- Opening a blank document/workbook/presentation: target incremental allocation at or below 20 MiB over the empty app baseline.
+- Plain-text document with 100 pages: target at or below 180 MiB total process working set.
+- Plain-text document with 500 pages: target at or below 350 MiB total process working set.
+- Spreadsheet with 100,000 populated simple cells: target at or below 300 MiB; one million empty coordinates must not allocate one million cell objects.
+- Vector-only presentation with 100 slides: target at or below 250 MiB.
+- Stable idle CPU after loading and settling: target below 1% average on the reference machine, excluding OS scheduling noise.
+- Common editing interactions should target a 16 ms frame budget; long operations must be cancellable or run off the UI thread.
+
+These are goals to validate and tune using real measurements, not claims about the current prototype. Establish reproducible baseline fixtures before declaring any budget met.
+
+### Mandatory implementation rules
+
+- Never clone, serialize, parse, scan, paginate or recalculate an entire document for every keystroke or frame.
+- Keep canonical semantic data separate from disposable layout, thumbnail, formula and rendering caches.
+- Use incremental updates, dirty regions and revision-based invalidation. Recompute only affected paragraphs/pages/cells/objects and their dependants.
+- Use viewport virtualization: create/render only visible rows, columns, pages, slides and objects plus a small overscan area.
+- Use rope/piece-table or equivalent chunked text storage; use compact command/delta undo instead of full-document snapshots.
+- Use sparse spreadsheet storage; empty cells and unused rows/columns consume no per-cell allocation. Track formula dependencies and recalculate only dirty dependants.
+- Decode images and generate thumbnails on demand. Keep originals compressed, share immutable byte buffers, and bound decoded-image and thumbnail caches.
+- Avoid duplicate copies of strings, cell values, images, fonts and document trees. Prefer borrowed views and shared immutable buffers where ownership allows.
+- Bound every cache, history, queue, import, image decode and background task. Evict least-recently-used disposable data under memory pressure.
+- Move expensive parsing, import/export, image decode, full recalculation and pagination off the UI thread, with cancellation, progress and safe result handoff.
+- Keep idle apps idle: no polling loops, repeated full refreshes, unnecessary timers, continuous autosaves or background work when no content changed.
+- Lazy-load optional panels, dictionaries, fonts, thumbnails and format adapters. Do not preload every feature's resources at startup.
+- Avoid unbounded task spawning and unbounded channel queues. Apply backpressure and explicit concurrency limits.
+- Provide memory diagnostics in development builds: document bytes, cache bytes, undo bytes, decoded-image bytes, live object/cell counts and peak working set.
+- Every performance optimization must preserve correctness, accessibility, localization, undo, save/reopen and file compatibility.
+
+### Performance definition of done
+
+A feature is not complete until it has representative small, medium and large fixtures; automated correctness tests; a repeatable CPU/RAM benchmark; an idle-CPU check; and evidence that memory remains bounded when opening, editing, switching documents and closing them. Benchmark cold start, warmed idle, peak import, editing, save, reopen and memory release after close. Record hardware, OS, build profile, fixture size and measurement method.
+
 ## Working rules
 - Complete each phase's startup/data-safety requirements before advancing to feature-heavy work.
+- Performance and memory efficiency are mandatory for every feature, not a final polish phase. The empty-app and blank-document budgets in ARCHITECTURE.md are release targets.
+- Never trade responsiveness for feature count: large operations must be incremental, virtualized, cancellable and memory-bounded.
 - A checkbox is checked only when the feature exists in the repository and has passing automated tests; CI setup is not proof of platform runtime success.
 - A feature is not done because a button exists. It must work end-to-end, survive save/reopen, handle errors, be localized and be tested.
 - Never claim Microsoft Office parity without a documented feature matrix and compatibility evidence.
