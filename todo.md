@@ -34,7 +34,7 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ### 0.4 Shared desktop shell
 - [x] Add initial shared app shell and app-specific accent tokens.
-- [ ] Complete consistent window lifecycle, menus, dialogs and command routing.
+- [ ] Complete consistent window lifecycle, menus, dialogs and command routing.\n- [x] Add application-specific spreadsheet cell formatting and row/column layout controls.\n- [x] Add slide multi-selection, alignment/distribution and precise object geometry editing.\n- [x] Expand StrudelText review cleanup with sorting, de-duplication and line numbering.
 - [x] Add persistent System/Light/Dark theme selection in the shared shell.
 - [ ] Complete typography, icons, spacing and high-DPI scaling.
 - [x] Persist language selection in StrudelText and the shared shell.
