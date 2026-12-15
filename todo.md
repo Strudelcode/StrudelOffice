@@ -50,6 +50,9 @@ This is the single source of truth for project order. Work strictly from top to 
 
 ## Phase 0.5 — Performance architecture and memory budgets (mandatory gate)
 
+- [x] Add shared foreground/background lifecycle gating to StrudelText, StrudelSheets, StrudelSlides and the shared shell: skip app update work while minimized, fully occluded or unfocused; resume on the native foreground event without reloading the active model.
+- [ ] Add lifecycle regression tests and instrument background CPU wakeups/cache release once real background workers and disposable render caches exist.
+
 - [ ] Adopt the mandatory performance and memory contract in ARCHITECTURE.md across all three apps.
 - [ ] Establish reproducible empty-app and blank-document baselines on Windows, Linux and macOS; record RSS and private working set separately.
 - [ ] Add benchmark fixtures for 1/100/500-page text documents, 100k populated spreadsheet cells, sparse million-row sheets and 100-slide vector presentations.
