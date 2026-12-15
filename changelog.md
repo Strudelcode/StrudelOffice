@@ -1,3 +1,8 @@
+## 2026-12-15 — Presentation aggregate memory hardening
+- StrudelSlides now enforces per-slide and presentation-wide aggregate text/metadata budgets, not only individual field limits. The limits include speaker notes, titles, shape strings and image source/alt metadata.
+- Interactive object creation and inspector editing reject or revert over-budget changes; UTF-8 byte truncation preserves valid character boundaries.
+- Regression tests were added but remain unexecuted because Rust/Cargo is unavailable. No GitHub Actions workflow was started.
+
 ## 2026-12-15 — More spreadsheet capabilities and shared cache safety
 - StrudelSheets gained trigonometric, angle conversion, hyperbolic, factorial, number-theory, combination and permutation formulas; formula identifiers now support standard digit-bearing names such as LOG10 while preserving A1 references.
 - Corrected SIGN(0), added negative rounding tests, and reduced risk of stale LRU ordering when the shared cache clock reaches its integer limit.
