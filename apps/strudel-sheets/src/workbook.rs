@@ -54,14 +54,18 @@ impl Worksheet {
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
         let key = normalize_address(address)?;
-        match input {
-            CellInput::Blank => { self.cells.remove(&key); }
-            CellInput::Number(value) => {
-                if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
-                self.cells.insert(key, Cell { input: CellInput::Number(value), format: self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default() });
-            }
-            CellInput::Formula(formula) if formula.len() > 8_192 => return Err(FormulaError::InvalidFormula),
-            other => { self.cells.insert(key, Cell { input: other, format: self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default() }); }
+        if let CellInput::Number(value) = &input {
+            if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
+        }
+        if matches!(&input, CellInput::Formula(formula) if formula.len() > 8_192) {
+            return Err(FormulaError::InvalidFormula);
+        }
+        let format = self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default();
+        if matches!(input, CellInput::Blank) {
+            if format == CellFormat::default() { self.cells.remove(&key); }
+            else { self.cells.insert(key, Cell { input: CellInput::Blank, format }); }
+        } else {
+            self.cells.insert(key, Cell { input, format });
         }
         Ok(())
     }
