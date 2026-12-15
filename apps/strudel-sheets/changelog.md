@@ -54,3 +54,6 @@
 - Follow-up: workbook-level setters now enforce the total populated-cell budget across all worksheets. Single-cell edits, paste, undo/redo and formatting use the guarded API; batch capacity checks account for cells removed in the same atomic operation.
 
 - Source review found and fixed literal `\\n` sequences in two Rust code blocks (cell-value formatting and number-format rendering) that were not valid source newlines.
+
+- Added a 1 MiB per-cell text ceiling and a 16 MiB aggregate text/formula budget per workbook. CSV sheet replacement is checked against workbook-wide cell, metadata and text budgets before replacing the active worksheet.
+- Bounded worksheet names to 255 bytes, workbook names to 4 KiB, and row/column dimension/visibility metadata to 100,000 entries per sheet and 250,000 across the workbook. UI dimension and hide/show changes use the guarded workbook API.
