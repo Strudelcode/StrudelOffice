@@ -1,3 +1,9 @@
+## 2026-12-15 — Compact editing history
+- Replaced presentation-wide snapshots for object-inspector and slide-metadata edits with compact object/metadata deltas. Full snapshots remain for structural operations and canvas drag start.
+- Inspector and metadata baselines are captured only when the selected object/slide changes, rather than cloning the selected object or complete slide on every rendered frame.
+- Consecutive edits to the same object or slide metadata are coalesced into one undo step. History is capped at 50 combined undo/redo entries and 64 MiB estimated retained data.
+- Added regression tests for delta undo/redo, metadata/page-size restoration, snapshot swapping and the memory difference between a single-object delta and a large presentation snapshot.
+
 ## 2026-12-15 — Editing workflow expansion
 - Added Ctrl/Shift multi-selection, object duplication, precise geometry controls, six alignment modes and horizontal/vertical distribution.
 
