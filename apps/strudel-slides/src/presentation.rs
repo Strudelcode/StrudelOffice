@@ -69,7 +69,8 @@ impl Slide {
             return Err(PresentationError::ResourceLimit);
         }
         validate_object(&object)?;
-        let id = self.objects.iter().map(|item| item.id).max().unwrap_or(0).saturating_add(1);
+        let id = self.objects.iter().map(|item| item.id).max().unwrap_or(0)
+            .checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         self.objects.push(PositionedObject { id, bounds, object });
         Ok(id)
     }
@@ -106,7 +107,8 @@ impl Slide {
             return Err(PresentationError::ResourceLimit);
         }
         let mut duplicate=self.objects.iter().find(|object|object.id==id).cloned().ok_or(PresentationError::ObjectNotFound)?;
-        duplicate.id=self.objects.iter().map(|object|object.id).max().unwrap_or(0).saturating_add(1);
+        duplicate.id=self.objects.iter().map(|object|object.id).max().unwrap_or(0)
+            .checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         duplicate.bounds.x+=24.0; duplicate.bounds.y+=24.0; duplicate.bounds.validate()?;
         let new_id=duplicate.id; self.objects.push(duplicate); Ok(new_id)
     }
@@ -204,7 +206,7 @@ impl Presentation {
             return Err(PresentationError::ResourceLimit);
         }
         let id = self.next_slide_id;
-        self.next_slide_id = self.next_slide_id.saturating_add(1);
+        self.next_slide_id = self.next_slide_id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         self.slides.push(Slide::blank(id));
         Ok(self.slides.len() - 1)
     }
@@ -215,7 +217,7 @@ impl Presentation {
         }
         let mut duplicate = self.slides.get(index).cloned().ok_or(PresentationError::SlideNotFound)?;
         duplicate.id = self.next_slide_id;
-        self.next_slide_id = self.next_slide_id.saturating_add(1);
+        self.next_slide_id = self.next_slide_id.checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         for (next_id, object) in duplicate.objects.iter_mut().enumerate() {
             object.id = next_id as u64 + 1;
         }
@@ -295,6 +297,9 @@ impl Presentation {
                 object.bounds.validate()?;
                 validate_object(&object.object)?;
             }
+        }
+        if self.next_slide_id == 0 || slide_ids.iter().any(|id| *id >= self.next_slide_id) {
+            return Err(PresentationError::InvalidData("next slide ID must be greater than every existing slide ID".into()));
         }
         Ok(())
     }
@@ -384,6 +389,34 @@ mod tests {
         assert_eq!(loaded.slides[0].title, "Quarterly results");
         assert_eq!(loaded.slides[0].notes, "Mention the updated forecast.");
         assert_eq!(loaded.slides[0].background, "#101827");
+    }
+
+    #[test]
+    fn slide_and_object_identifiers_fail_safely_at_integer_limits() {
+        let mut slide = Slide::blank(1);
+        slide.objects.push(PositionedObject {
+            id: u64::MAX,
+            bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+            object: SlideObject::Rectangle { fill: "#fff".into(), outline: "#000".into(), outline_width: 1.0 },
+        });
+        assert_eq!(
+            slide.add_object(
+                Rect { x: 20.0, y: 20.0, width: 10.0, height: 10.0 },
+                SlideObject::Ellipse { fill: "#fff".into(), outline: "#000".into(), outline_width: 1.0 },
+            ),
+            Err(PresentationError::ResourceLimit)
+        );
+
+        let mut presentation = Presentation::default();
+        presentation.next_slide_id = u64::MAX;
+        assert_eq!(presentation.add_slide(), Err(PresentationError::ResourceLimit));
+    }
+
+    #[test]
+    fn decode_rejects_reused_or_stale_next_slide_identifier() {
+        let mut presentation = Presentation::default();
+        presentation.next_slide_id = 1;
+        assert!(matches!(presentation.validate(), Err(PresentationError::InvalidData(_))));
     }
 
     #[test]
