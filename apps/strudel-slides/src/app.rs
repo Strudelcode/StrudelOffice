@@ -369,11 +369,18 @@ impl eframe::App for SlidesApp {
                 if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 ui.separator();
                 if ui.button("Add slide").clicked() {
-                    self.checkpoint();
-                    let index = self.presentation.add_slide();
-                    self.presentation.active_slide = index;
-                    self.selected_object = None;
-                    self.dirty = true;
+                    match self.presentation.add_slide() {
+                        Ok(index) => {
+                            self.checkpoint();
+                            self.presentation.active_slide = index;
+                            self.selected_object = None;
+                            self.selected_objects.clear();
+                            self.inspector_baseline = None;
+                            self.metadata_baseline = None;
+                            self.dirty = true;
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
                 }
                 if ui.button("Duplicate slide").clicked() {
                     self.checkpoint();
@@ -852,7 +859,7 @@ mod history_tests {
         ).unwrap();
         let object = presentation.slides[0].objects[0].clone();
         for index in 0..20 {
-            let slide_index = presentation.add_slide();
+            let slide_index = presentation.add_slide().unwrap();
             presentation.slides[slide_index].title = format!("Slide {index}");
             for _ in 0..20 {
                 presentation.slides[slide_index].add_object(
