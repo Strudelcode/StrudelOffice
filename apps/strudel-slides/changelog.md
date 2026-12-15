@@ -1,3 +1,6 @@
+## 2026-12-15 — Editing workflow expansion
+- Added Ctrl/Shift multi-selection, object duplication, precise geometry controls, six alignment modes and horizontal/vertical distribution.
+
 # StrudelSlides Changelog
 
 ## [Unreleased]
