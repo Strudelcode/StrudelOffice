@@ -215,3 +215,5 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Enforce worksheet cell limits before mutation, including batch edits and formatting-only cells; default formatting no longer allocates empty cells.
 - [x] Cull slide objects outside the current egui clip rectangle and remove a per-frame formatted String allocation for image placeholders.
 - [ ] Execute the new regression tests on a Rust toolchain; no CI workflow should be started without approval.
+
+- [x] Enforce the workbook-wide populated-cell ceiling through the actual StrudelSheets single-cell, paste, undo/redo and formatting UI paths, including atomic net-growth accounting for batches that also clear cells.
