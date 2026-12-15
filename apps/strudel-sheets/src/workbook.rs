@@ -622,7 +622,7 @@ struct Parser<'a> {
     visiting: &'a mut HashSet<CellCoord>,
 }
 impl<'a> Parser<'a> {
-    fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<String>) -> Self {
+    fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<CellCoord>) -> Self {
         Self { bytes: formula.as_bytes(), position: usize::from(formula.starts_with('=')), sheet, visiting }
     }
 
