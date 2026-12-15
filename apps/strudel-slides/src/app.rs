@@ -658,6 +658,12 @@ impl eframe::App for SlidesApp {
                         egui::vec2(bounds.width * scale, bounds.height * scale),
                     );
                     let id = egui::Id::new(("slide_object", slide.id, object.id));
+                    // Objects fully outside the slide canvas are not interactive
+                    // or painted. The semantic object remains in the model and can
+                    // be moved back onto the slide through the inspector.
+                    if !rect.intersects(canvas) {
+                        continue;
+                    }
                     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
                     if response.clicked() {
                         let extend = ui.input(|input| input.modifiers.command || input.modifiers.shift);
