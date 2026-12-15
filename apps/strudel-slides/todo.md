@@ -117,3 +117,9 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 ## Background resource policy
 - [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
 - [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
+
+
+## Canvas frame-cost follow-up — 2026-12-15
+- [x] Skip slide objects that do not intersect the current UI clip rectangle before creating interactions or painting.
+- [x] Avoid formatting/allocating a new image placeholder String on each render frame.
+- [ ] Add a persistent spatial index and benchmark large slides; clip culling still scans the active slide object list.
