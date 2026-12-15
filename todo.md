@@ -1,3 +1,8 @@
+## 2026-12-15 — StrudelSlides atomic growth safeguards
+- [x] Validate the current model and projected aggregate text budget before adding or duplicating slides.
+- [x] Reject copied titles that exceed the field limit and preserve the next-slide ID on rejected operations.
+- [ ] Run presentation resource-limit tests and property-based mutation sequences on supported OS toolchains.
+
 ## 2026-12-15 — StrudelSlides aggregate memory guardrails
 - [x] Cap aggregate slide text/metadata at 4 MiB per slide and 16 MiB per presentation, including notes, titles, shape strings and image metadata.
 - [x] Reject over-budget object additions/duplications before mutation and revert inspector edits that exceed the document-wide budget.
