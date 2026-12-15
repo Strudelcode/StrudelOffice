@@ -536,6 +536,8 @@ impl StrudelTextApp {
                 self.document = document;
                 self.current_path = None;
                 self.reset_history();
+                self.recovery_pending = false;
+                self.last_recovery_failure = None;
                 self.dirty = true;
                 self.status = "Recovered unsaved document. Save it to keep your changes.".to_owned();
             }
@@ -548,6 +550,8 @@ impl StrudelTextApp {
         self.remove_recovery_file();
         self.document = Document::default();
         self.reset_history();
+        self.recovery_pending = false;
+        self.last_recovery_failure = None;
         self.current_path = None;
         self.dirty = false;
         self.status.clear();
@@ -608,6 +612,8 @@ impl StrudelTextApp {
             Ok(document) => {
                 self.document = document;
                 self.reset_history();
+                self.recovery_pending = false;
+                self.last_recovery_failure = None;
                 self.current_path = if is_plain_text {
                     None
                 } else {
@@ -1341,9 +1347,9 @@ mod tests {
 
         app.document.body.push_str(" and second edit");
         app.mark_changed(3.0);
-        app.autosave_recovery(4.0);
+        app.autosave_recovery(4.6);
         assert!(!app.recovery_pending);
-        assert_eq!(app.last_recovery_save, 4.0);
+        assert_eq!(app.last_recovery_save, 4.6);
     }
 
     #[test]
