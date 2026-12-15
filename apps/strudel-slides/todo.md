@@ -1,3 +1,9 @@
+## 2026-12-15 — Atomic slide insertion limits
+- [x] Validate the existing presentation before slide insertion/duplication.
+- [x] Check projected per-slide and presentation-wide text budgets before cloning/inserting a slide.
+- [x] Keep slide-ID allocation unchanged when an insertion is rejected.
+- [ ] Execute the new regression tests and add randomized aggregate-budget coverage.
+
 ## 2026-12-15 — Aggregate memory guardrails
 - [x] Enforce a 4 MiB per-slide aggregate text/metadata budget before adding or duplicating objects.
 - [x] Enforce a 16 MiB presentation-wide text/metadata budget during validation and interactive inspector/metadata edits.
