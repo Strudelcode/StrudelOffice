@@ -1,0 +1,603 @@
+use crate::presentation::{ObjectAlignment, Presentation, Rect, SlideObject};
+use eframe::egui;
+use std::path::PathBuf;
+
+pub struct SlidesApp {
+    presentation: Presentation,
+    current_path: Option<PathBuf>,
+    selected_object: Option<u64>,
+    selected_objects: Vec<u64>,
+    dirty: bool,
+    status: String,
+    recent_path: PathBuf,
+    recent: office_ui::recent::RecentFiles,
+    settings: office_ui::runtime::AppSettings,
+    settings_path: PathBuf,
+    locale: office_ui::runtime::Language,
+    persisted_language: office_ui::runtime::Language,
+    persisted_theme: office_ui::runtime::ThemeMode,
+    undo: Vec<Presentation>,
+    redo: Vec<Presentation>,
+}
+
+impl SlidesApp {
+    fn new(report: office_ui::runtime::StartupReport) -> Self {
+        let recent_path = report.paths.data.join("recent.json");
+        let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
+        Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+    }
+
+    fn save(&mut self, save_as: bool) {
+        let path = if save_as { None } else { self.current_path.clone() }.or_else(|| {
+            rfd::FileDialog::new().add_filter("StrudelSlides presentation", &["slides"])
+                .set_file_name("Presentation.slides").save_file()
+        });
+        let Some(path) = path else { return; };
+        match self.presentation.save_atomic(&path) {
+            Ok(()) => {
+                self.current_path = Some(path.clone());
+                self.dirty = false;
+                self.status = format!("Saved {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Save failed: {error}"),
+        }
+    }
+
+    fn open(&mut self) {
+        if self.dirty {
+            self.status = "Save the current presentation before opening another file".into();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new().add_filter("StrudelSlides presentation", &["slides"]).pick_file() else { return; };
+        match Presentation::load(&path) {
+            Ok(presentation) => {
+                self.presentation = presentation;
+                self.undo.clear();
+                self.redo.clear();
+                self.current_path = Some(path.clone());
+                self.selected_object = None; self.selected_objects.clear();
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Open failed: {error}"),
+        }
+    }
+
+    fn open_recent(&mut self, path: PathBuf) {
+        if self.dirty {
+            self.status = "Save the current presentation before opening a recent file".into();
+            return;
+        }
+        match Presentation::load(&path) {
+            Ok(presentation) => {
+                self.presentation = presentation;
+                self.undo.clear();
+                self.redo.clear();
+                self.current_path = Some(path.clone());
+                self.selected_object = None;
+                self.dirty = false;
+                self.status = format!("Opened {}", path.display());
+                self.record_recent(&path);
+            }
+            Err(error) => self.status = format!("Could not open recent presentation: {error}"),
+        }
+    }
+
+    fn clear_recent(&mut self) {
+        self.recent.clear();
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not clear recent files: {error}");
+        } else {
+            self.status = "Recent presentation history cleared".into();
+        }
+    }
+
+    fn record_recent(&mut self, path: &std::path::Path) {
+        self.recent.record_open(path);
+        if let Err(error) = self.recent.save_atomic(&self.recent_path) {
+            self.status = format!("Could not update recent files: {error}");
+        }
+    }
+
+    const HISTORY_MAX_BYTES: usize = 64 * 1024 * 1024;
+    const HISTORY_MAX_STEPS: usize = 50;
+
+    fn checkpoint(&mut self) {
+        self.undo.push(self.presentation.clone());
+        self.redo.clear();
+        let mut retained = self.undo.iter().map(Presentation::estimated_heap_bytes).sum::<usize>();
+        while self.undo.len() > 1 && (self.undo.len() > Self::HISTORY_MAX_STEPS || retained > Self::HISTORY_MAX_BYTES) {
+            let removed = self.undo.remove(0);
+            retained = retained.saturating_sub(removed.estimated_heap_bytes());
+        }
+    }
+
+    fn undo_edit(&mut self) {
+        if let Some(previous) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.presentation, previous));
+            self.selected_object = None;
+            self.dirty = true;
+        }
+    }
+
+    fn redo_edit(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.presentation, next));
+            self.selected_object = None;
+            self.dirty = true;
+        }
+    }
+
+    fn add_text(&mut self) {
+        self.checkpoint();
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 100.0, y: 100.0, width: 600.0, height: 110.0 },
+            SlideObject::TextBox { text: "Click to edit this text".into(), font_size: 42.0, bold: true, italic: false }) {
+            Ok(id) => { self.selected_object = Some(id); self.selected_objects = vec![id]; self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn add_ellipse(&mut self) {
+        self.checkpoint();
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 240.0, y: 220.0, width: 220.0, height: 160.0 },
+            SlideObject::Ellipse { fill: "#EDE9FE".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
+    fn add_rectangle(&mut self) {
+        self.checkpoint();
+        let slide = &mut self.presentation.slides[self.presentation.active_slide];
+        match slide.add_object(Rect { x: 180.0, y: 180.0, width: 320.0, height: 180.0 },
+            SlideObject::Rectangle { fill: "#E8E8EF".into(), outline: "#704EE1".into(), outline_width: 3.0 }) {
+            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+}
+
+impl eframe::App for SlidesApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let accent = office_ui::AppKind::Slides.accent_color();
+        let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled presentation");
+
+        egui::TopBottomPanel::top("slides_title").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("StrudelSlides").strong().size(18.0).color(accent));
+                ui.separator();
+                ui.label(title);
+                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("slides_language")
+                        .selected_text(match self.locale {
+                            office_ui::runtime::Language::English => "English",
+                            office_ui::runtime::Language::German => "Deutsch",
+                            office_ui::runtime::Language::Italian => "Italiano",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::English, "English");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::German, "Deutsch");
+                            ui.selectable_value(&mut self.locale, office_ui::runtime::Language::Italian, "Italiano");
+                        });
+                    egui::ComboBox::from_id_salt("slides_theme")
+                        .selected_text(match self.settings.theme {
+                            office_ui::runtime::ThemeMode::System => "System",
+                            office_ui::runtime::ThemeMode::Light => "Light",
+                            office_ui::runtime::ThemeMode::Dark => "Dark",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::System, "System");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Light, "Light");
+                            ui.selectable_value(&mut self.settings.theme, office_ui::runtime::ThemeMode::Dark, "Dark");
+                        });
+                });
+            });
+        });
+
+        self.settings.language = self.locale;
+        if self.settings.language != self.persisted_language || self.settings.theme != self.persisted_theme {
+            if let Err(error) = office_ui::runtime::save_settings(&self.settings_path, &self.settings) {
+                self.status = format!("Could not save settings: {error}");
+            }
+            self.persisted_language = self.settings.language;
+            self.persisted_theme = self.settings.theme;
+            office_ui::apply_theme_mode(ctx, self.settings.theme);
+            office_ui::apply_theme(ctx, office_ui::AppKind::Slides);
+        }
+
+        egui::TopBottomPanel::top("slides_toolbar").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Open").clicked() { self.open(); }
+                egui::ComboBox::from_id_salt("recent_presentations").selected_text("Recent")
+                    .show_ui(ui, |ui| {
+                        for entry in self.recent.entries.clone() {
+                            if ui.selectable_label(false, entry.display_name()).clicked() {
+                                self.open_recent(entry.path);
+                            }
+                        }
+                        if self.recent.entries.is_empty() { ui.label("No recent presentations"); }
+                        if ui.button("Clear history").clicked() { self.clear_recent(); }
+                    });
+                if ui.button("Save").clicked() { self.save(false); }
+                if ui.button("Save as").clicked() { self.save(true); }
+                if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
+                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
+                ui.separator();
+                if ui.button("Add slide").clicked() {
+                    self.checkpoint();
+                    let index = self.presentation.add_slide();
+                    self.presentation.active_slide = index;
+                    self.selected_object = None;
+                    self.dirty = true;
+                }
+                if ui.button("Duplicate slide").clicked() {
+                    self.checkpoint();
+                    match self.presentation.duplicate_slide(self.presentation.active_slide) {
+                        Ok(index) => { self.presentation.active_slide = index; self.selected_object = None; self.dirty = true; }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.button("Delete slide").clicked() {
+                    self.checkpoint();
+                    match self.presentation.remove_slide(self.presentation.active_slide) {
+                        Ok(()) => { self.selected_object = None; self.dirty = true; }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                ui.separator();
+                if ui.button("Text box").clicked() { self.add_text(); }
+                if ui.button("Rectangle").clicked() { self.add_rectangle(); }
+                if ui.button("Ellipse").clicked() { self.add_ellipse(); }
+                if ui.button("Bring to front").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].bring_to_front(id) {
+                            Ok(()) => self.dirty = true,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
+                if ui.button("Send to back").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].send_to_back(id) {
+                            Ok(()) => self.dirty = true,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
+                ui.separator();
+                let can_align = self.selected_objects.len() >= 2;
+                if ui.add_enabled(can_align, egui::Button::new("Align left")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Left) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Center")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::HorizontalCenter) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align right")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Right) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align top")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::Top) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align middle")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::VerticalCenter) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align bottom")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::Bottom) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids, true) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute vertically")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids,false) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.button("Duplicate object").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].duplicate_object(id) {
+                            Ok(new_id) => { self.selected_object = Some(new_id); self.selected_objects = vec![new_id]; self.dirty = true; }
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
+                if ui.button("Delete object").clicked() {
+                    if let Some(id) = self.selected_object.take() {
+                        self.checkpoint();
+                        self.presentation.slides[self.presentation.active_slide].remove_object(id);
+                        self.selected_objects.retain(|selected| *selected != id);
+                        self.selected_object = self.selected_objects.last().copied();
+                        self.dirty = true;
+                    }
+                }
+            });
+        });
+
+        egui::SidePanel::left("slide_thumbnails").default_width(170.0).resizable(true).show(ctx, |ui| {
+            ui.heading("Slides");
+            ui.separator();
+            for (index, slide) in self.presentation.slides.iter().enumerate() {
+                let selected = self.presentation.active_slide == index;
+                if ui.selectable_label(selected, format!("{:02}  {}", index + 1, slide.title)).clicked() {
+                    self.presentation.active_slide = index;
+                    self.selected_object = None;
+                }
+            }
+        });
+
+        if let Some(selected_id) = self.selected_object {
+            let slide_index = self.presentation.active_slide;
+            let mut property_before = None;
+            let mut property_changed = false;
+            egui::SidePanel::right("object_properties").default_width(250.0).resizable(true).show(ctx, |ui| {
+                ui.heading("Object properties");
+                if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
+                    property_before = Some(object.clone());
+                    let mut changed = false;
+                    ui.label(format!("Object #{}", object.id));
+                    ui.separator();
+                    ui.label("Position and size");
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.x).range(0.0..=3840.0).speed(1.0).prefix("X ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.y).range(0.0..=2160.0).speed(1.0).prefix("Y ")).changed();
+                    });
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.width).range(1.0..=3840.0).speed(1.0).prefix("W ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.height).range(1.0..=2160.0).speed(1.0).prefix("H ")).changed();
+                    });
+                    ui.separator();
+                    match &mut object.object {
+                        SlideObject::TextBox { text, font_size, bold, italic } => {
+                            ui.label("Text");
+                            changed |= ui.text_edit_multiline(text).changed();
+                            ui.horizontal(|ui| {
+                                ui.label("Font size");
+                                changed |= ui.add(egui::Slider::new(font_size, 8.0..=120.0)).changed();
+                            });
+                            changed |= ui.checkbox(bold, "Bold").changed();
+                            changed |= ui.checkbox(italic, "Italic").changed();
+                        }
+                        SlideObject::Rectangle { fill, outline, outline_width }
+                        | SlideObject::Ellipse { fill, outline, outline_width } => {
+                            ui.label("Fill colour");
+                            changed |= ui.text_edit_singleline(fill).changed();
+                            ui.label("Outline colour");
+                            changed |= ui.text_edit_singleline(outline).changed();
+                            ui.label("Outline width");
+                            changed |= ui.add(egui::Slider::new(outline_width, 0.0..=20.0)).changed();
+                        }
+                        SlideObject::Image { source, alt_text } => {
+                            ui.label("Image source");
+                            changed |= ui.text_edit_singleline(source).changed();
+                            ui.label("Alternative text");
+                            changed |= ui.text_edit_singleline(alt_text).changed();
+                        }
+                    }
+                    property_changed = changed;
+                } else {
+                    ui.label("Select an object on the slide to edit its properties.");
+                }
+            });
+            if property_changed {
+                if let Some(before) = property_before {
+                    let mut previous = self.presentation.clone();
+                    if let Some(object) = previous.slides[slide_index].objects.iter_mut().find(|object| object.id == selected_id) {
+                        *object = before;
+                    }
+                    self.undo.push(previous);
+                    if self.undo.len() > 50 { self.undo.remove(0); }
+                    self.redo.clear();
+                    self.dirty = true;
+                }
+            }
+        }
+
+        let metadata_slide_index = self.presentation.active_slide;
+        let page_size_before = self.presentation.page_size;
+        let mut metadata_before = None;
+        let mut metadata_changed = false;
+        egui::TopBottomPanel::bottom("slide_metadata").resizable(true).default_height(155.0).show(ctx, |ui| {
+            let slide = &mut self.presentation.slides[metadata_slide_index];
+            let page_size = &mut self.presentation.page_size;
+            metadata_before = Some(slide.clone());
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                ui.label("Slide title");
+                changed |= ui.text_edit_singleline(&mut slide.title).changed();
+                ui.separator();
+                ui.label("Background");
+                changed |= ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut slide.background).hint_text("#FFFFFF")).changed();
+            });
+            ui.horizontal(|ui| {
+                ui.label("Slide size");
+                changed |= ui.add(egui::Slider::new(&mut page_size.width, 640.0..=3840.0).text("Width")).changed();
+                changed |= ui.add(egui::Slider::new(&mut page_size.height, 360.0..=2160.0).text("Height")).changed();
+            });
+            ui.label("Speaker notes");
+            changed |= ui.add(egui::TextEdit::multiline(&mut slide.notes).desired_rows(3).hint_text("Notes for the presenter…")).changed();
+            metadata_changed = changed;
+        });
+        if metadata_changed {
+            if let Some(before) = metadata_before {
+                let mut previous = self.presentation.clone();
+                previous.slides[metadata_slide_index] = before;
+                previous.page_size = page_size_before;
+                self.undo.push(previous);
+                if self.undo.len() > 50 { self.undo.remove(0); }
+                self.redo.clear();
+                self.dirty = true;
+            }
+        }
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let available = ui.available_size();
+            let scale = (available.x / self.presentation.page_size.width)
+                .min(available.y / self.presentation.page_size.height).max(0.1);
+            let canvas_size = egui::vec2(self.presentation.page_size.width * scale, self.presentation.page_size.height * scale);
+            ui.vertical_centered(|ui| {
+                let (canvas, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
+                let painter = ui.painter_at(canvas);
+                painter.rect_filled(canvas, egui::CornerRadius::same(2), parse_color(&self.presentation.slides[self.presentation.active_slide].background));
+                painter.rect_stroke(canvas, egui::CornerRadius::same(2), egui::Stroke::new(1.0, egui::Color32::from_gray(190)), egui::StrokeKind::Inside);
+
+                let slide_index = self.presentation.active_slide;
+                let slide = &self.presentation.slides[slide_index];
+                let mut moves = Vec::new();
+                for object in &slide.objects {
+                    let bounds = object.bounds;
+                    let rect = egui::Rect::from_min_size(
+                        canvas.min + egui::vec2(bounds.x * scale, bounds.y * scale),
+                        egui::vec2(bounds.width * scale, bounds.height * scale),
+                    );
+                    let id = egui::Id::new(("slide_object", slide.id, object.id));
+                    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+                    if response.clicked() {
+                        let extend = ui.input(|input| input.modifiers.command || input.modifiers.shift);
+                        if extend {
+                            if self.selected_objects.contains(&object.id) {
+                                self.selected_objects.retain(|id| *id != object.id);
+                            } else { self.selected_objects.push(object.id); }
+                        } else { self.selected_objects = vec![object.id]; }
+                        self.selected_object = self.selected_objects.last().copied();
+                    }
+                    if response.drag_started() {
+                        self.undo.push(self.presentation.clone());
+                        if self.undo.len() > 50 { self.undo.remove(0); }
+                        self.redo.clear();
+                    }
+                    if response.dragged() {
+                        moves.push((object.id, Rect {
+                            x: (bounds.x + response.drag_delta().x / scale).max(0.0),
+                            y: (bounds.y + response.drag_delta().y / scale).max(0.0),
+                            width: bounds.width, height: bounds.height,
+                        }));
+                    }
+                    match &object.object {
+                        SlideObject::TextBox { text, font_size, bold, italic } => {
+                            let font = egui::FontId::new(font_size * scale, egui::FontFamily::Proportional);
+                            painter.text(rect.left_top(), egui::Align2::LEFT_TOP, text, font, egui::Color32::from_rgb(25, 25, 35));
+                            let _ = (bold, italic);
+                        }
+                        SlideObject::Rectangle { fill, outline, outline_width } => {
+                            painter.rect_filled(rect, egui::CornerRadius::same(0), parse_color(fill));
+                            painter.rect_stroke(rect, egui::CornerRadius::same(0), egui::Stroke::new(outline_width * scale, parse_color(outline)), egui::StrokeKind::Inside);
+                        }
+                        SlideObject::Ellipse { fill, outline, outline_width } => {
+                            painter.circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, parse_color(fill));
+                            painter.circle_stroke(rect.center(), rect.width().min(rect.height()) / 2.0, egui::Stroke::new(outline_width * scale, parse_color(outline)));
+                        }
+                        SlideObject::Image { alt_text, .. } => {
+                            painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("Image: {alt_text}"), egui::FontId::proportional(16.0), egui::Color32::DARK_GRAY);
+                        }
+                    }
+                    if self.selected_objects.contains(&object.id) || self.selected_object == Some(object.id) {
+                        painter.rect_stroke(rect.expand(2.0), egui::CornerRadius::same(0), egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+                    }
+                }
+                for (id, bounds) in moves {
+                    if let Err(error) = self.presentation.slides[slide_index].move_object(id, bounds) {
+                        self.status = error.to_string();
+                    } else { self.dirty = true; }
+                }
+            });
+        });
+
+        let wants_keyboard_input = ctx.wants_keyboard_input();
+        let (save_as_shortcut, save_shortcut, open_shortcut, new_shortcut, undo_shortcut, redo_shortcut) = ctx.input(|input| (
+            input.modifiers.command && input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && !input.modifiers.shift && input.key_pressed(egui::Key::S),
+            input.modifiers.command && input.key_pressed(egui::Key::O),
+            input.modifiers.command && input.key_pressed(egui::Key::N),
+            !wants_keyboard_input && input.modifiers.command && input.key_pressed(egui::Key::Z),
+            !wants_keyboard_input && input.modifiers.command && (input.key_pressed(egui::Key::Y) || (input.modifiers.shift && input.key_pressed(egui::Key::Z))),
+        ));
+        if save_as_shortcut { self.save(true); }
+        else if save_shortcut { self.save(false); }
+        if open_shortcut { self.open(); }
+        if new_shortcut {
+            if self.dirty {
+                self.status = "Save the current presentation before creating a new one".into();
+            } else {
+                self.presentation = Presentation::default();
+                self.current_path = None;
+                self.selected_object = None;
+                self.undo.clear();
+                self.redo.clear();
+                self.dirty = false;
+                self.status = "New presentation".into();
+            }
+        }
+        if undo_shortcut { self.undo_edit(); }
+        if redo_shortcut { self.redo_edit(); }
+
+        egui::TopBottomPanel::bottom("slides_status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.status);
+                ui.separator();
+                ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
+                ui.separator();
+                ui.label("Offline · Local file");
+                ui.separator();
+                ui.label(format!("Undo {} / 50", self.undo.len()));
+            });
+        });
+    }
+}
+
+fn parse_color(value: &str) -> egui::Color32 {
+    let hex = value.trim_start_matches('#');
+    if hex.len() == 6 {
+        if let Ok(rgb) = u32::from_str_radix(hex, 16) {
+            return egui::Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+        }
+    }
+    egui::Color32::LIGHT_GRAY
+}
+
+pub fn launch() -> eframe::Result<()> {
+    let report = office_ui::runtime::StartupReport::initialize("StrudelSlides")
+        .unwrap_or_else(|error| panic!("[StrudelSlides] startup failed: {error}"));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([900.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native("StrudelSlides", options, Box::new(move |context| {
+        office_ui::apply_theme_mode(&context.egui_ctx, report.settings.theme);
+        office_ui::apply_theme(&context.egui_ctx, office_ui::AppKind::Slides);
+        Ok(Box::new(SlidesApp::new(report)))
+    }))
+}
