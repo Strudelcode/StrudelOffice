@@ -48,3 +48,8 @@
 ## 2026-12-15 — Memory accounting foundation
 - Added model-level retained-heap estimates for document/workbook/presentation data.
 - Added regression coverage that verifies estimates grow when substantial text is retained.
+
+## 2026-12-15 — Startup and history accounting
+- Removed one unnecessary initial document clone by moving the document into the live editor and retaining only the baseline undo snapshot.
+- Undo history estimates now use owned string capacities rather than string lengths.
+- Added a lightweight model-memory estimate to the status bar; this estimate is not process RSS.
