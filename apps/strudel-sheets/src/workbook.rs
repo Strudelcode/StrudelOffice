@@ -1341,6 +1341,15 @@ fn formula_dependencies(formula: &str) -> Result<Vec<CellCoord>, ()> {
             if lookahead < bytes.len() && bytes[lookahead] == b'(' { continue; }
             continue;
         }
+        let mut function_lookahead = index;
+        while function_lookahead < bytes.len() && bytes[function_lookahead].is_ascii_whitespace() {
+            function_lookahead += 1;
+        }
+        // Function names may contain digits (for example LOG10); do not
+        // mistake the name itself for a cell address in the dependency graph.
+        if function_lookahead < bytes.len() && bytes[function_lookahead] == b'(' {
+            continue;
+        }
         let first = std::str::from_utf8(&bytes[start..index]).map_err(|_| ())?;
         let first_coord = parse_cell_coord(first).map_err(|_| ())?;
         let mut lookahead = index;
@@ -2036,6 +2045,17 @@ mod tests {
         assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
         assert_eq!(sheet.value("A2"), Err(FormulaError::DivisionByZero));
         assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
+    }
+ 
+    #[test]
+    fn digit_bearing_function_names_do_not_become_cell_dependencies() {
+        let mut sheet = Worksheet::new("Function names");
+        sheet.set("A1", CellInput::Number(100.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=LOG10(A1)".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(2.0));
+        let key = CellCoord { row: 1, column: 2 };
+        assert_eq!(sheet.dependencies.borrow().get(&key).unwrap().len(), 1);
+        assert!(sheet.dependencies.borrow().get(&key).unwrap().contains(&CellCoord { row: 1, column: 1 }));
     }
 
 }
