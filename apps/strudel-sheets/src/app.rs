@@ -210,7 +210,7 @@ impl SheetsApp {
         }
     }
 
-    fn set_input(&mut self, row: u32, column: u32, text: String) {
+    fn set_input_inner(&mut self, row: u32, column: u32, text: String, trim: bool) {
         let address = cell_address(row, column);
         let input = parse_input(text);
         let sheet = self.workbook.active_sheet;
@@ -220,34 +220,45 @@ impl SheetsApp {
             Ok(()) => {
                 self.undo.push(CellEdit { sheet, address, before, after: input });
                 self.redo.clear();
-                self.trim_history();
+                if trim { self.trim_history(); }
                 self.dirty = true;
             }
             Err(error) => self.status = error.to_string(),
         }
     }
 
+    fn set_input(&mut self, row: u32, column: u32, text: String) {
+        self.set_input_inner(row, column, text, true);
+    }
+
     fn paste_tsv(&mut self, text: &str) {
         let rows = parse_tsv(text);
         let cell_count: usize = rows.iter().map(Vec::len).sum();
         if cell_count == 0 { return; }
-        if cell_count > 10_000 || self.selected_cell.0 as usize + rows.len() > 1_000_000 {
-            self.status = "Paste rejected: clipboard range is too large".into();
+        let max_columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        if cell_count > 10_000
+            || self.selected_cell.0 as usize + rows.len().saturating_sub(1) > 1_000_000
+            || self.selected_cell.1 as usize + max_columns.saturating_sub(1) > 16_384
+        {
+            self.status = "Paste rejected: clipboard range is outside the worksheet limits".into();
             return;
         }
+
+        // A paste is one bounded batch: do not repeatedly rescan and trim the
+        // history while inserting thousands of individual cells.
         let start_row = self.selected_cell.0;
         let start_column = self.selected_cell.1;
         for (row_offset, row) in rows.into_iter().enumerate() {
             for (column_offset, value) in row.into_iter().enumerate() {
-                let row = start_row.saturating_add(row_offset as u32);
-                let column = start_column.saturating_add(column_offset as u32);
-                if column > 16_384 {
-                    self.status = "Paste stopped at the worksheet column limit".into();
-                    return;
-                }
-                self.set_input(row, column, value);
+                self.set_input_inner(
+                    start_row + row_offset as u32,
+                    start_column + column_offset as u32,
+                    value,
+                    false,
+                );
             }
         }
+        self.trim_history();
         self.status = format!("Pasted {cell_count} cells");
     }
 
