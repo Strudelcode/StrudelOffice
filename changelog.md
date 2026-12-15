@@ -1,3 +1,8 @@
+## 2026-12-15 — Bounded streaming saves
+- Shared file service now writes through a byte-counting writer into a sibling temporary file and aborts as soon as the declared output budget would be exceeded. Existing destination and rotating backups remain untouched on serialization/size failure.
+- StrudelText, StrudelSheets and StrudelSlides now serialize JSON directly to the bounded temporary file instead of first allocating a second full-size `Vec<u8>`; workbook (64 MiB), presentation (50 MiB) and document (25 MiB) output limits are enforced during serialization.
+- Added shared regression coverage for streaming success, size rejection, temporary-file cleanup, and preserving the previous destination/backup state. Tests remain unexecuted because Rust/Cargo is unavailable; no Actions workflow was triggered.
+
 ## 2026-12-15 — Batched editing, memory reservations and bounded presentation input
 - Shared `office-ui`: added a thread-safe byte reservation budget with RAII release, resize support, peak accounting, rejected-reservation counts and concurrency tests. This is a reservation primitive, not process-RSS telemetry and is not yet wired into every cache/import path.
 - StrudelSheets: added `Worksheet::set_many`, which validates the entire batch before mutation, deduplicates coordinates deterministically, rewires changed formula dependencies, and invalidates the combined transitive dependant set once. TSV paste now uses that path, records history in one batch, and rejects clipboard payloads above 4 MiB before parsing.
