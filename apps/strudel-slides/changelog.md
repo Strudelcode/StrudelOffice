@@ -4,6 +4,7 @@
 # StrudelSlides Changelog
 
 ## [Unreleased]
+- Added retained-heap estimates for slide/object models and owned text/shape/image-reference strings.
 - Created the application specification and initial scope.
 - Added initial slide canvas, slide navigation, add/duplicate/delete slide, text and shape objects, selection and object dragging.
 - Added versioned presentation serialization and safe shared file persistence.
