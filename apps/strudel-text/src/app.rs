@@ -236,6 +236,8 @@ struct StrudelTextApp {
     recent_path: PathBuf,
     recovery_path: PathBuf,
     last_recovery_save: f64,
+    recovery_pending: bool,
+    last_recovery_failure: Option<f64>,
     show_recovery_dialog: bool,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
@@ -279,6 +281,8 @@ impl Default for StrudelTextApp {
             recent_path: PathBuf::new(),
             recovery_path: PathBuf::new(),
             last_recovery_save: 0.0,
+            recovery_pending: false,
+            last_recovery_failure: None,
             show_recovery_dialog: false,
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
@@ -332,6 +336,7 @@ impl StrudelTextApp {
         self.history_pending = true;
         self.counts_dirty = true;
         self.last_edit_time = now;
+        self.recovery_pending = true;
     }
 
     fn push_history_snapshot(&mut self) {
@@ -501,19 +506,27 @@ impl StrudelTextApp {
     }
 
     fn autosave_recovery(&mut self, now: f64) {
-        if !self.dirty
+        // Recovery is event-driven: one write per edit burst, not a periodic
+        // rewrite of the same dirty document every two seconds.
+        if !self.recovery_pending
             || self.recovery_path.as_os_str().is_empty()
             || now - self.last_edit_time < 1.5
             || now - self.last_recovery_save < 2.0
+            || self.last_recovery_failure.is_some_and(|failed_at| now - failed_at < 10.0)
         {
             return;
         }
         match self.document.save_atomic(&self.recovery_path) {
             Ok(()) => {
                 self.last_recovery_save = now;
+                self.recovery_pending = false;
+                self.last_recovery_failure = None;
                 self.status = "Recovery copy saved locally".to_owned();
             }
-            Err(error) => self.status = format!("Recovery save failed: {error}"),
+            Err(error) => {
+                self.last_recovery_failure = Some(now);
+                self.status = format!("Recovery save failed: {error}");
+            }
         }
     }
 
@@ -559,6 +572,8 @@ impl StrudelTextApp {
             Ok(()) => {
                 self.current_path = Some(path.clone());
                 self.dirty = false;
+                self.recovery_pending = false;
+                self.last_recovery_failure = None;
                 self.status = labels.saved.to_owned();
                 self.record_recent_file(&path);
                 self.remove_recovery_file();
@@ -599,6 +614,8 @@ impl StrudelTextApp {
                     Some(path.to_path_buf())
                 };
                 self.dirty = false;
+                self.recovery_pending = false;
+                self.last_recovery_failure = None;
                 self.status = labels.saved.to_owned();
                 self.remove_recovery_file();
                 self.record_recent_file(path);
@@ -717,8 +734,13 @@ impl eframe::App for StrudelTextApp {
         }
         self.flush_history_after_pause(now);
         self.autosave_recovery(now);
-        if self.history_pending || self.counts_dirty || self.dirty {
+        if self.history_pending || self.counts_dirty {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        } else if self.recovery_pending {
+            let delay = self.last_recovery_failure
+                .map(|failed_at| (10.0 - (now - failed_at)).max(0.15))
+                .unwrap_or(0.15);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(delay));
         }
         let accent = office_ui::AppKind::Text.accent_color();
         let file_name = self
@@ -1276,6 +1298,7 @@ mod tests {
         app.recovery_path = recovery.clone();
         app.document.body = "Important unsaved work".to_owned();
         app.dirty = true;
+        app.mark_changed(0.0);
 
         app.autosave_recovery(3.0);
         let stored = Document::load(&recovery).expect("recovery copy should be readable");
@@ -1299,6 +1322,46 @@ mod tests {
 
         app.autosave_recovery(11.6);
         assert!(recovery.exists());
+    }
+
+    #[test]
+    fn recovery_copy_is_written_once_per_edit_burst() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let recovery = directory.path().join("recovery.stext");
+        let mut app = StrudelTextApp::default();
+        app.recovery_path = recovery.clone();
+        app.document.body = "First edit".into();
+        app.mark_changed(0.0);
+
+        app.autosave_recovery(1.0);
+        assert!(!recovery.exists());
+        app.autosave_recovery(2.0);
+        assert!(recovery.exists());
+        assert!(!app.recovery_pending);
+
+        app.document.body.push_str(" and second edit");
+        app.mark_changed(3.0);
+        app.autosave_recovery(4.0);
+        assert!(!app.recovery_pending);
+        assert_eq!(app.last_recovery_save, 4.0);
+    }
+
+    #[test]
+    fn recovery_failure_uses_backoff_instead_of_repeated_disk_attempts() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let recovery = directory.path().join("missing").join("recovery.stext");
+        let mut app = StrudelTextApp::default();
+        app.recovery_path = recovery;
+        app.document.body = "Unsaved content".into();
+        app.mark_changed(0.0);
+
+        app.autosave_recovery(2.0);
+        assert_eq!(app.last_recovery_failure, Some(2.0));
+        app.autosave_recovery(3.0);
+        assert_eq!(app.last_recovery_failure, Some(2.0));
+        assert!(app.recovery_pending);
+        app.autosave_recovery(12.1);
+        assert_eq!(app.last_recovery_failure, Some(12.1));
     }
 
     #[test]
