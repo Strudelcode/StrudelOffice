@@ -1,3 +1,9 @@
+## 2026-12-15 — Streaming persistence
+- [x] Serialize native documents directly into a byte-limited temporary file rather than allocating a second complete JSON byte vector.
+- [x] Preserve the existing document when serialization fails or the 25 MiB output budget is exceeded.
+- [ ] Replace the remaining contiguous `String` editing buffer with a rope/piece-table and incremental paragraph layout.
+- [ ] Benchmark save peak memory and typing latency on 100-page and 500-page fixtures.
+
 # StrudelText TODO
 
 ## Mandatory performance and memory requirements
