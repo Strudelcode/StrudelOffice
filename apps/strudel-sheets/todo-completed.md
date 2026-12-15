@@ -49,3 +49,6 @@
 - Tests are authored but not executed.
 
 - Fixed literal escaped newline sequences in two StrudelSheets Rust code blocks discovered during source review; compile verification is still pending.
+
+- Bounded cell text to 1 MiB per cell and 16 MiB aggregate text/formula bytes per workbook; CSV replacement validates against the same limits.
+- Bounded worksheet/workbook names and per-sheet/workbook-wide row/column metadata; UI edits route through guarded workbook methods.
