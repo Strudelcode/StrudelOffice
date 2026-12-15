@@ -126,3 +126,11 @@ Formula results must be deterministic and tested. Never display a successful cal
 ## Background resource policy
 - [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
 - [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
+
+
+## Workbook resource safety — 2026-12-15
+- [x] Enforce a 64 MiB maximum workbook payload for direct decode, file read and save.
+- [x] Limit workbooks to 256 worksheets, 250,000 populated cells per worksheet, 500,000 populated cells total and 100,000 row/column metadata entries per sheet.
+- [x] Enforce populated-cell limits before single/batch mutation and formatting-only cell allocation.
+- [x] Keep default formatting sparse: do not retain blank cells with default style.
+- [ ] Run the new resource-limit tests and benchmark 100k populated cells on a low-memory reference machine.
