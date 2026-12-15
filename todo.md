@@ -1,3 +1,7 @@
+## 2026-12-15 — Spreadsheet worksheet invariants
+- [x] Enforce unique case-insensitive worksheet names on replacement as well as creation, rename and decode.
+- [ ] Add property-based worksheet lifecycle tests and run them on the supported platform matrix.
+
 ## 2026-12-15 — StrudelSlides atomic growth safeguards
 - [x] Validate the current model and projected aggregate text budget before adding or duplicating slides.
 - [x] Reject copied titles that exceed the field limit and preserve the next-slide ID on rejected operations.
