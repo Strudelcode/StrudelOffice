@@ -1,3 +1,8 @@
+
+## Implementation update — 2026-12-15 — Formula result cache
+- Formula results are cached per worksheet in a disposable, non-serialized cache capped at 4,096 numeric entries.
+- Cell input edits, range clearing and sorting invalidate the cache; formatting changes do not trigger unnecessary recalculation.
+- Cache storage is included in the model's retained-heap estimate. This is a bounded whole-sheet invalidation strategy, not yet dependency-aware dirty propagation.
 # StrudelSheets — Product and Engineering Analysis
 
 **Target:** a professional offline-first Rust spreadsheet application with workflows comparable to Microsoft Excel. This document describes the target, not completed features.
