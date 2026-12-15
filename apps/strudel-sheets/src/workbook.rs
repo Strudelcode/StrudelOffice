@@ -37,10 +37,16 @@ pub struct Cell {
     #[serde(default)] pub format: CellFormat,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CellCoord {
+    pub row: u32,
+    pub column: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Worksheet {
     pub name: String,
-    #[serde(default)] cells: BTreeMap<String, Cell>,
+    #[serde(default, with = "cell_map")] cells: BTreeMap<CellCoord, Cell>,
     #[serde(default)] row_heights: BTreeMap<u32, f32>,
     #[serde(default)] column_widths: BTreeMap<u32, f32>,
     #[serde(default)] hidden_rows: BTreeSet<u32>,
@@ -53,12 +59,11 @@ impl Worksheet {
     pub fn estimated_heap_bytes(&self) -> usize {
         let mut bytes = std::mem::size_of::<Self>()
             .saturating_add(self.name.capacity())
-            .saturating_add(self.cells.len().saturating_mul(std::mem::size_of::<(String, Cell)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(self.cells.len().saturating_mul(std::mem::size_of::<(CellCoord, Cell)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add(self.row_heights.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add(self.column_widths.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()));
-        for (address, cell) in &self.cells {
-            bytes = bytes.saturating_add(address.capacity());
+        for cell in self.cells.values() {
             bytes = bytes.saturating_add(match &cell.input {
                 CellInput::Text(value) | CellInput::Formula(value) => value.capacity(),
                 CellInput::Blank | CellInput::Number(_) => 0,
@@ -74,7 +79,7 @@ impl Worksheet {
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
-        let key = normalize_address(address)?;
+        let key = parse_cell_coord(address)?;
         if let CellInput::Number(value) = &input {
             if !value.is_finite() { return Err(FormulaError::InvalidNumber); }
         }
@@ -92,7 +97,7 @@ impl Worksheet {
     }
 
     pub fn input(&self, address: &str) -> Result<CellInput, FormulaError> {
-        let key = normalize_address(address)?;
+        let key = parse_cell_coord(address)?;
         Ok(self.cells.get(&key).map(|cell| cell.input.clone()).unwrap_or(CellInput::Blank))
     }
 
@@ -101,7 +106,7 @@ impl Worksheet {
         self.evaluate_cell(&key, &mut HashSet::new())
     }
 
-    pub fn cells(&self) -> &BTreeMap<String, Cell> { &self.cells }
+    pub fn cells(&self) -> &BTreeMap<CellCoord, Cell> { &self.cells }
     pub fn format(&self, address: &str) -> Result<CellFormat, FormulaError> {
         let key = normalize_address(address)?;
         Ok(self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default())
@@ -158,8 +163,8 @@ impl Worksheet {
         if key_column<first_col || key_column>last_col || (last_row-first_row+1).saturating_mul(last_col-first_col+1)>10_000 { return Err(FormulaError::InvalidRange); }
         let mut rows=Vec::with_capacity((last_row-first_row+1) as usize);
         for row in first_row..=last_row {
-            let address=format!("{}{}",column_label(key_column),row);
-            let key=match self.input(&address)? {
+            let address=CellCoord { row, column: key_column };
+            let key=match self.cells.get(&address).map(|cell| cell.input.clone()).unwrap_or(CellInput::Blank) {
                 CellInput::Blank=>SortKey::Blank,
                 CellInput::Number(value)=>SortKey::Number(value),
                 CellInput::Text(value)=>SortKey::Text(value.to_lowercase()),
@@ -168,7 +173,7 @@ impl Worksheet {
                     CellValue::Text(value)=>SortKey::Text(value.to_lowercase()),
                 },
             };
-            let cells=(first_col..=last_col).map(|column|self.cells.get(&format!("{}{}",column_label(column),row)).cloned()).collect::<Vec<_>>();
+            let cells=(first_col..=last_col).map(|column|self.cells.get(&CellCoord { row, column }).cloned()).collect::<Vec<_>>();
             rows.push((cells,key,row));
         }
         rows.sort_by(|(_,a,_),(_,b,_)| {
@@ -197,12 +202,12 @@ impl Worksheet {
             reordered.push((new_row,cells));
         }
         for row in first_row..=last_row { for column in first_col..=last_col {
-            self.cells.remove(&format!("{}{}",column_label(column),row));
+            self.cells.remove(&CellCoord { row, column });
         }}
         for (row,cells) in reordered {
             for (column_offset,cell) in cells.into_iter().enumerate() {
                 if let Some(cell)=cell {
-                    self.cells.insert(format!("{}{}",column_label(first_col+column_offset as u32),row),cell);
+                    self.cells.insert(CellCoord { row, column: first_col + column_offset as u32 },cell);
                 }
             }
         }
@@ -211,7 +216,8 @@ impl Worksheet {
 
 
     fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
-        let Some(cell) = self.cells.get(address) else { return Ok(CellValue::Number(0.0)); };
+        let key = parse_cell_coord(address)?;
+        let Some(cell) = self.cells.get(&key) else { return Ok(CellValue::Number(0.0)); };
         match &cell.input {
             CellInput::Blank => Ok(CellValue::Number(0.0)),
             CellInput::Number(value) => Ok(CellValue::Number(*value)),
@@ -324,12 +330,10 @@ impl Workbook {
                 || sheet.hidden_columns.iter().any(|c| *c==0 || *c>16_384) {
                 return Err(WorkbookError::InvalidData("worksheet dimensions or hidden indices are invalid".into()));
             }
-            let mut addresses = HashSet::new();
-            for (address, cell) in &sheet.cells {
-                let normalized = normalize_address(address)
-                    .map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
-                if !addresses.insert(normalized) {
-                    return Err(WorkbookError::InvalidData("duplicate cell address after normalization".into()));
+            for (coordinate, cell) in &sheet.cells {
+                if coordinate.row == 0 || coordinate.row > 1_000_000
+                    || coordinate.column == 0 || coordinate.column > 16_384 {
+                    return Err(WorkbookError::InvalidData("cell coordinate is outside the supported worksheet bounds".into()));
                 }
                 match &cell.input {
                     CellInput::Number(value) if !value.is_finite() => {
@@ -403,7 +407,7 @@ impl std::fmt::Display for WorkbookError {
 }
 impl std::error::Error for WorkbookError {}
 
-fn normalize_address(address: &str) -> Result<String, FormulaError> {
+fn parse_cell_coord(address: &str) -> Result<CellCoord, FormulaError> {
     let bytes = address.as_bytes();
     let split = bytes.iter().position(|byte| byte.is_ascii_digit()).ok_or(FormulaError::InvalidReference)?;
     if split == 0 || split == bytes.len() || !bytes[..split].iter().all(u8::is_ascii_alphabetic) || !bytes[split..].iter().all(u8::is_ascii_digit) {
@@ -416,7 +420,41 @@ fn normalize_address(address: &str) -> Result<String, FormulaError> {
     if row == 0 || row > 1_000_000 || column == 0 || column > 16_384 {
         return Err(FormulaError::InvalidReference);
     }
-    Ok(format!("{}{}", address[..split].to_ascii_uppercase(), row))
+    Ok(CellCoord { row, column })
+}
+
+fn normalize_address(address: &str) -> Result<String, FormulaError> {
+    let coordinate = parse_cell_coord(address)?;
+    Ok(format!("{}{}", column_label(coordinate.column), coordinate.row))
+}
+
+mod cell_map {
+    use super::{column_label, parse_cell_coord, Cell, CellCoord};
+    use serde::{de::Error, ser::SerializeMap, Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S>(cells: &BTreeMap<CellCoord, Cell>, serializer: S) -> Result<S::Ok, S::Error>
+    where S: Serializer {
+        let mut map = serializer.serialize_map(Some(cells.len()))?;
+        for (coordinate, cell) in cells {
+            let address = format!("{}{}", column_label(coordinate.column), coordinate.row);
+            map.serialize_entry(&address, cell)?;
+        }
+        map.end()
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<CellCoord, Cell>, D::Error>
+    where D: Deserializer<'de> {
+        let encoded = BTreeMap::<String, Cell>::deserialize(deserializer)?;
+        let mut cells = BTreeMap::new();
+        for (address, cell) in encoded {
+            let coordinate = parse_cell_coord(&address).map_err(D::Error::custom)?;
+            if cells.insert(coordinate, cell).is_some() {
+                return Err(D::Error::custom("duplicate cell address after normalization"));
+            }
+        }
+        Ok(cells)
+    }
 }
 
 struct Parser<'a> {
@@ -691,6 +729,19 @@ fn column_label(mut column: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_coordinate_storage_preserves_address_based_file_format() {
+        let mut workbook = Workbook::default();
+        workbook.active_sheet_mut().set("a1", CellInput::Text("compact".into())).unwrap();
+        let encoded = workbook.encode().unwrap();
+        let json = String::from_utf8(encoded.clone()).unwrap();
+        assert!(json.contains("\"A1\""));
+        let decoded = Workbook::decode(&encoded).unwrap();
+        assert_eq!(decoded.active_sheet().input("A1").unwrap(), CellInput::Text("compact".into()));
+        let coordinate = decoded.active_sheet().cells().keys().next().copied().unwrap();
+        assert_eq!(coordinate, CellCoord { row: 1, column: 1 });
+    }
 
     #[test]
     fn formatting_dimensions_and_hidden_state_round_trip() {
