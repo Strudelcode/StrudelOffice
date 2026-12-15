@@ -8,6 +8,9 @@ pub const MAX_WORKSHEETS: usize = 256;
 pub const MAX_CELLS_PER_WORKSHEET: usize = 250_000;
 pub const MAX_TOTAL_POPULATED_CELLS: usize = 500_000;
 pub const MAX_SHEET_METADATA_ENTRIES: usize = 100_000;
+pub const MAX_CELL_TEXT_BYTES: usize = 1 * 1024 * 1024;
+pub const MAX_TOTAL_CELL_TEXT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SHEET_NAME_BYTES: usize = 255;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -99,7 +102,15 @@ fn validate_cell_input(input: &CellInput) -> Result<(), FormulaError> {
     match input {
         CellInput::Number(value) if !value.is_finite() => Err(FormulaError::InvalidNumber),
         CellInput::Formula(formula) if formula.len() > 8_192 => Err(FormulaError::InvalidFormula),
+        CellInput::Text(value) if value.len() > MAX_CELL_TEXT_BYTES => Err(FormulaError::ResourceLimit),
         _ => Ok(()),
+    }
+}
+
+fn cell_input_text_bytes(input: &CellInput) -> usize {
+    match input {
+        CellInput::Text(value) | CellInput::Formula(value) => value.len(),
+        CellInput::Blank | CellInput::Number(_) => 0,
     }
 }
 
@@ -500,7 +511,7 @@ impl Workbook {
 
     pub fn add_sheet(&mut self, name: impl Into<String>) -> Result<usize, FormulaError> {
         let name = name.into();
-        if name.trim().is_empty() || self.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&name)) {
+        if name.trim().is_empty() || name.len() > MAX_SHEET_NAME_BYTES || self.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&name)) {
             return Err(FormulaError::InvalidSheetName);
         }
         if self.sheets.len() >= MAX_WORKSHEETS { return Err(FormulaError::ResourceLimit); }
@@ -510,7 +521,7 @@ impl Workbook {
 
     pub fn rename_sheet(&mut self, index: usize, name: impl Into<String>) -> Result<(), FormulaError> {
         let name = name.into();
-        if name.trim().is_empty() || self.sheets.iter().enumerate()
+        if name.trim().is_empty() || name.len() > MAX_SHEET_NAME_BYTES || self.sheets.iter().enumerate()
             .any(|(other, sheet)| other != index && sheet.name.eq_ignore_ascii_case(&name)) {
             return Err(FormulaError::InvalidSheetName);
         }
@@ -566,6 +577,20 @@ impl Workbook {
             validate_cell_input(&input)?;
             prepared.insert(coordinate, input);
         }
+        let mut total_text_bytes = self.sheets.iter()
+            .flat_map(|item| item.cells.values())
+            .map(|cell| cell_input_text_bytes(&cell.input))
+            .sum::<usize>();
+        for (coordinate, input) in &prepared {
+            if let Some(existing) = sheet.cells.get(coordinate) {
+                total_text_bytes = total_text_bytes.saturating_sub(cell_input_text_bytes(&existing.input));
+            }
+            total_text_bytes = total_text_bytes.saturating_add(cell_input_text_bytes(input));
+        }
+        if total_text_bytes > MAX_TOTAL_CELL_TEXT_BYTES {
+            return Err(FormulaError::ResourceLimit);
+        }
+
         let mut additional = 0usize;
         let mut removed = 0usize;
         for (coordinate, input) in &prepared {
@@ -622,6 +647,7 @@ impl Workbook {
         }
         if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
         let mut total_cells = 0usize;
+        let mut total_text_bytes = 0usize;
         let mut names = HashSet::new();
         if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || !names.insert(sheet.name.to_lowercase())) {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
@@ -642,6 +668,11 @@ impl Workbook {
                 return Err(WorkbookError::InvalidData("worksheet dimensions or hidden indices are invalid".into()));
             }
             for (coordinate, cell) in &sheet.cells {
+                total_text_bytes = total_text_bytes.saturating_add(cell_input_text_bytes(&cell.input));
+                if total_text_bytes > MAX_TOTAL_CELL_TEXT_BYTES
+                    || matches!(&cell.input, CellInput::Text(value) if value.len() > MAX_CELL_TEXT_BYTES) {
+                    return Err(WorkbookError::TooLarge);
+                }
                 if coordinate.row == 0 || coordinate.row > 1_000_000
                     || coordinate.column == 0 || coordinate.column > 16_384 {
                     return Err(WorkbookError::InvalidData("cell coordinate is outside the supported worksheet bounds".into()));
@@ -1119,6 +1150,17 @@ mod tests {
     fn rejects_direct_workbook_decode_above_byte_limit() {
         let oversized = vec![b' '; MAX_WORKBOOK_BYTES + 1];
         assert!(matches!(Workbook::decode(&oversized), Err(WorkbookError::TooLarge)));
+    }
+
+    #[test]
+    fn rejects_oversized_cell_text_before_mutation() {
+        let mut workbook = Workbook::default();
+        let text = "x".repeat(MAX_CELL_TEXT_BYTES + 1);
+        assert_eq!(
+            workbook.set_cell(0, "A1", CellInput::Text(text)),
+            Err(FormulaError::ResourceLimit)
+        );
+        assert!(workbook.active_sheet().cells().is_empty());
     }
 
     #[test]
