@@ -4,6 +4,7 @@
 # StrudelText Changelog
 
 ## [Unreleased]
+- Removed one redundant startup document clone and improved undo-history cost estimates to use owned string capacities; added lightweight model-memory status information.
 - Added a retained-heap estimate for the document model, excluding UI, undo and renderer memory.
 - Replaced the generic preview shell with a native Rust editor application.
 - Added a versioned .stext JSON prototype document format.
