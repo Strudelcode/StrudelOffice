@@ -26,6 +26,9 @@ impl Rect {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectAlignment { Left, HorizontalCenter, Right, Top, VerticalCenter, Bottom }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SlideObject {
@@ -90,6 +93,54 @@ impl Slide {
         self.objects.push(object);
         Ok(())
     }
+    
+    pub fn duplicate_object(&mut self, id: u64) -> Result<u64, PresentationError> {
+        let mut duplicate=self.objects.iter().find(|object|object.id==id).cloned().ok_or(PresentationError::ObjectNotFound)?;
+        duplicate.id=self.objects.iter().map(|object|object.id).max().unwrap_or(0).saturating_add(1);
+        duplicate.bounds.x+=24.0; duplicate.bounds.y+=24.0; duplicate.bounds.validate()?;
+        let new_id=duplicate.id; self.objects.push(duplicate); Ok(new_id)
+    }
+
+    pub fn align_objects(&mut self, ids: &[u64], alignment: ObjectAlignment) -> Result<(), PresentationError> {
+        let mut indices=Vec::new();
+        for id in ids {
+            let index=self.objects.iter().position(|object|object.id==*id).ok_or(PresentationError::ObjectNotFound)?;
+            if !indices.contains(&index) { indices.push(index); }
+        }
+        if indices.len()<2 { return Err(PresentationError::InvalidSelection); }
+        let left=indices.iter().map(|i|self.objects[*i].bounds.x).fold(f32::INFINITY,f32::min);
+        let right=indices.iter().map(|i|self.objects[*i].bounds.x+self.objects[*i].bounds.width).fold(f32::NEG_INFINITY,f32::max);
+        let top=indices.iter().map(|i|self.objects[*i].bounds.y).fold(f32::INFINITY,f32::min);
+        let bottom=indices.iter().map(|i|self.objects[*i].bounds.y+self.objects[*i].bounds.height).fold(f32::NEG_INFINITY,f32::max);
+        for index in indices {
+            let bounds=&mut self.objects[index].bounds;
+            match alignment {
+                ObjectAlignment::Left=>bounds.x=left, ObjectAlignment::HorizontalCenter=>bounds.x=(left+right-bounds.width)/2.0,
+                ObjectAlignment::Right=>bounds.x=right-bounds.width, ObjectAlignment::Top=>bounds.y=top,
+                ObjectAlignment::VerticalCenter=>bounds.y=(top+bottom-bounds.height)/2.0, ObjectAlignment::Bottom=>bounds.y=bottom-bounds.height,
+            }
+        }
+        Ok(())
+    }
+
+    pub fn distribute_objects(&mut self, ids: &[u64], horizontal: bool) -> Result<(), PresentationError> {
+        let mut indices=Vec::new();
+        for id in ids {
+            let index=self.objects.iter().position(|object|object.id==*id).ok_or(PresentationError::ObjectNotFound)?;
+            if !indices.contains(&index) { indices.push(index); }
+        }
+        if indices.len()<3 { return Err(PresentationError::InvalidSelection); }
+        indices.sort_by(|a,b| if horizontal {self.objects[*a].bounds.x.total_cmp(&self.objects[*b].bounds.x)} else {self.objects[*a].bounds.y.total_cmp(&self.objects[*b].bounds.y)});
+        let first=self.objects[indices[0]].bounds; let last=self.objects[*indices.last().unwrap()].bounds;
+        let span=if horizontal {last.x+last.width-first.x} else {last.y+last.height-first.y};
+        let total:f32=indices.iter().map(|i|if horizontal {self.objects[*i].bounds.width}else{self.objects[*i].bounds.height}).sum();
+        let gap=(span-total)/(indices.len()-1) as f32;
+        if !gap.is_finite() || gap<0.0 {return Err(PresentationError::InvalidSelection);}
+        let mut cursor=if horizontal {first.x}else{first.y};
+        for index in indices { let bounds=&mut self.objects[index].bounds; if horizontal {bounds.x=cursor;cursor+=bounds.width+gap;} else {bounds.y=cursor;cursor+=bounds.height+gap;} }
+        Ok(())
+    }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,6 +261,7 @@ pub enum PresentationError {
     SlideNotFound,
     ObjectNotFound,
     CannotRemoveLastSlide,
+    InvalidSelection,
     Io(String),
 }
 impl std::fmt::Display for PresentationError {
@@ -222,6 +274,7 @@ impl std::fmt::Display for PresentationError {
             Self::SlideNotFound => f.write_str("slide does not exist"),
             Self::ObjectNotFound => f.write_str("object does not exist"),
             Self::CannotRemoveLastSlide => f.write_str("a presentation must contain at least one slide"),
+            Self::InvalidSelection => f.write_str("selection needs at least two objects and a valid layout"),
             Self::Io(message) => write!(f, "presentation I/O failed: {message}"),
         }
     }
@@ -292,6 +345,26 @@ mod tests {
         slide.move_object(second, Rect { x: 10.0, y: 10.0, width: 50.0, height: 50.0 }).unwrap();
         assert!(slide.remove_object(first));
         assert!(!slide.remove_object(first));
+    }
+
+    #[test]
+    fn object_alignment_distribution_and_duplication_work_on_multiple_objects() {
+        let mut slide=Slide::blank(1);
+        let a=slide.add_object(Rect{x:10.0,y:20.0,width:40.0,height:30.0},SlideObject::Rectangle{fill:"#fff".into(),outline:"#000".into(),outline_width:1.0}).unwrap();
+        let b=slide.add_object(Rect{x:100.0,y:80.0,width:20.0,height:20.0},SlideObject::Ellipse{fill:"#eee".into(),outline:"#111".into(),outline_width:1.0}).unwrap();
+        let c=slide.add_object(Rect{x:220.0,y:140.0,width:60.0,height:40.0},SlideObject::Rectangle{fill:"#ddd".into(),outline:"#222".into(),outline_width:1.0}).unwrap();
+        slide.align_objects(&[a,b,c],ObjectAlignment::Left).unwrap();
+        assert_eq!(slide.objects.iter().find(|o|o.id==b).unwrap().bounds.x,10.0);
+        slide.distribute_objects(&[a,b,c],true).unwrap();
+        let duplicate=slide.duplicate_object(b).unwrap(); assert_ne!(duplicate,b); assert_eq!(slide.objects.len(),4);
+    }
+
+    #[test]
+    fn alignment_rejects_missing_or_too_small_selections() {
+        let mut slide=Slide::blank(1);
+        let id=slide.add_object(Rect{x:0.0,y:0.0,width:20.0,height:20.0},SlideObject::Ellipse{fill:"#fff".into(),outline:"#000".into(),outline_width:1.0}).unwrap();
+        assert_eq!(slide.align_objects(&[id],ObjectAlignment::Left),Err(PresentationError::InvalidSelection));
+        assert_eq!(slide.distribute_objects(&[id],true),Err(PresentationError::InvalidSelection));
     }
 
     #[test]
