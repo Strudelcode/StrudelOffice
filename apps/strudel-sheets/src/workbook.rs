@@ -148,9 +148,9 @@ impl Worksheet {
                 },
             };
             let cells=(first_col..=last_col).map(|column|self.cells.get(&format!("{}{}",column_label(column),row)).cloned()).collect::<Vec<_>>();
-            rows.push((cells,key));
+            rows.push((cells,key,row));
         }
-        rows.sort_by(|(_,a),(_,b)| {
+        rows.sort_by(|(_,a,_),(_,b,_)| {
             use std::cmp::Ordering;
             let order=match (a,b) {
                 (SortKey::Blank,SortKey::Blank)=>Ordering::Equal,
@@ -598,6 +598,35 @@ impl<'a> Parser<'a> {
     fn peek(&self) -> Option<u8> { self.bytes.get(self.position).copied() }
 }
 
+fn shift_formula_rows(formula: &str, delta: i64) -> Result<String, FormulaError> {
+    let bytes=formula.as_bytes();
+    let mut output=String::with_capacity(formula.len()+8);
+    let mut index=0;
+    while index<bytes.len() {
+        if bytes[index].is_ascii_alphabetic() {
+            let start=index;
+            while index<bytes.len() && bytes[index].is_ascii_alphabetic() { index+=1; }
+            let column_end=index;
+            while index<bytes.len() && bytes[index].is_ascii_digit() { index+=1; }
+            if index>column_end {
+                let row=std::str::from_utf8(&bytes[column_end..index]).map_err(|_|FormulaError::InvalidFormula)?
+                    .parse::<i64>().map_err(|_|FormulaError::InvalidReference)?;
+                let shifted=row+delta;
+                if !(1..=1_000_000).contains(&shifted) { return Err(FormulaError::InvalidReference); }
+                output.push_str(&formula[start..column_end]);
+                output.push_str(&shifted.to_string());
+            } else {
+                output.push_str(&formula[start..index]);
+            }
+        } else {
+            let character=formula[index..].chars().next().ok_or(FormulaError::InvalidFormula)?;
+            output.push(character);
+            index+=character.len_utf8();
+        }
+    }
+    Ok(output)
+}
+
 fn split_address(address: &str) -> Result<(u32, u32), FormulaError> {
     let split = address.bytes().position(|byte| byte.is_ascii_digit()).ok_or(FormulaError::InvalidReference)?;
     let column = address[..split].bytes().try_fold(0u32, |value, byte| {
@@ -736,6 +765,20 @@ mod tests {
         assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(3.14));
         assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(9.0));
         assert_eq!(sheet.value("A4").unwrap(), CellValue::Number(9.0));
+    }
+
+    #[test]
+    fn range_sort_adjusts_relative_formula_rows_with_moved_cells() {
+        let mut sheet=Worksheet::new("Formula movement");
+        sheet.set("A1",CellInput::Number(100.0)).unwrap();
+        sheet.set("B1",CellInput::Formula("=A1+1".into())).unwrap();
+        sheet.set("A2",CellInput::Number(1.0)).unwrap();
+        sheet.set("B2",CellInput::Formula("=A2+1".into())).unwrap();
+        sheet.sort_range("A1","B2",1,true).unwrap();
+        assert_eq!(sheet.input("B1").unwrap(),CellInput::Formula("=A1+1".into()));
+        assert_eq!(sheet.value("B1").unwrap(),CellValue::Number(2.0));
+        assert_eq!(sheet.input("B2").unwrap(),CellInput::Formula("=A2+1".into()));
+        assert_eq!(sheet.value("B2").unwrap(),CellValue::Number(101.0));
     }
 
     #[test]
