@@ -199,11 +199,14 @@ impl Presentation {
         bytes
     }
 
-    pub fn add_slide(&mut self) -> usize {
+    pub fn add_slide(&mut self) -> Result<usize, PresentationError> {
+        if self.slides.len() >= MAX_SLIDES {
+            return Err(PresentationError::ResourceLimit);
+        }
         let id = self.next_slide_id;
         self.next_slide_id = self.next_slide_id.saturating_add(1);
         self.slides.push(Slide::blank(id));
-        self.slides.len() - 1
+        Ok(self.slides.len() - 1)
     }
 
     pub fn duplicate_slide(&mut self, index: usize) -> Result<usize, PresentationError> {
@@ -377,7 +380,7 @@ mod tests {
     #[test]
     fn slide_add_duplicate_and_remove_keep_a_valid_active_index() {
         let mut presentation = Presentation::default();
-        let second = presentation.add_slide();
+        let second = presentation.add_slide().unwrap();
         presentation.slides[second].title = "Agenda".into();
         let copy = presentation.duplicate_slide(second).unwrap();
         assert_eq!(presentation.slides[copy].title, "Agenda (copy)");
