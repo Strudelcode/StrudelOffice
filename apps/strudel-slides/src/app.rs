@@ -94,8 +94,10 @@ pub struct SlidesApp {
     locale: office_ui::runtime::Language,
     persisted_language: office_ui::runtime::Language,
     persisted_theme: office_ui::runtime::ThemeMode,
-    undo: Vec<Presentation>,
-    redo: Vec<Presentation>,
+    undo: Vec<HistoryEntry>,
+    redo: Vec<HistoryEntry>,
+    inspector_baseline: Option<(u64, u64, PositionedObject)>,
+    metadata_baseline: Option<(u64, SlideMetadata, Size)>,
 }
 
 impl SlidesApp {
