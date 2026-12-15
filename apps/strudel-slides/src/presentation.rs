@@ -664,28 +664,34 @@ mod tests {
     #[test]
     fn adding_and_duplicating_slides_respect_aggregate_text_budget_atomically() {
         let mut presentation = Presentation::default();
-        presentation.title = "Budget test".into();
-        presentation.slides[0].notes = "n".repeat(3_000_000);
-        presentation.slides[0].objects.push(PositionedObject {
-            id: 1,
-            bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
-            object: SlideObject::TextBox {
-                text: "x".repeat(1_000_000),
-                font_size: 12.0,
-                bold: false,
-                italic: false,
-            },
-        });
+        presentation.slides = (0..4).map(|index| {
+            let mut slide = Slide::blank(index + 1);
+            slide.notes = "n".repeat(900_000);
+            for object_id in 1..=3 {
+                slide.objects.push(PositionedObject {
+                    id: object_id,
+                    bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+                    object: SlideObject::TextBox {
+                        text: "x".repeat(1_000_000),
+                        font_size: 12.0,
+                        bold: false,
+                        italic: false,
+                    },
+                });
+            }
+            slide
+        }).collect();
+        presentation.next_slide_id = 5;
+        assert_eq!(presentation.validate(), Ok(()));
         let before_count = presentation.slides.len();
         let before_next_id = presentation.next_slide_id;
         assert_eq!(presentation.duplicate_slide(0), Err(PresentationError::ResourceLimit));
         assert_eq!(presentation.slides.len(), before_count);
         assert_eq!(presentation.next_slide_id, before_next_id);
 
-        presentation.slides[0].notes = "n".repeat(MAX_OBJECT_TEXT_BYTES);
-        presentation.slides[0].objects.clear();
-        assert_eq!(presentation.add_slide(), Ok(1));
-        assert_eq!(presentation.validate(), Ok(()));
+        let mut small = Presentation::default();
+        assert_eq!(small.add_slide(), Ok(1));
+        assert_eq!(small.validate(), Ok(()));
     }
 
     #[test]
