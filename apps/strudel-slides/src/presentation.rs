@@ -61,6 +61,8 @@ pub struct Slide {
 }
 
 impl Slide {
+    pub fn text_bytes(&self) -> usize { slide_text_bytes(self) }
+
     pub fn blank(id: u64) -> Self {
         Self { id, title: format!("Slide {id}"), notes: String::new(), background: "#FFFFFF".into(), objects: Vec::new() }
     }
