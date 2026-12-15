@@ -1,3 +1,8 @@
+## 2026-12-15 — Additional model and calculation work
+- StrudelSheets gained additional bounded math/rounding/statistics functions and lower-allocation MEDIAN evaluation.
+- StrudelSlides now validates persisted slide-ID allocation state and rejects ID overflow instead of risking duplicate IDs.
+- Regression tests were added for new formula behavior and presentation identifier boundaries; no tests/build have been run in this environment.
+
 ## 2026-12-15 — Bounded streaming saves
 - Shared file service now writes through a byte-counting writer into a sibling temporary file and aborts as soon as the declared output budget would be exceeded. Existing destination and rotating backups remain untouched on serialization/size failure.
 - StrudelText, StrudelSheets and StrudelSlides now serialize JSON directly to the bounded temporary file instead of first allocating a second full-size `Vec<u8>`; workbook (64 MiB), presentation (50 MiB) and document (25 MiB) output limits are enforced during serialization.
