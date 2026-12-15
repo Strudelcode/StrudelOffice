@@ -419,8 +419,8 @@ impl eframe::App for SheetsApp {
                 ui.label("Fill");
                 style_changed |= ui.add_sized([82.0, 22.0], egui::TextEdit::singleline(&mut fill_color)).changed();
                 if style_changed {
-                    cell_format.text_color = (text_color != "#202020").then_some(text_color);
-                    cell_format.fill_color = (fill_color != "#FFFFFF").then_some(fill_color);
+                    cell_format.text_color = (!text_color.is_empty() && text_color != "#202020").then_some(text_color);
+                    cell_format.fill_color = (!fill_color.is_empty() && fill_color != "#FFFFFF").then_some(fill_color);
                     if let Err(error) = self.workbook.active_sheet_mut().set_format(&selected_address, cell_format) {
                         self.status = error.to_string();
                     } else { self.dirty = true; self.status = format!("Formatting applied to {selected_address}"); }
