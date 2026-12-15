@@ -1,7 +1,7 @@
 ## 2026-12-15 — Mandatory performance-first architecture
 - Added a suite-wide low-memory contract to the master TODO, roadmap and architecture: provisional RAM/CPU budgets, viewport virtualization, incremental work, compact undo, bounded caches/queues and lazy resource loading.
 - Added app-specific performance requirements and benchmark gates for StrudelText, StrudelSheets and StrudelSlides. These are requirements, not claims that current prototypes already meet the targets.
-- Corrected accidentally literal \\n sequences in Markdown task lists so TODO checkboxes render as proper separate lines.
+- Corrected accidentally literal \n sequences in Markdown task lists so TODO checkboxes render as proper separate lines.
 
 ## 2026-12-15 — Spreadsheet, slide and text editing expansion
 - StrudelSheets: added persistent cell styles (bold/italic/underline, text/fill colours and number formats), row heights, column widths, hidden rows/columns, bounded range clearing/sorting and numeric/text/formula-evaluated sort keys. The grid applies custom dimensions, hidden state and colours.
