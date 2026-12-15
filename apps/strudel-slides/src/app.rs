@@ -592,7 +592,8 @@ impl eframe::App for SlidesApp {
             if property_changed {
                 if let Some((baseline_slide, baseline_object, before)) = self.inspector_baseline.take() {
                     if baseline_slide == slide_id && baseline_object == selected_id {
-                        if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                        if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES
+                            || self.presentation.slides[slide_index].text_bytes() > crate::presentation::MAX_SLIDE_TEXT_BYTES {
                             if let Some(object) = self.presentation.slides[slide_index].objects.iter_mut()
                                 .find(|object| object.id == selected_id) {
                                 *object = before.clone();
@@ -662,7 +663,8 @@ impl eframe::App for SlidesApp {
                 if baseline_slide == metadata_slide_id {
                     let after = SlideMetadata::from_slide(&self.presentation.slides[metadata_slide_index]);
                     let after_size = self.presentation.page_size;
-                    if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                    if self.presentation.text_bytes() > crate::presentation::MAX_TOTAL_PRESENTATION_TEXT_BYTES
+                        || self.presentation.slides[metadata_slide_index].text_bytes() > crate::presentation::MAX_SLIDE_TEXT_BYTES {
                         before.apply(&mut self.presentation.slides[metadata_slide_index]);
                         self.presentation.page_size = before_size;
                         self.metadata_baseline = Some((metadata_slide_id, before, before_size));
