@@ -769,7 +769,7 @@ pub fn launch() -> eframe::Result<()> {
 #[cfg(test)]
 mod history_tests {
     use super::*;
-    use crate::presentation::{Slide, SlideObject};
+    use crate::presentation::SlideObject;
 
     #[test]
     fn object_delta_undo_and_redo_restore_only_the_target_object() {
@@ -827,6 +827,11 @@ mod history_tests {
     #[test]
     fn object_delta_retains_less_than_a_full_presentation_snapshot() {
         let mut presentation = Presentation::default();
+        presentation.slides[0].add_object(
+            Rect { x: 0.0, y: 0.0, width: 80.0, height: 40.0 },
+            SlideObject::TextBox { text: "Delta".into(), font_size: 18.0, bold: false, italic: false },
+        ).unwrap();
+        let object = presentation.slides[0].objects[0].clone();
         for index in 0..20 {
             let slide_index = presentation.add_slide();
             presentation.slides[slide_index].title = format!("Slide {index}");
@@ -837,13 +842,6 @@ mod history_tests {
                 ).unwrap();
             }
         }
-        let object = presentation.slides[0].objects.first().cloned().unwrap_or_else(|| {
-            presentation.slides[0].add_object(
-                Rect { x: 0.0, y: 0.0, width: 80.0, height: 40.0 },
-                SlideObject::TextBox { text: "Delta".into(), font_size: 18.0, bold: false, italic: false },
-            ).unwrap();
-            presentation.slides[0].objects[0].clone()
-        });
         let delta_bytes = object_history_bytes(&object).saturating_mul(2);
         assert!(delta_bytes < presentation.estimated_heap_bytes());
     }
