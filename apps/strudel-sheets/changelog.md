@@ -1,3 +1,7 @@
+## 2026-12-15 — Lower-peak-memory workbook saves
+- Workbook JSON is now serialized directly into the shared bounded temporary-file writer. The 64 MiB cap is enforced while streaming, avoiding an extra full-workbook `Vec<u8>` allocation.
+- Existing workbook files are preserved if serialization fails or exceeds the cap. Tests remain unexecuted pending Rust/Cargo availability.
+
 ## 2026-12-15 — Atomic batch editing
 - Added `Worksheet::set_many`: the entire batch is address/value validated before any changes are applied; repeated coordinates resolve deterministically to the final supplied value.
 - Formula graph edges are updated for changed formula cells and transitive cached dependants are invalidated once for the combined batch.
