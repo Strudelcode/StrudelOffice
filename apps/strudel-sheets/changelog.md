@@ -1,3 +1,8 @@
+## 2026-12-15 — Formula evaluation safety and allocation reduction
+- Formula recursion now tracks compact numeric cell coordinates rather than allocating address strings for the visiting set. Range evaluation also looks up compact coordinates directly instead of formatting an address and cloning each cell input for every range member.
+- Added a 512-formula dependency-depth limit and a 128-level parser nesting limit to prevent adversarial formula chains or nested expressions from exhausting the stack.
+- Added regression tests for dependency-depth and parser-nesting limits.
+
 ## 2026-12-15 — Incremental formula dependency tracking
 - Added a reverse dependency graph for direct cell references and bounded range references. Editing an input now invalidates only cached formulas that depend on that cell, including transitive dependants; unrelated cached formulas remain available.
 - Formula definitions update their graph edges when edited. Range clearing, sorting, workbook cloning and file decoding rebuild the graph safely.
