@@ -100,3 +100,8 @@ A task is complete only when it works in the running app, persists through save/
 
 ## Additional implementation in the current development branch (verification pending)
 - Added A–Z line sorting, duplicate-line removal and line numbering to the Review cleanup tools. These operations use the existing bounded undo/history path.
+
+
+## Background resource policy
+- [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
+- [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
