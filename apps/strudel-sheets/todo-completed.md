@@ -1,4 +1,12 @@
 
+## 2026-12-15 — Incremental formula calculation safeguards
+- Added direct and bounded-range dependency extraction with forward/reverse worksheet maps.
+- Cell edits invalidate only transitive formula dependants; unrelated cached results remain retained.
+- Formula edits rewire edges; sort, clear, clone and decode rebuild graph state.
+- Added constant-time dependency-edge accounting and a safe full-invalidation fallback beyond 250,000 edges or for unsupported references.
+- Formula evaluation uses numeric coordinates, avoids per-cell address formatting/input cloning in ranges, and limits formula depth to 512 and parser nesting to 128.
+- Added regression tests for dependency rewiring, range invalidation, unrelated cache retention, decode rebuild, fallback and calculation limits.
+
 ## 2026-12-15 — Incremental formula dependency graph
 - Added per-worksheet forward/reverse dependency maps for supported cell and range references.
 - Cell edits invalidate only the edited formula and its transitive dependants; unrelated formula results remain cached.
