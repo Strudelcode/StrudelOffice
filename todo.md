@@ -168,3 +168,14 @@ A feature is not complete until it has representative small, medium and large fi
 - A feature is not done because a button exists. It must work end-to-end, survive save/reopen, handle errors, be localized and be tested.
 - Never claim Microsoft Office parity without a documented feature matrix and compatibility evidence.
 - [ ] Compile and run the latest formula, TSV, worksheet, slide metadata and shortcut regression tests before marking the new workflows verified.
+
+
+## Performance foundation — implementation started
+- [x] Add shared byte- and entry-bounded LRU cache with explicit eviction/retained-byte accounting.
+- [x] Add a common memory snapshot type for document, undo, cache and decoded-asset accounting.
+- [x] Add retained-heap estimates to StrudelText, StrudelSheets and StrudelSlides semantic models.
+- [ ] Connect model estimates to live diagnostics and report cache/undo/decoded-asset totals per open document.
+- [ ] Replace the text editor's contiguous String buffer with a rope/piece-table and delta-based undo.
+- [ ] Replace string-keyed spreadsheet cells with compact coordinates and dependency-aware recalculation.
+- [ ] Replace slide snapshot history with compact commands and implement visible-object culling.
+- [ ] Add repeatable benchmark fixtures and measure process RSS/private working set on low-memory hardware.
