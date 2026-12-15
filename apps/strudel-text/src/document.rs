@@ -63,6 +63,14 @@ impl Default for Document {
 }
 
 impl Document {
+    /// Estimates heap memory retained by the semantic document model.
+    /// This excludes allocator metadata, UI state, undo history and renderer caches.
+    pub fn estimated_heap_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            .saturating_add(self.title.capacity())
+            .saturating_add(self.body.capacity())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
         serde_json::to_vec_pretty(self)
     }
@@ -265,6 +273,13 @@ mod tests {
         let encoded = original.encode().expect("default document should encode");
         let decoded = Document::decode(&encoded).expect("document should decode");
         assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn memory_estimate_tracks_owned_text_capacity() {
+        let empty = Document::default().estimated_heap_bytes();
+        let populated = Document { body: String::with_capacity(4096), ..Document::default() }.estimated_heap_bytes();
+        assert!(populated >= empty + 4096);
     }
 
     #[test]
