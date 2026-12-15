@@ -549,7 +549,7 @@ impl std::fmt::Display for FormulaError {
             Self::InvalidDimension => "row height or column width is outside the supported range",
             Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
             Self::InvalidFormat => "cell colour must use the #RRGGBB format",
-            Self::CalculationLimit => "formula calculation exceeded the supported dependency depth",
+            Self::CalculationLimit => "formula exceeded the supported calculation depth or nesting limit",
         };
         f.write_str(message)
     }
@@ -620,10 +620,11 @@ struct Parser<'a> {
     position: usize,
     sheet: &'a Worksheet,
     visiting: &'a mut HashSet<CellCoord>,
+    nesting_depth: usize,
 }
 impl<'a> Parser<'a> {
     fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<CellCoord>) -> Self {
-        Self { bytes: formula.as_bytes(), position: usize::from(formula.starts_with('=')), sheet, visiting }
+        Self { bytes: formula.as_bytes(), position: usize::from(formula.starts_with('=')), sheet, visiting, nesting_depth: 0 }
     }
 
     fn parse(mut self) -> Result<f64, FormulaError> {
@@ -663,6 +664,17 @@ impl<'a> Parser<'a> {
     }
 
     fn factor(&mut self) -> Result<f64, FormulaError> {
+        self.nesting_depth += 1;
+        if self.nesting_depth > 128 {
+            self.nesting_depth -= 1;
+            return Err(FormulaError::CalculationLimit);
+        }
+        let result = self.factor_inner();
+        self.nesting_depth -= 1;
+        result
+    }
+
+    fn factor_inner(&mut self) -> Result<f64, FormulaError> {
         self.whitespace();
         match self.peek() {
             Some(b'+') => { self.position += 1; self.factor() }
@@ -1120,6 +1132,14 @@ mod tests {
         }
         assert_eq!(sheet.value("A513"), Ok(CellValue::Number(513.0)));
         assert_eq!(sheet.value("A514"), Err(FormulaError::CalculationLimit));
+    }
+
+    #[test]
+    fn formula_parser_bounds_nested_parentheses() {
+        let mut sheet = Worksheet::new("Nesting");
+        let nested = format!("={}1{}", "(".repeat(129), ")".repeat(129));
+        sheet.set("A1", CellInput::Formula(nested)).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::CalculationLimit));
     }
 
     #[test]
