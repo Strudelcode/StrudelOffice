@@ -1,3 +1,10 @@
+## 2026-12-15 — Peak-memory save path
+- [x] Add a shared byte-counting writer that aborts bounded serialization before a temporary file exceeds its configured limit.
+- [x] Preserve the existing destination and backup generations when streaming serialization fails or exceeds the size budget.
+- [x] Stream StrudelText, StrudelSheets and StrudelSlides JSON saves directly to temporary files; remove the extra whole-file encoded `Vec` from normal save paths.
+- [ ] Add large-file save benchmarks measuring peak RSS/private working set and write throughput on Windows/Linux/macOS.
+- [ ] Run streaming writer failure/success regression tests on a local Rust toolchain; do not start GitHub Actions without approval.
+
 # StrudelOffice — Master TODO
 
 This is the single source of truth for project order. Work strictly from top to bottom unless a dependency requires otherwise. Do not start advanced Word/Excel/PowerPoint features while the applications cannot reliably build, launch, initialize and load their resources.
