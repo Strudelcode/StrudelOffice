@@ -1,3 +1,4 @@
+- Repeated inspector edits to the same object and repeated metadata edits to the same slide are coalesced, so long typing sessions do not retain one full object copy per keystroke.
 ## 2026-12-15 — Compact editing history
 - Replaced presentation-wide snapshots for object-inspector and slide-metadata edits with compact object/metadata deltas. Full snapshots remain for structural operations and canvas drag start.
 - Inspector and metadata baselines are captured only when the selected object/slide changes, rather than cloning the selected object or complete slide on every rendered frame.
