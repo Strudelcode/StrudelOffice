@@ -765,3 +765,87 @@ pub fn launch() -> eframe::Result<()> {
         Ok(Box::new(SlidesApp::new(report)))
     }))
 }
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use crate::presentation::{Slide, SlideObject};
+
+    #[test]
+    fn object_delta_undo_and_redo_restore_only_the_target_object() {
+        let mut presentation = Presentation::default();
+        let slide_id = presentation.slides[0].id;
+        let object_id = presentation.slides[0].add_object(
+            Rect { x: 10.0, y: 20.0, width: 100.0, height: 50.0 },
+            SlideObject::TextBox { text: "Before".into(), font_size: 20.0, bold: false, italic: false },
+        ).unwrap();
+        let before = presentation.slides[0].objects[0].clone();
+        presentation.slides[0].move_object(object_id, Rect { x: 90.0, y: 80.0, width: 100.0, height: 50.0 }).unwrap();
+        let after = presentation.slides[0].objects[0].clone();
+        let mut entry = HistoryEntry::Object { slide_id, object_id, before: before.clone(), after: after.clone() };
+
+        entry.apply(&mut presentation, true);
+        assert_eq!(presentation.slides[0].objects[0], before);
+        entry.apply(&mut presentation, false);
+        assert_eq!(presentation.slides[0].objects[0], after);
+    }
+
+    #[test]
+    fn metadata_delta_restores_slide_fields_and_page_size() {
+        let mut presentation = Presentation::default();
+        let slide_id = presentation.slides[0].id;
+        let before = SlideMetadata::from_slide(&presentation.slides[0]);
+        let before_size = presentation.page_size;
+        presentation.slides[0].title = "Updated".into();
+        presentation.slides[0].notes = "New speaker notes".into();
+        presentation.page_size = Size { width: 1920.0, height: 1080.0 };
+        let after = SlideMetadata::from_slide(&presentation.slides[0]);
+        let after_size = presentation.page_size;
+        let mut entry = HistoryEntry::Metadata { slide_id, before: before.clone(), after: after.clone(), before_size, after_size };
+
+        entry.apply(&mut presentation, true);
+        assert_eq!(presentation.slides[0].title, "Slide 1");
+        assert_eq!(presentation.slides[0].notes, "");
+        assert_eq!(presentation.page_size, before_size);
+        entry.apply(&mut presentation, false);
+        assert_eq!(presentation.slides[0].title, "Updated");
+        assert_eq!(presentation.slides[0].notes, "New speaker notes");
+        assert_eq!(presentation.page_size, after_size);
+    }
+
+    #[test]
+    fn snapshot_history_swaps_state_for_undo_and_redo() {
+        let mut presentation = Presentation::default();
+        let mut entry = HistoryEntry::Snapshot(presentation.clone());
+        presentation.title = "Changed".into();
+        entry.apply(&mut presentation, true);
+        assert_eq!(presentation.title, "Untitled presentation");
+        entry.apply(&mut presentation, false);
+        assert_eq!(presentation.title, "Changed");
+    }
+
+    #[test]
+    fn object_delta_retains_less_than_a_full_presentation_snapshot() {
+        let mut presentation = Presentation::default();
+        for index in 0..20 {
+            let slide_index = presentation.add_slide();
+            presentation.slides[slide_index].title = format!("Slide {index}");
+            for _ in 0..20 {
+                presentation.slides[slide_index].add_object(
+                    Rect { x: 10.0, y: 10.0, width: 80.0, height: 40.0 },
+                    SlideObject::TextBox { text: "A reasonably sized text object".repeat(4), font_size: 18.0, bold: false, italic: false },
+                ).unwrap();
+            }
+        }
+        let object = presentation.slides[0].objects.first().cloned().unwrap_or_else(|| {
+            presentation.slides[0].add_object(
+                Rect { x: 0.0, y: 0.0, width: 80.0, height: 40.0 },
+                SlideObject::TextBox { text: "Delta".into(), font_size: 18.0, bold: false, italic: false },
+            ).unwrap();
+            presentation.slides[0].objects[0].clone()
+        });
+        let delta_bytes = object_history_bytes(&object).saturating_mul(2);
+        assert!(delta_bytes < presentation.estimated_heap_bytes());
+    }
+}
+
