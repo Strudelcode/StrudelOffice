@@ -1,3 +1,9 @@
+## 2026-12-15 — Further formula and cache work
+- [x] Extend StrudelSheets with trigonometry, angle conversions, hyperbolic math, factorial, GCD/LCM, combinations and permutations.
+- [x] Preserve unambiguous A1 cell-reference parsing while accepting function names containing digits, including LOG10.
+- [x] Correct SIGN(0), cover negative EVEN/ODD, and harden LRU recency tracking against counter saturation.
+- [ ] Implement a compiled formula AST, logical/comparison operators and asynchronous recalculation.
+
 ## 2026-12-15 — Formula and model hardening
 - [x] Expand StrudelSheets scalar math, rounding and statistical formula coverage with domain/argument validation.
 - [x] Reduce MEDIAN temporary memory by sorting the owned formula argument buffer in place.
