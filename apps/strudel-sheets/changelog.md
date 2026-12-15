@@ -1,3 +1,4 @@
+- Dependency edge counts are maintained incrementally, avoiding a full graph scan on each ordinary cell edit.
 ## 2026-12-15 — Formula evaluation safety and allocation reduction
 - Formula recursion now tracks compact numeric cell coordinates rather than allocating address strings for the visiting set. Range evaluation also looks up compact coordinates directly instead of formatting an address and cloning each cell input for every range member.
 - Added a 512-formula dependency-depth limit and a 128-level parser nesting limit to prevent adversarial formula chains or nested expressions from exhausting the stack.
