@@ -232,6 +232,11 @@ impl SheetsApp {
     }
 
     fn paste_tsv(&mut self, text: &str) {
+        const MAX_PASTE_BYTES: usize = 4 * 1024 * 1024;
+        if text.len() > MAX_PASTE_BYTES {
+            self.status = "Paste rejected: clipboard data exceeds the 4 MiB safety limit".into();
+            return;
+        }
         let rows = parse_tsv(text);
         let cell_count: usize = rows.iter().map(Vec::len).sum();
         if cell_count == 0 { return; }
