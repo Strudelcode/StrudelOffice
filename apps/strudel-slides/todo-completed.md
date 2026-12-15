@@ -9,3 +9,6 @@
 ## 2026-12-15 — Bounded presentation history
 - Added a 64 MiB estimated retained-presentation budget alongside the 50-snapshot history limit.
 - Added visible undo-depth diagnostics to the status bar.
+
+- Virtualized slide navigation rows to avoid constructing UI widgets for every slide in large presentations.
+- Prevented oversized presentation snapshots from being cloned into undo history when they exceed the 64 MiB budget.
