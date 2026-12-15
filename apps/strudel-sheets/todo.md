@@ -134,3 +134,5 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Enforce populated-cell limits before single/batch mutation and formatting-only cell allocation.
 - [x] Keep default formatting sparse: do not retain blank cells with default style.
 - [ ] Run the new resource-limit tests and benchmark 100k populated cells on a low-memory reference machine.
+
+- [x] Route normal edits, TSV batches, undo/redo and formatting-only cell creation through workbook-wide capacity checks; allow batches to replace cells at capacity when they also clear an equivalent number.
