@@ -136,3 +136,7 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [ ] Run the new resource-limit tests and benchmark 100k populated cells on a low-memory reference machine.
 
 - [x] Route normal edits, TSV batches, undo/redo and formatting-only cell creation through workbook-wide capacity checks; allow batches to replace cells at capacity when they also clear an equivalent number.
+
+- [x] Bound cell text to 1 MiB per cell and 16 MiB total text/formula bytes per workbook; validate CSV replacement against the same budgets.
+- [x] Bound worksheet/workbook names and row/column dimension/visibility metadata, including workbook-wide metadata count.
+- [x] Route row-height, column-width, hide/show and CSV replacement through workbook-level capacity checks.
