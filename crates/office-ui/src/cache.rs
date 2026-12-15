@@ -2,14 +2,14 @@
 //!
 //! Cache contents are disposable. The byte cost is supplied by the owner and
 //! must include heap allocations owned by the cached value (not just size_of).
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::Hash;
 
 /// A cache whose retained entries are bounded by both estimated bytes and count.
 #[derive(Debug)]
 pub struct BoundedCache<K, V> {
-    entries: HashMap<K, (V, usize)>,
-    oldest_first: VecDeque<K>,
+    entries: HashMap<K, (V, usize, u64)>,
+    clock: u64,
     bytes: usize,
     max_bytes: usize,
     max_entries: usize,
@@ -23,7 +23,7 @@ where
     pub fn new(max_bytes: usize, max_entries: usize) -> Self {
         Self {
             entries: HashMap::new(),
-            oldest_first: VecDeque::new(),
+            clock: 0,
             bytes: 0,
             max_bytes,
             max_entries,
@@ -33,11 +33,12 @@ where
 
     /// Returns a cached value and marks its key as recently used.
     pub fn get(&mut self, key: &K) -> Option<&V> {
-        if self.entries.contains_key(key) {
-            self.oldest_first.retain(|candidate| candidate != key);
-            self.oldest_first.push_back(key.clone());
-        }
-        self.entries.get(key).map(|(value, _)| value)
+        self.clock = self.clock.wrapping_add(1);
+        let stamp = self.clock;
+        self.entries.get_mut(key).map(|(value, _, last_used)| {
+            *last_used = stamp;
+            &*value
+        })
     }
 
     /// Inserts an entry, evicting least-recently-used entries until it fits.
@@ -57,16 +58,15 @@ where
         }
 
         self.bytes = self.bytes.saturating_add(estimated_bytes);
-        self.entries.insert(key.clone(), (value, estimated_bytes));
-        self.oldest_first.push_back(key);
+        self.clock = self.clock.wrapping_add(1);
+        self.entries.insert(key, (value, estimated_bytes, self.clock));
         debug_assert!(self.bytes <= self.max_bytes);
         debug_assert!(self.entries.len() <= self.max_entries);
         Ok(())
     }
 
     pub fn remove(&mut self, key: &K) -> Option<V> {
-        self.oldest_first.retain(|candidate| candidate != key);
-        self.entries.remove(key).map(|(value, bytes)| {
+        self.entries.remove(key).map(|(value, bytes, _)| {
             self.bytes = self.bytes.saturating_sub(bytes);
             value
         })
@@ -74,7 +74,6 @@ where
 
     pub fn clear(&mut self) {
         self.entries.clear();
-        self.oldest_first.clear();
         self.bytes = 0;
     }
 
@@ -86,14 +85,16 @@ where
     pub fn evictions(&self) -> u64 { self.evictions }
 
     fn evict_oldest(&mut self) -> bool {
-        while let Some(key) = self.oldest_first.pop_front() {
-            if let Some((_, bytes)) = self.entries.remove(&key) {
-                self.bytes = self.bytes.saturating_sub(bytes);
-                self.evictions = self.evictions.saturating_add(1);
-                return true;
-            }
+        let Some(oldest_key) = self.entries.iter()
+            .min_by_key(|(_, (_, _, last_used))| *last_used)
+            .map(|(key, _)| key.clone()) else { return false; };
+        if let Some((_, bytes, _)) = self.entries.remove(&oldest_key) {
+            self.bytes = self.bytes.saturating_sub(bytes);
+            self.evictions = self.evictions.saturating_add(1);
+            true
+        } else {
+            false
         }
-        false
     }
 }
 
