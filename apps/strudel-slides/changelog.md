@@ -1,3 +1,7 @@
+## 2026-12-15 — Lower-peak-memory presentation saves
+- Presentation JSON now streams directly into the shared bounded temporary-file writer. The 50 MiB cap is enforced during serialization without allocating a second complete output buffer.
+- Failed/oversized saves leave the previous presentation file untouched. Runtime tests remain unexecuted pending Rust/Cargo availability.
+
 - Presentation file loading now passes the 50 MiB limit into the shared bounded reader, rejecting oversized files before allocating their contents; added a sparse-file regression test.
 
 - The interactive Add Slide action now handles the 1,000-slide resource ceiling and records undo state before mutating the presentation.
