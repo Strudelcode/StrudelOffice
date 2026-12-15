@@ -217,7 +217,9 @@ impl Document {
     }
 
     pub fn export_text(&self, path: &Path) -> Result<(), DocumentError> {
-        std::fs::write(path, self.body.as_bytes()).map_err(DocumentError::Io)
+        self.validate()?;
+        office_ui::files::DocumentFileService::write_atomic(path, self.body.as_bytes())
+            .map_err(DocumentError::Io)
     }
 
     pub fn word_count(&self) -> usize {
@@ -429,6 +431,16 @@ mod tests {
         let file = std::fs::File::create(&large_path).expect("large fixture should be created");
         file.set_len(MAX_DOCUMENT_BYTES + 1).expect("large fixture should be sized");
         assert!(matches!(Document::import_text(&large_path), Err(DocumentError::TooLarge)));
+    }
+
+    #[test]
+    fn text_export_atomically_replaces_an_existing_file() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("export.txt");
+        std::fs::write(&path, "old contents").expect("old file should be created");
+        let document = Document { body: "new contents".into(), ..Document::default() };
+        document.export_text(&path).expect("text export should succeed");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "new contents");
     }
 
     #[test]
