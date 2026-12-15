@@ -270,3 +270,9 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Add a uniform-grid broad-phase spatial index foundation for StrudelSlides, including bounded large-object/query fallbacks.
 - [ ] Integrate both engines into the live editors with revision-aware invalidation, selection/undo integration and measured performance gates.
 - [ ] Continue the Phase 0 startup/build gate before treating the applications as production-ready.
+
+
+## 2026-12-15 — Spreadsheet formula language expansion
+- [x] Add numeric comparisons and common logical, conditional and rounding functions to StrudelSheets.
+- [ ] Replace eager function argument evaluation with a compiled AST and short-circuit semantics.
+- [ ] Run the expanded formula suite locally and fuzz malformed formulas before release.

@@ -923,6 +923,39 @@ impl<'a> Parser<'a> {
     }
 
     fn expression(&mut self) -> Result<f64, FormulaError> {
+        let left = self.sum()?;
+        self.whitespace();
+        let operator = match self.peek() {
+            Some(b'=') => { self.position += 1; Some(0) }
+            Some(b'<') => {
+                self.position += 1;
+                match self.peek() {
+                    Some(b'=') => { self.position += 1; Some(1) }
+                    Some(b'>') => { self.position += 1; Some(2) }
+                    _ => Some(3),
+                }
+            }
+            Some(b'>') => {
+                self.position += 1;
+                if self.peek() == Some(b'=') { self.position += 1; Some(4) } else { Some(5) }
+            }
+            _ => None,
+        };
+        let Some(operator) = operator else { return Ok(left); };
+        let right = self.sum()?;
+        let result = match operator {
+            0 => left == right,
+            1 => left <= right,
+            2 => left != right,
+            3 => left < right,
+            4 => left >= right,
+            5 => left > right,
+            _ => unreachable!(),
+        };
+        Ok(if result { 1.0 } else { 0.0 })
+    }
+
+    fn sum(&mut self) -> Result<f64, FormulaError> {
         let mut value = self.term()?;
         loop {
             self.whitespace();
@@ -1049,6 +1082,31 @@ impl<'a> Parser<'a> {
         if self.peek() != Some(b')') { return Err(FormulaError::InvalidFormula); }
         self.position += 1;
         let result = match name {
+            "TRUE" if values.is_empty() => 1.0,
+            "FALSE" if values.is_empty() => 0.0,
+            "IF" if (2..=3).contains(&values.len()) => {
+                if values[0] != 0.0 { values[1] } else { values.get(2).copied().unwrap_or(0.0) }
+            }
+            "AND" if !values.is_empty() => if values.iter().all(|value| *value != 0.0) { 1.0 } else { 0.0 },
+            "OR" if !values.is_empty() => if values.iter().any(|value| *value != 0.0) { 1.0 } else { 0.0 },
+            "XOR" if !values.is_empty() => if values.iter().filter(|value| **value != 0.0).count() % 2 == 1 { 1.0 } else { 0.0 },
+            "NOT" if values.len() == 1 => if values[0] == 0.0 { 1.0 } else { 0.0 },
+            "SUMSQ" => values.iter().map(|value| value * value).sum(),
+            "QUOTIENT" if values.len() == 2 && values[1] != 0.0 => (values[0] / values[1]).trunc(),
+            "QUOTIENT" if values.len() == 2 => return Err(FormulaError::DivisionByZero),
+            "ROUNDUP" if values.len() == 1 || values.len() == 2 => {
+                let digits = values.get(1).copied().unwrap_or(0.0).clamp(-12.0, 12.0);
+                let factor = 10_f64.powf(digits);
+                let scaled = values[0] * factor;
+                if scaled >= 0.0 { scaled.ceil() / factor } else { scaled.floor() / factor }
+            }
+            "ROUNDDOWN" if values.len() == 1 || values.len() == 2 => {
+                let digits = values.get(1).copied().unwrap_or(0.0).clamp(-12.0, 12.0);
+                let factor = 10_f64.powf(digits);
+                (values[0] * factor).trunc() / factor
+            }
+            "MROUND" if values.len() == 2 && values[1] != 0.0 => (values[0] / values[1]).round() * values[1],
+            "MROUND" if values.len() == 2 => return Err(FormulaError::DivisionByZero),
             "SUM" => values.iter().sum(),
             "AVERAGE" if !values.is_empty() => values.iter().sum::<f64>() / values.len() as f64,
             "AVERAGE" => return Err(FormulaError::InvalidFormula),
@@ -1920,5 +1978,59 @@ mod tests {
         assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(3.0));
         assert_eq!(sheet.set_many(vec![("A1", CellInput::Number(2.0))]).unwrap(), 0);
         assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+    } 
+    #[test]
+    fn comparison_operators_return_numeric_booleans() {
+        let mut sheet = Worksheet::new("Comparisons");
+        sheet.set("A1", CellInput::Formula("=2=2".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=2<>3".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=2<3".into())).unwrap();
+        sheet.set("A4", CellInput::Formula("=3<=3".into())).unwrap();
+        sheet.set("A5", CellInput::Formula("=4>3".into())).unwrap();
+        sheet.set("A6", CellInput::Formula("=4>=5".into())).unwrap();
+        let values = (1..=6).map(|row| sheet.value(&format!("A{row}")).unwrap()).collect::<Vec<_>>();
+        assert_eq!(values, vec![
+            CellValue::Number(1.0), CellValue::Number(1.0), CellValue::Number(1.0),
+            CellValue::Number(1.0), CellValue::Number(1.0), CellValue::Number(0.0),
+        ]);
     }
+
+    #[test]
+    fn logical_functions_and_if_compose_with_cell_references() {
+        let mut sheet = Worksheet::new("Logic");
+        sheet.set("A1", CellInput::Number(8.0)).unwrap();
+        sheet.set("A2", CellInput::Formula("=IF(A1>5, SUM(2,3), 0)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=AND(A1>5, A2=5)".into())).unwrap();
+        sheet.set("A4", CellInput::Formula("=OR(FALSE(), NOT(A3))".into())).unwrap();
+        sheet.set("A5", CellInput::Formula("=XOR(TRUE(), FALSE(), TRUE())".into())).unwrap();
+        assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(5.0));
+        assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(1.0));
+        assert_eq!(sheet.value("A4").unwrap(), CellValue::Number(0.0));
+        assert_eq!(sheet.value("A5").unwrap(), CellValue::Number(0.0));
+    }
+
+    #[test]
+    fn rounding_and_quotient_functions_cover_negative_values() {
+        let mut sheet = Worksheet::new("Rounding");
+        sheet.set("A1", CellInput::Formula("=ROUNDUP(-1.231,2)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=ROUNDDOWN(-1.239,2)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=QUOTIENT(-17,5)".into())).unwrap();
+        sheet.set("A4", CellInput::Formula("=MROUND(17,5)".into())).unwrap();
+        assert_eq!(sheet.value("A1").unwrap(), CellValue::Number(-1.24));
+        assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(-1.23));
+        assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(-3.0));
+        assert_eq!(sheet.value("A4").unwrap(), CellValue::Number(15.0));
+    }
+
+    #[test]
+    fn logical_functions_validate_argument_counts_and_division() {
+        let mut sheet = Worksheet::new("Invalid logic");
+        sheet.set("A1", CellInput::Formula("=NOT(1,2)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=QUOTIENT(3,0)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=1<2<3".into())).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
+        assert_eq!(sheet.value("A2"), Err(FormulaError::DivisionByZero));
+        assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
+    }
+
 }

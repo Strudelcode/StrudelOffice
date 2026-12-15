@@ -163,3 +163,11 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Bound cell text to 1 MiB per cell and 16 MiB total text/formula bytes per workbook; validate CSV replacement against the same budgets.
 - [x] Bound worksheet/workbook names and row/column dimension/visibility metadata, including workbook-wide metadata count.
 - [x] Route row-height, column-width, hide/show and CSV replacement through workbook-level capacity checks.
+
+
+## 2026-12-15 — Logical and comparison formulas
+- [x] Add numeric comparison operators (=, <>, <, <=, >, >=) with explicit precedence below arithmetic.
+- [x] Add TRUE/FALSE, IF, AND, OR, XOR, NOT, SUMSQ, QUOTIENT, ROUNDUP, ROUNDDOWN and MROUND.
+- [ ] Add short-circuit evaluation for IF/AND/OR so unused branches do not trigger errors or unnecessary recalculation.
+- [ ] Add string/date formula values and locale-aware separators as a separate typed formula-engine milestone.
+- [ ] Run formula regression tests and fuzz malformed expressions on a local Rust toolchain.
