@@ -1066,7 +1066,10 @@ mod tests {
     fn populated_cell_limit_is_enforced_before_mutation() {
         let mut sheet = Worksheet::new("Bounded");
         for row in 1..=MAX_CELLS_PER_WORKSHEET as u32 {
-            sheet.set(&format!("A{row}"), CellInput::Number(1.0)).unwrap();
+            sheet.cells.insert(
+                CellCoord { row, column: 1 },
+                Cell { input: CellInput::Number(1.0), format: CellFormat::default() },
+            );
         }
         let before = sheet.cells.len();
         assert_eq!(sheet.set("B1", CellInput::Number(2.0)), Err(FormulaError::ResourceLimit));
