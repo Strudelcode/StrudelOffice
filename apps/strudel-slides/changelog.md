@@ -4,6 +4,7 @@
 # StrudelSlides Changelog
 
 ## [Unreleased]
+- Bounded presentation snapshot history by both 50 steps and 64 MiB estimated retained model data; added undo-depth status information.
 - Added retained-heap estimates for slide/object models and owned text/shape/image-reference strings.
 - Created the application specification and initial scope.
 - Added initial slide canvas, slide navigation, add/duplicate/delete slide, text and shape objects, selection and object dragging.
