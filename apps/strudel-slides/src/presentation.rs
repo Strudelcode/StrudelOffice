@@ -7,6 +7,7 @@ pub const MAX_PRESENTATION_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_SLIDES: usize = 1_000;
 pub const MAX_OBJECTS_PER_SLIDE: usize = 10_000;
 pub const MAX_OBJECT_TEXT_BYTES: usize = 1 * 1024 * 1024;
+pub const MAX_TOTAL_PRESENTATION_TEXT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Size { pub width: f32, pub height: f32 }
@@ -285,17 +286,36 @@ impl Presentation {
             return Err(PresentationError::ResourceLimit);
         }
         let mut slide_ids = std::collections::HashSet::new();
+        let mut total_text_bytes = self.title.len();
         for slide in &self.slides {
             if slide.title.len() > 4_096 || slide.notes.len() > MAX_OBJECT_TEXT_BYTES
                 || slide.background.len() > 32 || slide.objects.len() > MAX_OBJECTS_PER_SLIDE {
                 return Err(PresentationError::ResourceLimit);
             }
+            total_text_bytes = total_text_bytes
+                .checked_add(slide.title.len())
+                .and_then(|total| total.checked_add(slide.notes.len()))
+                .and_then(|total| total.checked_add(slide.background.len()))
+                .ok_or(PresentationError::ResourceLimit)?;
             if !slide_ids.insert(slide.id) { return Err(PresentationError::InvalidData("slide IDs must be unique".into())); }
             let mut object_ids = std::collections::HashSet::new();
             for object in &slide.objects {
                 if !object_ids.insert(object.id) { return Err(PresentationError::InvalidData("object IDs must be unique within a slide".into())); }
                 object.bounds.validate()?;
                 validate_object(&object.object)?;
+                let object_text_bytes = match &object.object {
+                    SlideObject::TextBox { text, .. } => text.len(),
+                    SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } => fill.len().saturating_add(outline.len()),
+                    SlideObject::Image { source, alt_text } => source.len().saturating_add(alt_text.len()),
+                };
+                total_text_bytes = total_text_bytes.checked_add(object_text_bytes)
+                    .ok_or(PresentationError::ResourceLimit)?;
+                if total_text_bytes > MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                    return Err(PresentationError::ResourceLimit);
+                }
+            }
+            if total_text_bytes > MAX_TOTAL_PRESENTATION_TEXT_BYTES {
+                return Err(PresentationError::ResourceLimit);
             }
         }
         if self.next_slide_id == 0 || slide_ids.iter().any(|id| *id >= self.next_slide_id) {
@@ -356,6 +376,34 @@ impl std::error::Error for PresentationError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+ 
+    #[test]
+    fn presentation_rejects_aggregate_text_over_budget() {
+        let mut presentation = Presentation::default();
+        presentation.title = "x".repeat(MAX_TOTAL_PRESENTATION_TEXT_BYTES / 2);
+        presentation.slides[0].notes = "y".repeat(MAX_TOTAL_PRESENTATION_TEXT_BYTES / 2);
+        presentation.slides[0].title = "z".repeat(1);
+        assert_eq!(presentation.validate(), Err(PresentationError::ResourceLimit));
+    }
+
+    #[test]
+    fn presentation_counts_shape_and_image_metadata_toward_text_budget() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].objects.push(PositionedObject {
+            id: 1,
+            bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+            object: SlideObject::Image {
+                source: "x".repeat(16_384),
+                alt_text: "y".repeat(4_096),
+            },
+        });
+        assert!(presentation.validate().is_ok());
+        presentation.slides[0].notes = "n".repeat(MAX_OBJECT_TEXT_BYTES);
+        presentation.slides[0].title = "t".repeat(4_096);
+        presentation.title = "p".repeat(4_096);
+        assert_eq!(presentation.validate(), Err(PresentationError::ResourceLimit));
+    }
 
     #[test]
     fn presentation_round_trips() {
