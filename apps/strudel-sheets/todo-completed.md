@@ -5,3 +5,8 @@
 ## 2026-12-15 — Memory accounting foundation
 - Added model-level retained-heap estimates for document/workbook/presentation data.
 - Added regression coverage that verifies estimates grow when substantial text is retained.
+
+## 2026-12-15 — Bounded editing history and paste
+- Added an 8 MiB estimated retained-data budget to the existing 500-operation undo/redo history.
+- TSV paste validates the entire destination rectangle before changing any cells.
+- TSV paste now trims history once per batch instead of rescanning history for each pasted cell.
