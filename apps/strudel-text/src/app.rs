@@ -2,7 +2,7 @@ use crate::document::{BodyFont, Document};
 use office_ui::runtime::{AppSettings, Language, StartupReport, ThemeMode};
 use office_ui::recent::RecentFiles;
 use eframe::egui;
-use std::path::{Path, PathBuf};
+use std::{collections::HashSet, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Locale {
@@ -187,6 +187,9 @@ enum TextCleanup {
     TitleCase,
     TrimLineWhitespace,
     CollapseBlankLines,
+    SortLines,
+    RemoveDuplicateLines,
+    NumberLines,
     TrimDocument,
 }
 
@@ -427,6 +430,36 @@ impl StrudelTextApp {
                     previous_blank = blank;
                 }
                 output.join("\n")
+            }
+            TextCleanup::SortLines => {
+                let trailing_newline = self.document.body.ends_with('\n');
+                let mut lines: Vec<String> = self.document.body.split('\n').map(str::to_owned).collect();
+                if trailing_newline { lines.pop(); }
+                lines.sort_by_key(|line| line.to_lowercase());
+                let mut result = lines.join("\n");
+                if trailing_newline { result.push('\n'); }
+                result
+            }
+            TextCleanup::RemoveDuplicateLines => {
+                let trailing_newline = self.document.body.ends_with('\n');
+                let mut seen = HashSet::new();
+                let mut lines = Vec::new();
+                for line in self.document.body.split('\n') {
+                    if trailing_newline && line.is_empty() && lines.is_empty() { continue; }
+                    if seen.insert(line.to_owned()) { lines.push(line); }
+                }
+                if trailing_newline && lines.last().is_some_and(|line| !line.is_empty()) {
+                    lines.push("");
+                }
+                lines.join("\n")
+            }
+            TextCleanup::NumberLines => {
+                let trailing_newline = self.document.body.ends_with('\n');
+                let mut lines: Vec<&str> = self.document.body.split('\n').collect();
+                if trailing_newline { lines.pop(); }
+                let mut result = lines.iter().enumerate().map(|(index,line)|format!("{}. {}",index+1,line)).collect::<Vec<_>>().join("\n");
+                if trailing_newline { result.push('\n'); }
+                result
             }
             TextCleanup::TrimDocument => self.document.body.trim().to_owned(),
         };
@@ -877,6 +910,15 @@ impl eframe::App for StrudelTextApp {
                     }
                     if ui.button("Collapse blank lines").clicked() {
                         self.apply_text_cleanup(TextCleanup::CollapseBlankLines, now);
+                    }
+                    if ui.button("Sort lines A–Z").clicked() {
+                        self.apply_text_cleanup(TextCleanup::SortLines, now);
+                    }
+                    if ui.button("Remove duplicate lines").clicked() {
+                        self.apply_text_cleanup(TextCleanup::RemoveDuplicateLines, now);
+                    }
+                    if ui.button("Number lines").clicked() {
+                        self.apply_text_cleanup(TextCleanup::NumberLines, now);
                     }
                     if ui.button("Trim document").clicked() {
                         self.apply_text_cleanup(TextCleanup::TrimDocument, now);
