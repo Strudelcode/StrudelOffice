@@ -97,7 +97,7 @@ Formula results must be deterministic and tested. Never display a successful cal
 ## Latest engine implementation (verification pending)
 - [x] Replace per-cell address strings with compact numeric coordinates while preserving address-keyed JSON serialization.
 - [x] Add a bounded, non-serialized numeric formula-result cache (4,096 entries) with invalidation after cell edits, range clears and sorting.
-- [ ] Replace whole-sheet cache invalidation with a dependency graph and dirty-cell propagation.
+- [x] Replace whole-sheet cache invalidation with a bounded dependency graph and targeted transitive dependant invalidation.
 - [ ] Add cache hit/miss and recalculation timing diagnostics plus large formula-chain benchmarks.
 
 ## 2026-12-15 — Incremental formula engine progress
@@ -113,3 +113,11 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Maintain dependency edge counts incrementally so ordinary cell edits do not rescan the entire formula graph.
 - [x] Track formula recursion with compact coordinates; avoid per-cell address string allocations during range evaluation.
 - [x] Enforce 512-cell formula dependency depth and 128-level parser nesting limits.
+
+
+## 2026-12-15 — Batched worksheet mutations
+- [x] Add `Worksheet::set_many` with all-input validation before any workbook mutation.
+- [x] Deduplicate repeated cell coordinates deterministically and skip no-op values.
+- [x] Rewire formula dependency edges for changed formulas and invalidate the union of affected dependants once per batch.
+- [x] Route TSV paste through the batch API, append undo entries in one pass and cap clipboard input at 4 MiB before parsing.
+- [ ] Add a cancellable background calculation scheduler and benchmark 10k-cell paste/recalculation on real builds.
