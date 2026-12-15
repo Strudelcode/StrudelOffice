@@ -47,3 +47,10 @@ Record hardware, OS, build profile, document fixture and test procedure. Do not 
 - Presentation geometry is stored in document coordinates, never in screen pixels. UI zoom and pan must not mutate slide object bounds.
 - Slide object order is the z-order. Reordering objects must be a model command so it can later participate in undo/redo.
 - Both engines must validate input before mutating persisted documents and must round-trip through versioned serialization tests.
+
+
+## Shared bounded-cache primitives
+
+The shared `office-ui::cache` module provides a byte- and entry-bounded LRU cache for disposable layout, formula, thumbnail and preview data. Callers must provide a realistic retained-heap estimate; the cache exposes retained estimated bytes, limits and eviction counts. Oversized entries are returned to the caller rather than retained. `MemorySnapshot` provides a common point-in-time breakdown for document, undo, cache and decoded-asset estimates.
+
+These counters are engine-level accounting, not operating-system memory measurements. Every app must keep process RSS/private working set benchmarks separate, and must clear document-scoped caches when a file closes. The primitive is available to engines now; adoption must happen at each cache owner so limits are specific to the resource and workload.
