@@ -405,6 +405,7 @@ impl StrudelTextApp {
             self.counts = DocumentCounts::from_document(&self.document);
             self.counts_dirty = false;
             self.dirty = true;
+            self.recovery_pending = true;
         }
     }
 
