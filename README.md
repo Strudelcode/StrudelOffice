@@ -54,11 +54,24 @@ Windows, macOS and Linux are first-class build targets. Cross-platform CI checks
 
 Feature parity is a long-term objective. It must be measured by documented workflows and compatibility tests, never claimed merely because a toolbar button exists.
 
-## Build
+## Build and test locally
 
-    cargo run -p strudel-text
-    cargo run -p strudel-sheets
-    cargo run -p strudel-slides
-    cargo test -p strudel-text
+See [Local build, run and testing](docs/LOCAL_TESTING.md) for Windows, macOS and Linux prerequisites, one-command launch scripts and workspace checks.
+
+Windows PowerShell:
+
+    .\\scripts\\run.ps1 -App text
+    .\\scripts\\run.ps1 -App sheets
+    .\\scripts\\run.ps1 -App slides
+    .\\scripts\\test.ps1
+
+macOS / Linux:
+
+    ./scripts/run.sh text
+    ./scripts/run.sh sheets
+    ./scripts/run.sh slides
+    ./scripts/test.sh
+
+Direct Cargo commands remain available. No GitHub Actions run is required for local testing.
 
 See each application's TODO before starting implementation.
