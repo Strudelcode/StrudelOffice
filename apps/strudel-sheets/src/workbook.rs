@@ -506,6 +506,12 @@ impl<'a> Parser<'a> {
             "MAX" if !values.is_empty() => values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             "MAX" => return Err(FormulaError::InvalidFormula),
             "COUNT" => values.len() as f64,
+            "PRODUCT" => values.iter().product(),
+            "MEDIAN" if !values.is_empty() => { let mut sorted=values.clone(); sorted.sort_by(f64::total_cmp); let middle=sorted.len()/2; if sorted.len()%2==0 { (sorted[middle-1]+sorted[middle])/2.0 } else { sorted[middle] } },
+            "MEDIAN" => return Err(FormulaError::InvalidFormula),
+            "INT" if values.len()==1 => values[0].floor(),
+            "MOD" if values.len()==2 && values[1]!=0.0 => { let remainder=values[0] % values[1]; if remainder==0.0 {0.0} else if remainder.signum()!=values[1].signum() { remainder+values[1] } else { remainder } },
+            "MOD" if values.len()==2 => return Err(FormulaError::DivisionByZero),
             "ABS" if values.len() == 1 => values[0].abs(),
             "ROUND" if values.len() == 1 => values[0].round(),
             "ROUND" if values.len() == 2 => {
@@ -730,6 +736,22 @@ mod tests {
         assert_eq!(sheet.value("A2").unwrap(), CellValue::Number(3.14));
         assert_eq!(sheet.value("A3").unwrap(), CellValue::Number(9.0));
         assert_eq!(sheet.value("A4").unwrap(), CellValue::Number(9.0));
+    }
+
+    #[test]
+    fn statistical_and_integer_functions_are_deterministic() {
+        let mut sheet=Worksheet::new("Stats");
+        sheet.set("A1",CellInput::Number(2.0)).unwrap();
+        sheet.set("A2",CellInput::Number(5.0)).unwrap();
+        sheet.set("A3",CellInput::Number(9.0)).unwrap();
+        sheet.set("B1",CellInput::Formula("=MEDIAN(A1:A3)".into())).unwrap();
+        sheet.set("B2",CellInput::Formula("=PRODUCT(A1:A3)".into())).unwrap();
+        sheet.set("B3",CellInput::Formula("=INT(4.9)".into())).unwrap();
+        sheet.set("B4",CellInput::Formula("=MOD(-5,3)".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(),CellValue::Number(5.0));
+        assert_eq!(sheet.value("B2").unwrap(),CellValue::Number(90.0));
+        assert_eq!(sheet.value("B3").unwrap(),CellValue::Number(4.0));
+        assert_eq!(sheet.value("B4").unwrap(),CellValue::Number(1.0));
     }
 
     #[test]
