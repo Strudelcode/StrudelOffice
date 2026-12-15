@@ -281,6 +281,7 @@ impl Worksheet {
                     self.graph_complete.set(false);
                     self.dependencies.borrow_mut().clear();
                     self.dependants.borrow_mut().clear();
+                    self.dependency_edge_count.set(0);
                     self.formula_cache.borrow_mut().clear();
                     return;
                 }
@@ -288,6 +289,7 @@ impl Worksheet {
             _ => Vec::new(),
         };
         let old = self.dependencies.borrow_mut().remove(&formula_cell).unwrap_or_default();
+        let old_edge_count = old.len();
         {
             let mut dependants = self.dependants.borrow_mut();
             for dependency in old {
@@ -296,9 +298,7 @@ impl Worksheet {
                     if users.is_empty() { dependants.remove(&dependency); }
                 }
             }
-            let edge_count = self.dependency_edge_count.get().saturating_sub(
-                self.dependencies.borrow().get(&formula_cell).map_or(0, Vec::len)
-            );
+            let edge_count = self.dependency_edge_count.get().saturating_sub(old_edge_count);
             if edge_count.saturating_add(next.len()) > 250_000 {
                 self.graph_complete.set(false);
                 self.dependencies.borrow_mut().clear();
