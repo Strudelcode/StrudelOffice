@@ -122,6 +122,7 @@ impl Document {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, DocumentError> {
+        if bytes.len() as u64 > MAX_DOCUMENT_BYTES { return Err(DocumentError::TooLarge); }
         let document: Self = serde_json::from_slice(bytes)
             .map_err(|error| DocumentError::InvalidData(error.to_string()))?;
         if document.format_version != DOCUMENT_FORMAT_VERSION {
@@ -182,36 +183,55 @@ impl Document {
     }
 
     pub fn export_html(&self, path: &Path) -> Result<(), DocumentError> {
-        fn escape_html(value: &str) -> String {
-            value.chars().map(|character| match character {
-                '&' => "&amp;".to_owned(),
-                '<' => "&lt;".to_owned(),
-                '>' => "&gt;".to_owned(),
-                '"' => "&quot;".to_owned(),
-                '\'' => "&#39;".to_owned(),
-                other => other.to_string(),
-            }).collect()
+        fn write_escaped<W: Write>(writer: &mut W, value: &str) -> std::io::Result<()> {
+            let mut chunk = String::with_capacity(8_192);
+            for character in value.chars() {
+                let escaped = match character {
+                    '&' => "&amp;",
+                    '<' => "&lt;",
+                    '>' => "&gt;",
+                    '"' => "&quot;",
+                    '\'' => "&#39;",
+                    _ => {
+                        chunk.push(character);
+                        if chunk.len() >= 8_192 {
+                            writer.write_all(chunk.as_bytes())?;
+                            chunk.clear();
+                        }
+                        continue;
+                    }
+                };
+                chunk.push_str(escaped);
+                if chunk.len() >= 8_192 {
+                    writer.write_all(chunk.as_bytes())?;
+                    chunk.clear();
+                }
+            }
+            writer.write_all(chunk.as_bytes())
         }
 
         self.validate()?;
-        let title = escape_html(&self.title);
-        let body = escape_html(&self.body);
         let family = match self.body_font {
             BodyFont::Proportional => "Arial, Helvetica, sans-serif",
             BodyFont::Monospace => "Consolas, monospace",
         };
-        let html = format!(
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>body{{max-width:800px;margin:48px auto;padding:0 24px;color:#202124;font-family:{family};font-size:{size}pt;line-height:1.55}}h1{{font-size:1.8em}}main{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>\n</head>\n<body>\n<h1>{title}</h1>\n<main>{body}</main>\n</body>\n</html>\n",
-            size = self.font_size_pt,
-        );
         let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let mut temporary = tempfile::Builder::new()
             .prefix(".strudeltext-html-")
             .tempfile_in(parent)
             .map_err(DocumentError::Io)?;
-        temporary.write_all(html.as_bytes()).map_err(DocumentError::Io)?;
-        temporary.as_file().sync_all().map_err(DocumentError::Io)?;
+        let writer = temporary.as_file_mut();
+        writer.write_all(b"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
+            .map_err(DocumentError::Io)?;
+        write_escaped(writer, &self.title).map_err(DocumentError::Io)?;
+        write!(writer, "</title>\n<style>body{{max-width:800px;margin:48px auto;padding:0 24px;color:#202124;font-family:{family};font-size:{}pt;line-height:1.55}}h1{{font-size:1.8em}}main{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>\n</head>\n<body>\n<h1>", self.font_size_pt)
+            .map_err(DocumentError::Io)?;
+        write_escaped(writer, &self.title).map_err(DocumentError::Io)?;
+        writer.write_all(b"</h1>\n<main>").map_err(DocumentError::Io)?;
+        write_escaped(writer, &self.body).map_err(DocumentError::Io)?;
+        writer.write_all(b"</main>\n</body>\n</html>\n").map_err(DocumentError::Io)?;
+        writer.sync_all().map_err(DocumentError::Io)?;
         temporary.persist(path).map_err(|error| DocumentError::Io(error.error))?;
         Ok(())
     }
