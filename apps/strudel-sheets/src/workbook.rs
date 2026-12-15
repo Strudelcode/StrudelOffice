@@ -704,10 +704,16 @@ impl Workbook {
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), WorkbookError> {
         if self.name.len() > MAX_WORKBOOK_NAME_BYTES { return Err(WorkbookError::InvalidData("workbook name exceeds the supported length".into())); }
-        let bytes = self.encode().map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
-        if bytes.len() > MAX_WORKBOOK_BYTES { return Err(WorkbookError::TooLarge); }
-        office_ui::files::DocumentFileService::write_atomic(path, &bytes)
-            .map_err(|error| WorkbookError::Io(error.to_string()))
+        office_ui::files::DocumentFileService::write_atomic_with_limit(
+            path,
+            MAX_WORKBOOK_BYTES as u64,
+            |writer| serde_json::to_writer_pretty(writer, self)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error)),
+        )
+        .map_err(|error| match error {
+            office_ui::files::DocumentFileError::TooLarge { .. } => WorkbookError::TooLarge,
+            other => WorkbookError::Io(other.to_string()),
+        })
     }
 
     pub fn load(path: &Path) -> Result<Self, WorkbookError> {
