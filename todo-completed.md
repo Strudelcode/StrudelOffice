@@ -36,3 +36,12 @@
 - [x] Stream StrudelText HTML escaping and enforce direct decode limits.
 - [x] Bound StrudelSlides input/model resources and cull off-canvas objects before UI interaction/painting.
 - [x] Enforce slide count limits in the interactive Add Slide workflow and reject oversized presentation files before payload allocation.
+
+
+## 2026-12-15 — Foreground suspension and idle/resource hardening
+- Added shared foreground lifecycle gating for all three apps and the shared shell.
+- Removed StrudelText's permanent dirty-document repaint loop; recovery writes now happen once per edit burst with failure backoff and undo/redo coverage.
+- Added workbook input/output, worksheet, populated-cell and metadata limits; routed UI edits, batch paste, undo/redo and formatting through workbook-wide capacity checks.
+- Preserved sparse spreadsheet storage by avoiding empty default-format cells.
+- Reduced slide canvas frame work by culling clipped objects and avoiding per-frame image placeholder string allocation.
+- Regression tests are authored but not executed; no Actions workflow was triggered.
