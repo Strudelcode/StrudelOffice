@@ -47,3 +47,5 @@
 - Routed single-cell edits, TSV paste, undo/redo and formatting through workbook-wide capacity checks.
 - Default formatting no longer retains blank cells; batch capacity accounts for cells removed in the same operation.
 - Tests are authored but not executed.
+
+- Fixed literal escaped newline sequences in two StrudelSheets Rust code blocks discovered during source review; compile verification is still pending.
