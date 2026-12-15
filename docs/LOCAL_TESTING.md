@@ -23,7 +23,7 @@ Install native windowing and build dependencies:
 
 ```bash
 sudo apt update
-sudo apt install build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgl1-mesa-dev
+sudo apt install build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libegl1-mesa-dev libgl1-mesa-dev
 ```
 
 Other distributions need equivalent X11, Wayland, EGL/OpenGL and compiler development packages.
