@@ -399,9 +399,19 @@ mod tests {
             },
         });
         assert!(presentation.validate().is_ok());
-        presentation.slides[0].notes = "n".repeat(MAX_OBJECT_TEXT_BYTES);
-        presentation.slides[0].title = "t".repeat(4_096);
-        presentation.title = "p".repeat(4_096);
+
+        for id in 2..=17 {
+            presentation.slides[0].objects.push(PositionedObject {
+                id,
+                bounds: Rect { x: 20.0, y: 20.0, width: 10.0, height: 10.0 },
+                object: SlideObject::TextBox {
+                    text: "z".repeat(MAX_OBJECT_TEXT_BYTES),
+                    font_size: 12.0,
+                    bold: false,
+                    italic: false,
+                },
+            });
+        }
         assert_eq!(presentation.validate(), Err(PresentationError::ResourceLimit));
     }
 
