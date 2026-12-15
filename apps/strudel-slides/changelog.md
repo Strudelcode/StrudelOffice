@@ -37,3 +37,9 @@
 - Added Ctrl/Cmd+N, O, S and Shift+S presentation shortcuts, with unsaved-change protection.
 - Added undo snapshots for object inspector changes and slide title/background/speaker-note edits.
 - Added adjustable slide width and height controls with undo support.
+
+
+## 2026-12-15 — Canvas frame-cost reduction
+- The active slide renderer now skips objects outside both the slide canvas and the current UI clip rectangle before hit testing/painting.
+- Image placeholders now borrow their alt-text instead of allocating a formatted label on every frame.
+- Spatial indexing is still required to avoid scanning every active-slide object; no large-slide performance claim is made.
