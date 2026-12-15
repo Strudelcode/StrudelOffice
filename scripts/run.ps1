@@ -23,6 +23,8 @@ $Packages = switch ($App) {
     "slides" { @("strudel-slides") }
     "all" { @("strudel-text", "strudel-sheets", "strudel-slides") }
 }
+if ($App -eq "all" -and -not $BuildOnly) { throw "Use -BuildOnly with -App all; launch one GUI application per terminal." }
+
 Write-Host "StrudelOffice — $App ($Profile)" -ForegroundColor Cyan
 Write-Host (rustc --version)
 foreach ($Package in $Packages) {
