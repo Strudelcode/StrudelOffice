@@ -981,7 +981,21 @@ impl<'a> Parser<'a> {
                     self.position += 1;
                     self.function(&name)
                 } else {
-                    { let address = self.reference_address_after_column(&name)?; self.evaluate_reference(&address) }
+                    let digit_start = self.position;
+                    let mut function_name = name.clone();
+                    while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
+                        function_name.push(self.peek().unwrap() as char);
+                        self.position += 1;
+                    }
+                    self.whitespace();
+                    if function_name.len() > name.len() && self.peek() == Some(b'(') {
+                        self.position += 1;
+                        self.function(&function_name)
+                    } else {
+                        self.position = digit_start;
+                        let address = self.reference_address_after_column(&name)?;
+                        self.evaluate_reference(&address)
+                    }
                 }
             }
             _ => Err(FormulaError::InvalidFormula),
@@ -1056,7 +1070,7 @@ impl<'a> Parser<'a> {
             "SQRT" if values.len() == 1 && values[0] >= 0.0 => values[0].sqrt(),
             "SQRT" if values.len() == 1 => return Err(FormulaError::InvalidNumber),
             "POWER" if values.len() == 2 => values[0].powf(values[1]),
-            "SIGN" if values.len() == 1 => values[0].signum(),
+            "SIGN" if values.len() == 1 => if values[0] == 0.0 { 0.0 } else { values[0].signum() },
             "TRUNC" if values.len() == 1 => values[0].trunc(),
             "TRUNC" if values.len() == 2 => {
                 let factor = 10_f64.powf(values[1].clamp(-12.0, 12.0));
@@ -1074,7 +1088,7 @@ impl<'a> Parser<'a> {
             }
             "EXP" if values.len() == 1 => values[0].exp(),
             "LN" if values.len() == 1 && values[0] > 0.0 => values[0].ln(),
-            "LOGTEN" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
+            "LOG10" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
             "LOG" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
             "LOG" if values.len() == 2 && values[0] > 0.0 && values[1] > 0.0 && values[1] != 1.0 => values[0].log(values[1]),
             "CEILING" if values.len() == 2 && values[1] > 0.0 => (values[0] / values[1]).ceil() * values[1],
@@ -1694,7 +1708,7 @@ mod tests {
             ("B4", "=ODD(4)", 5.0),
             ("B5", "=EXP(0)", 1.0),
             ("B6", "=LN(1)", 0.0),
-            ("B7", "=LOGTEN(100)", 2.0),
+            ("B7", "=LOG10(100)", 2.0),
             ("B8", "=LOG(8,2)", 3.0),
             ("B9", "=CEILING(5.1,2)", 6.0),
             ("B10", "=FLOOR(5.9,2)", 4.0),
