@@ -1,3 +1,9 @@
+## 2026-12-15 — Formula and model hardening
+- [x] Expand StrudelSheets scalar math, rounding and statistical formula coverage with domain/argument validation.
+- [x] Reduce MEDIAN temporary memory by sorting the owned formula argument buffer in place.
+- [x] Harden StrudelSlides slide/object identifier allocation against integer overflow and stale persisted next-ID values.
+- [ ] Implement compiled formula ASTs, background calculation scheduling, and dense-slide spatial indexing.
+
 ## 2026-12-15 — Peak-memory save path
 - [x] Add a shared byte-counting writer that aborts bounded serialization before a temporary file exceeds its configured limit.
 - [x] Preserve the existing destination and backup generations when streaming serialization fails or exceeds the size budget.
