@@ -53,7 +53,8 @@ This is the single source of truth for project order. Work strictly from top to 
 - [ ] Adopt the mandatory performance and memory contract in ARCHITECTURE.md across all three apps.
 - [ ] Establish reproducible empty-app and blank-document baselines on Windows, Linux and macOS; record RSS and private working set separately.
 - [ ] Add benchmark fixtures for 1/100/500-page text documents, 100k populated spreadsheet cells, sparse million-row sheets and 100-slide vector presentations.
-- [ ] Add a shared memory diagnostics layer for document, undo, cache, image and peak process allocations.
+- [x] Add a shared thread-safe memory reservation primitive with RAII release, peak tracking and concurrent budget enforcement.
+- [ ] Integrate memory diagnostics for document, undo, cache, image and peak process allocations.
 - [ ] Add explicit per-document undo and cache budgets, bounded queues and background-task concurrency limits.
 - [ ] Add UI-frame and idle-CPU benchmarks; investigate any repeated work while idle.
 - [ ] Ensure all new feature designs describe data structures, incremental invalidation, viewport behavior, memory ownership and large-file limits before implementation.
@@ -87,10 +88,13 @@ This is the single source of truth for project order. Work strictly from top to 
 ## Phase 3 — Core editing engines
 - [ ] StrudelText: independent text model, cursor/selection, undo commands and incremental layout.
 - [x] StrudelSheets: sparse numeric cell coordinates, formula parser/evaluator, bounded dependency graph and targeted invalidation of transitive dependants.
+- [x] Add atomic-validation batch cell updates and one transitive formula-cache invalidation for clipboard/import batches.
 - [ ] StrudelSheets: compiled formula AST, cancellable calculation scheduler, locale-aware syntax and measured large-workbook recalculation.
+- [x] Stream HTML escaping directly into an atomic temporary file instead of allocating escaped and formatted copies of the complete document; bound direct decode input.
 - [ ] StrudelText: replace contiguous String editor storage with a rope/piece-table and incremental paragraph/page layout.
 - [x] StrudelSlides: use compact object/metadata undo deltas for inspector edits; coalesce repeated edits.
-- [ ] StrudelSlides: replace remaining structural/drag presentation snapshots with compact commands and add object viewport culling/spatial indexing.
+- [x] Skip fully off-canvas slide objects before creating hit-test interactions or painting them.
+- [ ] StrudelSlides: replace remaining structural/drag presentation snapshots with compact commands and add spatial indexing.
 - [ ] StrudelSlides: slide/object model, canvas renderer, selection and transforms.
 - [ ] Add performance benchmarks and memory budgets for representative large files.
 - [ ] Keep semantic document models separate from disposable rendering caches.
