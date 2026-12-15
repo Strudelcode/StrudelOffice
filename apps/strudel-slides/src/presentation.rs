@@ -223,6 +223,10 @@ impl Presentation {
         bytes
     }
 
+    pub fn text_bytes(&self) -> usize {
+        self.title.len().saturating_add(self.slides.iter().map(slide_text_bytes).sum::<usize>())
+    }
+
     pub fn add_slide(&mut self) -> Result<usize, PresentationError> {
         if self.slides.len() >= MAX_SLIDES {
             return Err(PresentationError::ResourceLimit);
