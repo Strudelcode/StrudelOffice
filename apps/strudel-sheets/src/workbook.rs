@@ -48,6 +48,27 @@ pub struct Worksheet {
 }
 
 impl Worksheet {
+    /// Estimates retained heap bytes for populated cells and sheet metadata.
+    /// This is accounting for owned model data, not allocator/RSS measurement.
+    pub fn estimated_heap_bytes(&self) -> usize {
+        let mut bytes = std::mem::size_of::<Self>()
+            .saturating_add(self.name.capacity())
+            .saturating_add(self.cells.len().saturating_mul(std::mem::size_of::<(String, Cell)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(self.row_heights.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(self.column_widths.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
+            .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()));
+        for (address, cell) in &self.cells {
+            bytes = bytes.saturating_add(address.capacity());
+            bytes = bytes.saturating_add(match &cell.input {
+                CellInput::Text(value) | CellInput::Formula(value) => value.capacity(),
+                CellInput::Blank | CellInput::Number(_) => 0,
+            });
+            bytes = bytes.saturating_add(cell.format.text_color.as_ref().map_or(0, String::capacity));
+            bytes = bytes.saturating_add(cell.format.fill_color.as_ref().map_or(0, String::capacity));
+        }
+        bytes
+    }
+
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new() }
     }
@@ -225,6 +246,14 @@ impl Default for Workbook {
 }
 
 impl Workbook {
+    /// Estimates retained heap bytes across workbook and worksheet models.
+    pub fn estimated_heap_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            .saturating_add(self.name.capacity())
+            .saturating_add(self.sheets.capacity().saturating_mul(std::mem::size_of::<Worksheet>()))
+            .saturating_add(self.sheets.iter().map(Worksheet::estimated_heap_bytes).sum::<usize>())
+    }
+
     pub fn add_sheet(&mut self, name: impl Into<String>) -> Result<usize, FormulaError> {
         let name = name.into();
         if name.trim().is_empty() || self.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&name)) {
