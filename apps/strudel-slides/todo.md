@@ -1,3 +1,9 @@
+## 2026-12-15 — Model integrity
+- [x] Prevent slide/object ID wraparound and duplicate allocation at integer limits.
+- [x] Validate the persisted next-slide identifier against all existing slide IDs.
+- [ ] Add stable object lookup indexes for large slides and invalidate them only on structural edits.
+- [ ] Add a true spatial index and selection acceleration for dense slide canvases.
+
 ## 2026-12-15 — Streaming persistence
 - [x] Serialize presentation JSON directly into a bounded temporary file; enforce the 50 MiB output ceiling during writing.
 - [x] Avoid a second full serialized presentation buffer during normal saves.
