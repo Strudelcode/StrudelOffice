@@ -1,4 +1,4 @@
-use crate::presentation::{Presentation, Rect, SlideObject};
+use crate::presentation::{ObjectAlignment, Presentation, Rect, SlideObject};
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -6,6 +6,7 @@ pub struct SlidesApp {
     presentation: Presentation,
     current_path: Option<PathBuf>,
     selected_object: Option<u64>,
+    selected_objects: Vec<u64>,
     dirty: bool,
     status: String,
     recent_path: PathBuf,
@@ -23,7 +24,7 @@ impl SlidesApp {
     fn new(report: office_ui::runtime::StartupReport) -> Self {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
-        Self { presentation: Presentation::default(), current_path: None, selected_object: None, dirty: false,
+        Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
             status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
@@ -56,7 +57,7 @@ impl SlidesApp {
                 self.undo.clear();
                 self.redo.clear();
                 self.current_path = Some(path.clone());
-                self.selected_object = None;
+                self.selected_object = None; self.selected_objects.clear();
                 self.dirty = false;
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
@@ -128,7 +129,7 @@ impl SlidesApp {
         let slide = &mut self.presentation.slides[self.presentation.active_slide];
         match slide.add_object(Rect { x: 100.0, y: 100.0, width: 600.0, height: 110.0 },
             SlideObject::TextBox { text: "Click to edit this text".into(), font_size: 42.0, bold: true, italic: false }) {
-            Ok(id) => { self.selected_object = Some(id); self.dirty = true; }
+            Ok(id) => { self.selected_object = Some(id); self.selected_objects = vec![id]; self.dirty = true; }
             Err(error) => self.status = error.to_string(),
         }
     }
@@ -260,6 +261,45 @@ impl eframe::App for SlidesApp {
                         self.checkpoint();
                         match self.presentation.slides[self.presentation.active_slide].send_to_back(id) {
                             Ok(()) => self.dirty = true,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                }
+                ui.separator();
+                let can_align = self.selected_objects.len() >= 2;
+                if ui.add_enabled(can_align, egui::Button::new("Align left")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Left) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Center")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::HorizontalCenter) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align right")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids, ObjectAlignment::Right) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids, true) {
+                        Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.button("Duplicate object").clicked() {
+                    if let Some(id) = self.selected_object {
+                        self.checkpoint();
+                        match self.presentation.slides[self.presentation.active_slide].duplicate_object(id) {
+                            Ok(new_id) => { self.selected_object = Some(new_id); self.selected_objects = vec![new_id]; self.dirty = true; }
                             Err(error) => self.status = error.to_string(),
                         }
                     }
@@ -402,7 +442,15 @@ impl eframe::App for SlidesApp {
                     );
                     let id = egui::Id::new(("slide_object", slide.id, object.id));
                     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-                    if response.clicked() { self.selected_object = Some(object.id); }
+                    if response.clicked() {
+                        let extend = ui.input(|input| input.modifiers.command || input.modifiers.shift);
+                        if extend {
+                            if self.selected_objects.contains(&object.id) {
+                                self.selected_objects.retain(|id| *id != object.id);
+                            } else { self.selected_objects.push(object.id); }
+                        } else { self.selected_objects = vec![object.id]; }
+                        self.selected_object = self.selected_objects.last().copied();
+                    }
                     if response.drag_started() {
                         self.undo.push(self.presentation.clone());
                         if self.undo.len() > 50 { self.undo.remove(0); }
@@ -433,7 +481,7 @@ impl eframe::App for SlidesApp {
                             painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("Image: {alt_text}"), egui::FontId::proportional(16.0), egui::Color32::DARK_GRAY);
                         }
                     }
-                    if self.selected_object == Some(object.id) {
+                    if self.selected_objects.contains(&object.id) || self.selected_object == Some(object.id) {
                         painter.rect_stroke(rect.expand(2.0), egui::CornerRadius::same(0), egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
                     }
                 }
