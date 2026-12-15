@@ -401,4 +401,15 @@ mod tests {
             SlideObject::TextBox { text: "x".into(), font_size: f32::NAN, bold: false, italic: false },
         ), Err(PresentationError::InvalidObject));
     }
+
+    #[test]
+    fn retained_memory_estimate_includes_slide_object_text() {
+        let empty = Presentation::default().estimated_heap_bytes();
+        let mut presentation = Presentation::default();
+        presentation.slides[0].add_object(
+            Rect { x: 0.0, y: 0.0, width: 400.0, height: 100.0 },
+            SlideObject::TextBox { text: "x".repeat(4096), font_size: 18.0, bold: false, italic: false },
+        ).unwrap();
+        assert!(presentation.estimated_heap_bytes() >= empty + 4096);
+    }
 }
