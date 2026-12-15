@@ -234,6 +234,7 @@ impl Presentation {
     pub fn save_atomic(&self, path: &Path) -> Result<(), PresentationError> {
         self.validate()?;
         let bytes = self.encode().map_err(|error| PresentationError::InvalidData(error.to_string()))?;
+        if bytes.len() > MAX_PRESENTATION_BYTES { return Err(PresentationError::ResourceLimit); }
         office_ui::files::DocumentFileService::write_atomic(path, &bytes)
             .map_err(|error| PresentationError::Io(error.to_string()))
     }
@@ -443,5 +444,43 @@ mod tests {
             SlideObject::TextBox { text: "x".repeat(4096), font_size: 18.0, bold: false, italic: false },
         ).unwrap();
         assert!(presentation.estimated_heap_bytes() >= empty + 4096);
+    }
+
+    #[test]
+    fn presentation_rejects_oversized_input_before_deserialization() {
+        let bytes = vec![b' '; MAX_PRESENTATION_BYTES + 1];
+        assert_eq!(Presentation::decode(&bytes), Err(PresentationError::ResourceLimit));
+    }
+
+    #[test]
+    fn presentation_validation_bounds_slide_object_and_text_counts() {
+        let mut presentation = Presentation::default();
+        presentation.slides[0].notes = "x".repeat(MAX_OBJECT_TEXT_BYTES + 1);
+        assert_eq!(presentation.validate(), Err(PresentationError::ResourceLimit));
+
+        let mut slide = Slide::blank(1);
+        for index in 0..MAX_OBJECTS_PER_SLIDE {
+            slide.objects.push(PositionedObject {
+                id: index as u64 + 1,
+                bounds: Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
+                object: SlideObject::TextBox {
+                    text: String::new(), font_size: 12.0, bold: false, italic: false,
+                },
+            });
+        }
+        assert_eq!(
+            slide.add_object(
+                Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
+                SlideObject::TextBox { text: "overflow".into(), font_size: 12.0, bold: false, italic: false },
+            ),
+            Err(PresentationError::ResourceLimit)
+        );
+    }
+
+    #[test]
+    fn slide_duplication_respects_the_global_slide_limit() {
+        let mut presentation = Presentation::default();
+        presentation.slides = (0..MAX_SLIDES).map(|id| Slide::blank(id as u64 + 1)).collect();
+        assert_eq!(presentation.duplicate_slide(0), Err(PresentationError::ResourceLimit));
     }
 }
