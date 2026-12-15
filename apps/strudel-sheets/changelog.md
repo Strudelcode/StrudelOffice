@@ -1,3 +1,9 @@
+## 2026-12-15 — Atomic batch editing
+- Added `Worksheet::set_many`: the entire batch is address/value validated before any changes are applied; repeated coordinates resolve deterministically to the final supplied value.
+- Formula graph edges are updated for changed formula cells and transitive cached dependants are invalidated once for the combined batch.
+- TSV paste now uses the batch path, collects undo entries once, trims history once and rejects clipboard payloads larger than 4 MiB before TSV parsing.
+- Added tests for validation atomicity, duplicate addresses, transitive invalidation and no-op cache retention. Execution remains pending a Rust toolchain.
+
 - Dependency edge counts are maintained incrementally, avoiding a full graph scan on each ordinary cell edit.
 ## 2026-12-15 — Formula evaluation safety and allocation reduction
 - Formula recursion now tracks compact numeric cell coordinates rather than allocating address strings for the visiting set. Range evaluation also looks up compact coordinates directly instead of formatting an address and cloning each cell input for every range member.
