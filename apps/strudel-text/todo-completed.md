@@ -1,3 +1,7 @@
+
+## 2026-12-15 — Atomic plain-text export
+- Routed TXT export through the shared atomic file service and document validation.
+- Added regression coverage for replacing an existing TXT destination safely.
 # StrudelText — Completed TODO
 
 ## 2026-12-11
