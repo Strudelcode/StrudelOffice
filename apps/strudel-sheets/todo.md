@@ -1,3 +1,7 @@
+## 2026-12-15 — Worksheet model consistency
+- [x] Enforce case-insensitive unique names when replacing a worksheet, not only when creating, renaming or decoding sheets.
+- [ ] Add mutation-sequence/property tests across create, rename, replace and remove operations.
+
 ## 2026-12-15 — Extended scientific and number-theory formulas
 - [x] Add trigonometric, inverse-trigonometric, angle conversion and hyperbolic functions.
 - [x] Add bounded factorial, GCD/LCM, combinations and permutations.
