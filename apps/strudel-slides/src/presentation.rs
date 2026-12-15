@@ -243,7 +243,7 @@ impl Presentation {
     }
 
     pub fn load(path: &Path) -> Result<Self, PresentationError> {
-        let bytes = office_ui::files::DocumentFileService::read(path)
+        let bytes = office_ui::files::DocumentFileService::read_with_limit(path, MAX_PRESENTATION_BYTES as u64)
             .map_err(|error| PresentationError::Io(error.to_string()))?;
         Self::decode(&bytes)
     }
@@ -485,5 +485,14 @@ mod tests {
         let mut presentation = Presentation::default();
         presentation.slides = (0..MAX_SLIDES).map(|id| Slide::blank(id as u64 + 1)).collect();
         assert_eq!(presentation.duplicate_slide(0), Err(PresentationError::ResourceLimit));
+    }
+
+    #[test]
+    fn presentation_load_checks_file_size_before_allocating_the_payload() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("oversized.slides");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_PRESENTATION_BYTES as u64 + 1).unwrap();
+        assert!(matches!(Presentation::load(&path), Err(PresentationError::Io(_))));
     }
 }
