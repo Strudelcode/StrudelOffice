@@ -739,6 +739,18 @@ mod tests {
     }
 
     #[test]
+    fn range_sort_uses_calculated_formula_values() {
+        let mut sheet=Worksheet::new("Calculated sort");
+        sheet.set("A1",CellInput::Text("High".into())).unwrap();
+        sheet.set("B1",CellInput::Formula("=10*2".into())).unwrap();
+        sheet.set("A2",CellInput::Text("Low".into())).unwrap();
+        sheet.set("B2",CellInput::Formula("=2+1".into())).unwrap();
+        sheet.sort_range("A1","B2",2,true).unwrap();
+        assert_eq!(sheet.input("A1").unwrap(),CellInput::Text("Low".into()));
+        assert_eq!(sheet.input("A2").unwrap(),CellInput::Text("High".into()));
+    }
+
+    #[test]
     fn statistical_and_integer_functions_are_deterministic() {
         let mut sheet=Worksheet::new("Stats");
         sheet.set("A1",CellInput::Number(2.0)).unwrap();
