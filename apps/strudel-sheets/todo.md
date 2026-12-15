@@ -93,3 +93,9 @@ Formula results must be deterministic and tested. Never display a successful cal
 - Cell formatting and row/column layout settings are serialized with the workbook; old workbook files default missing style/layout fields safely.
 - The grid now applies hidden row/column state, custom dimensions and cell text/fill colours. Number formats affect the selected-cell value display.
 - Added bounded range sorting and clearing operations; sort keys can use evaluated formula results. Full range selection, filter views and multi-cell undo remain open work.
+
+## Latest engine implementation (verification pending)
+- [x] Replace per-cell address strings with compact numeric coordinates while preserving address-keyed JSON serialization.
+- [x] Add a bounded, non-serialized numeric formula-result cache (4,096 entries) with invalidation after cell edits, range clears and sorting.
+- [ ] Replace whole-sheet cache invalidation with a dependency graph and dirty-cell propagation.
+- [ ] Add cache hit/miss and recalculation timing diagnostics plus large formula-chain benchmarks.
