@@ -4,6 +4,8 @@
 # StrudelSlides Changelog
 
 ## [Unreleased]
+- Virtualized the slide navigation list with egui visible-row rendering; only visible slide entries are built for large presentations.
+- Oversized presentations now skip full snapshot creation when the configured undo memory budget would be exceeded.
 - Bounded presentation snapshot history by both 50 steps and 64 MiB estimated retained model data; added undo-depth status information.
 - Added retained-heap estimates for slide/object models and owned text/shape/image-reference strings.
 - Created the application specification and initial scope.
