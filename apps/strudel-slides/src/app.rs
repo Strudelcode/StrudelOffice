@@ -158,6 +158,7 @@ impl SlidesApp {
                 self.redo.clear();
                 self.current_path = Some(path.clone());
                 self.selected_object = None;
+                self.selected_objects.clear();
                 self.dirty = false;
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
@@ -715,6 +716,7 @@ impl eframe::App for SlidesApp {
                 self.presentation = Presentation::default();
                 self.current_path = None;
                 self.selected_object = None;
+                self.selected_objects.clear();
                 self.undo.clear();
                 self.redo.clear();
                 self.inspector_baseline = None;
