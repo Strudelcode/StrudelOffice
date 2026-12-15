@@ -55,6 +55,7 @@ pub struct Worksheet {
     #[serde(skip)] dependencies: RefCell<HashMap<CellCoord, Vec<CellCoord>>>,
     #[serde(skip)] dependants: RefCell<HashMap<CellCoord, HashSet<CellCoord>>>,
     #[serde(skip, default = "default_graph_complete")] graph_complete: FlagCell<bool>,
+    #[serde(skip)] dependency_edge_count: FlagCell<usize>,
 }
 
 impl Clone for Worksheet {
@@ -71,6 +72,7 @@ impl Clone for Worksheet {
             dependencies: RefCell::new(HashMap::new()),
             dependants: RefCell::new(HashMap::new()),
             graph_complete: FlagCell::new(true),
+            dependency_edge_count: FlagCell::new(0),
         };
         cloned.rebuild_dependency_graph();
         cloned
@@ -118,7 +120,7 @@ impl Worksheet {
     }
 
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true) }
+        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true), dependency_edge_count: FlagCell::new(0) }
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
@@ -294,11 +296,14 @@ impl Worksheet {
                     if users.is_empty() { dependants.remove(&dependency); }
                 }
             }
-            let edge_count: usize = self.dependencies.borrow().values().map(Vec::len).sum();
+            let edge_count = self.dependency_edge_count.get().saturating_sub(
+                self.dependencies.borrow().get(&formula_cell).map_or(0, Vec::len)
+            );
             if edge_count.saturating_add(next.len()) > 250_000 {
                 self.graph_complete.set(false);
                 self.dependencies.borrow_mut().clear();
                 dependants.clear();
+                self.dependency_edge_count.set(0);
                 self.formula_cache.borrow_mut().clear();
                 return;
             }
@@ -306,8 +311,9 @@ impl Worksheet {
                 for dependency in &next {
                     dependants.entry(*dependency).or_default().insert(formula_cell);
                 }
-                self.dependencies.borrow_mut().insert(formula_cell, next);
+                self.dependencies.borrow_mut().insert(formula_cell, next.clone());
             }
+            self.dependency_edge_count.set(edge_count.saturating_add(next.len()));
         }
     }
 
@@ -331,6 +337,7 @@ impl Worksheet {
     fn rebuild_dependency_graph(&mut self) {
         self.dependencies.get_mut().clear();
         self.dependants.get_mut().clear();
+        self.dependency_edge_count.set(0);
         self.graph_complete.set(true);
         let formulas: Vec<(CellCoord, String)> = self.cells.iter().filter_map(|(coordinate, cell)| {
             if let CellInput::Formula(formula) = &cell.input { Some((*coordinate, formula.clone())) } else { None }
@@ -356,6 +363,9 @@ impl Worksheet {
         if !self.graph_complete.get() {
             self.dependencies.get_mut().clear();
             self.dependants.get_mut().clear();
+            self.dependency_edge_count.set(0);
+        } else {
+            self.dependency_edge_count.set(edges);
         }
     }
 
@@ -1140,6 +1150,18 @@ mod tests {
         let nested = format!("={}1{}", "(".repeat(129), ")".repeat(129));
         sheet.set("A1", CellInput::Formula(nested)).unwrap();
         assert_eq!(sheet.value("A1"), Err(FormulaError::CalculationLimit));
+    }
+
+    #[test]
+    fn dependency_edge_counter_tracks_incremental_formula_changes() {
+        let mut sheet = Worksheet::new("Edge count");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        assert_eq!(sheet.dependency_edge_count.get(), 1);
+        sheet.set("B1", CellInput::Formula("=A1+A1".into())).unwrap();
+        assert_eq!(sheet.dependency_edge_count.get(), 1);
+        sheet.set("B1", CellInput::Number(4.0)).unwrap();
+        assert_eq!(sheet.dependency_edge_count.get(), 0);
     }
 
     #[test]
