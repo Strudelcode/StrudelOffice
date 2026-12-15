@@ -1,3 +1,10 @@
+
+## 2026-12-15 — Compact object and metadata undo
+- Added delta-based history entries for object inspector edits and slide metadata/page-size edits; structural operations and canvas drags retain bounded full snapshots.
+- Removed full presentation cloning from every object inspector edit and full slide cloning from every metadata-panel frame.
+- Added stable per-selection/per-slide baselines and coalescing for consecutive edits to the same object or metadata.
+- Unified history budgeting across undo and redo with 50 steps and 64 MiB estimated retained memory.
+- Added undo/redo and relative memory-footprint regression tests for delta entries.
 # StrudelSlides Completed Tasks
 
 - [2026-12-11] Defined product purpose, initial scope and target formats.
