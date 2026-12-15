@@ -133,3 +133,8 @@ A task is complete only when it works in the running app, persists through save/
 - [x] Coalesce contiguous typing, discard redo after branch edits and enforce both byte and entry budgets.
 - [ ] Connect TextHistory to the live editor and replace its snapshot history before marking command-based undo complete.
 - [ ] Add randomized edit/undo/redo property tests and long-document latency benchmarks.
+
+
+## 2026-12-15 — Text navigation primitives
+- [x] Add UTF-8-safe previous/next character boundary helpers and logical line ranges to the piece-table engine.
+- [ ] Connect navigation primitives to a real cursor/selection model in the live editor.

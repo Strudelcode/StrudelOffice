@@ -286,3 +286,7 @@ A feature is not complete until it has representative small, medium and large fi
 ## 2026-12-15 — StrudelSlides viewport indexing
 - [x] Integrate a uniform-grid spatial index into the live canvas so hit-testing and painting begin from visible object candidates rather than scanning the full object vector.
 - [ ] Profile index rebuild and query cost on dense slides; tune cell size and invalidation granularity.
+
+
+## 2026-12-15 — Slide alignment tools
+- [x] Add 8 px grid snapping for multi-selected slide objects with validation and undo support.

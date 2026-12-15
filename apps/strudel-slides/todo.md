@@ -160,3 +160,8 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Integrate the uniform-grid index into the slide canvas visible-object query.
 - [x] Rebuild the index after edits, slide switches, document open and new presentation; guard against stale indices from another slide.
 - [ ] Benchmark dense slides and tune cell size against real frame-time and memory measurements.
+
+
+## 2026-12-15 — Alignment and grid authoring
+- [x] Add bounded 8 px grid snapping for selected objects with idempotent model behavior and undo checkpoint integration.
+- [ ] Add configurable grid spacing, guides and snap-to-guide behavior.

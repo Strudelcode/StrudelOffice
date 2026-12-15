@@ -240,6 +240,57 @@ impl TextBuffer {
         None
     }
 
+    /// Returns the byte offset immediately before a character boundary.
+    pub fn previous_char_boundary(&self, offset: usize) -> Result<Option<usize>, TextBufferError> {
+        self.check_offset(offset)?;
+        if offset == 0 { return Ok(None); }
+        let mut logical = 0usize;
+        for piece in &self.pieces {
+            let end = logical + piece.len();
+            if offset <= end && offset > logical {
+                let local = piece.start + offset - logical;
+                let prefix = &self.source_text(piece.source)[piece.start..local];
+                return Ok(prefix.char_indices().last().map(|(index, _)| logical + index));
+            }
+            logical = end;
+        }
+        Ok(None)
+    }
+
+    /// Returns the byte offset immediately after the character at the given offset.
+    pub fn next_char_boundary(&self, offset: usize) -> Result<Option<usize>, TextBufferError> {
+        self.check_offset(offset)?;
+        if offset == self.len { return Ok(None); }
+        let mut logical = 0usize;
+        for piece in &self.pieces {
+            let end = logical + piece.len();
+            if offset >= logical && offset < end {
+                let local = piece.start + offset - logical;
+                let suffix = &self.source_text(piece.source)[local..piece.end];
+                return Ok(suffix.chars().next().map(|character| offset + character.len_utf8()));
+            }
+            logical = end;
+        }
+        Ok(None)
+    }
+
+    /// Returns a line content range without its newline delimiter.
+    pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
+        let start = self.line_start(line)?;
+        let mut logical = 0usize;
+        for piece in &self.pieces {
+            let end = logical + piece.len();
+            if end > start {
+                let local_start = piece.start + start.saturating_sub(logical);
+                if let Some(offset) = self.source_text(piece.source)[local_start..piece.end].bytes().position(|byte| byte == b'\n') {
+                    return Some(start..logical + (local_start - piece.start) + offset);
+                }
+            }
+            logical = end;
+        }
+        Some(start..self.len)
+    }
+
     /// Rebuilds the source buffers from live text. Call only at an idle boundary.
     pub fn compact(&mut self) {
         let text = self.to_string();
@@ -501,6 +552,16 @@ mod tests {
     fn constructor_rejects_documents_over_the_storage_limit() {
         let oversized = "x".repeat(MAX_DOCUMENT_BYTES + 1);
         assert_eq!(TextBuffer::new(oversized).err(), Some(TextBufferError::DocumentTooLarge));
+    }
+
+    #[test]
+    fn character_navigation_and_line_ranges_are_utf8_safe() {
+        let buffer = TextBuffer::new("A🦀\nsecond\n").unwrap();
+        assert_eq!(buffer.previous_char_boundary(5).unwrap(), Some(1));
+        assert_eq!(buffer.next_char_boundary(1).unwrap(), Some(5));
+        assert_eq!(buffer.line_range(0), Some(0..5));
+        assert_eq!(buffer.line_range(1), Some(6..12));
+        assert_eq!(buffer.line_range(2), Some(13..13));
     }
 
 }

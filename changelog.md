@@ -1,4 +1,8 @@
 ## 2026-12-15
+- Added StrudelSlides 8 px snap-to-grid action for selected objects.
+- Extended the StrudelText piece-table engine with UTF-8-safe character navigation and line-range primitives.
+
+## 2026-12-15
 - Integrated the StrudelSlides spatial index into the live canvas render and hit-test candidate loop, with rebuilds on edits, slide changes, open and reset.
 - Added a slide-identity fallback so same-sized decks cannot accidentally reuse another slide's index.
 

@@ -145,6 +145,32 @@ impl Slide {
         Ok(())
     }
 
+    /// Aligns selected object origins to a finite, bounded grid spacing.
+    pub fn snap_objects_to_grid(&mut self, ids: &[u64], spacing: f32) -> Result<usize, PresentationError> {
+        if !spacing.is_finite() || !(1.0..=256.0).contains(&spacing) {
+            return Err(PresentationError::InvalidSelection);
+        }
+        let mut indices = Vec::new();
+        for id in ids {
+            let index = self.objects.iter().position(|object| object.id == *id)
+                .ok_or(PresentationError::ObjectNotFound)?;
+            if !indices.contains(&index) { indices.push(index); }
+        }
+        if indices.is_empty() { return Err(PresentationError::InvalidSelection); }
+        let mut changed = 0usize;
+        for index in indices {
+            let bounds = &mut self.objects[index].bounds;
+            let x = (bounds.x / spacing).round() * spacing;
+            let y = (bounds.y / spacing).round() * spacing;
+            if x != bounds.x || y != bounds.y {
+                bounds.x = x;
+                bounds.y = y;
+                changed += 1;
+            }
+        }
+        Ok(changed)
+    }
+
     pub fn distribute_objects(&mut self, ids: &[u64], horizontal: bool) -> Result<(), PresentationError> {
         let mut indices=Vec::new();
         for id in ids {
@@ -719,4 +745,18 @@ mod tests {
         file.set_len(MAX_PRESENTATION_BYTES as u64 + 1).unwrap();
         assert_eq!(Presentation::load(&path), Err(PresentationError::ResourceLimit));
     }
+    #[test]
+    fn snapping_selected_objects_to_grid_is_bounded_and_idempotent() {
+        let mut slide = Slide::blank(1);
+        let first = slide.add_object(Rect { x: 13.0, y: 29.0, width: 20.0, height: 20.0 },
+            SlideObject::Rectangle { fill: "#FFFFFF".into(), outline: "#000000".into(), outline_width: 1.0 }).unwrap();
+        let second = slide.add_object(Rect { x: 40.0, y: 40.0, width: 20.0, height: 20.0 },
+            SlideObject::Ellipse { fill: "#FFFFFF".into(), outline: "#000000".into(), outline_width: 1.0 }).unwrap();
+        assert_eq!(slide.snap_objects_to_grid(&[first, second], 8.0), Ok(2));
+        assert_eq!(slide.objects[0].bounds.x, 16.0);
+        assert_eq!(slide.objects[0].bounds.y, 32.0);
+        assert_eq!(slide.snap_objects_to_grid(&[first, second], 8.0), Ok(0));
+        assert_eq!(slide.snap_objects_to_grid(&[first], 0.0), Err(PresentationError::InvalidSelection));
+    }
+
 }

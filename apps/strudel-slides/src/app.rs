@@ -433,6 +433,18 @@ impl eframe::App for SlidesApp {
                     }
                 }
                 ui.separator();
+                let can_snap = !self.selected_objects.is_empty();
+                if ui.add_enabled(can_snap, egui::Button::new("Snap to 8 px grid")).clicked() {
+                    self.checkpoint();
+                    let ids = self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].snap_objects_to_grid(&ids, 8.0) {
+                        Ok(changed) => {
+                            if changed > 0 { self.dirty = true; self.spatial_index_dirty = true; }
+                            self.status = format!("Snapped {changed} objects to the 8 px grid");
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
                 let can_align = self.selected_objects.len() >= 2;
                 if ui.add_enabled(can_align, egui::Button::new("Align left")).clicked() {
                     self.checkpoint();
