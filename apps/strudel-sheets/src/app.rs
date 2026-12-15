@@ -198,12 +198,12 @@ impl SheetsApp {
     const HISTORY_MAX_BYTES: usize = 8 * 1024 * 1024;
 
     fn trim_history(&mut self) {
-        let mut bytes = self.undo.iter().map(Self::edit_cost).sum::<usize>();
+        let mut bytes = self.undo.iter().map(Self::edit_cost).fold(0usize, usize::saturating_add);
         while !self.undo.is_empty() && (self.undo.len() > 500 || bytes > Self::HISTORY_MAX_BYTES) {
             let removed = self.undo.remove(0);
             bytes = bytes.saturating_sub(Self::edit_cost(&removed));
         }
-        let mut redo_bytes = self.redo.iter().map(Self::edit_cost).sum::<usize>();
+        let mut redo_bytes = self.redo.iter().map(Self::edit_cost).fold(0usize, usize::saturating_add);
         while !self.redo.is_empty() && (self.redo.len() > 500 || redo_bytes > Self::HISTORY_MAX_BYTES) {
             let removed = self.redo.remove(0);
             redo_bytes = redo_bytes.saturating_sub(Self::edit_cost(&removed));
