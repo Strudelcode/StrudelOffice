@@ -4,6 +4,7 @@
 # StrudelSheets Changelog
 
 ## [Unreleased]
+- Bounded undo/redo by an 8 MiB estimated memory budget; TSV paste now validates the full destination range and trims history once per paste batch.
 - Added retained-heap estimates for populated worksheet/workbook data, including owned cell text and formatting strings.
 - Created the application specification and initial scope.
 - Added initial interactive spreadsheet grid (12 columns × 40 rows), sheet creation/switching, cell editing, formula result display, open/save/save-as and cell-level undo/redo.
