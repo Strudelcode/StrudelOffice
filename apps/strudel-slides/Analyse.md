@@ -82,3 +82,8 @@ Implementation requirements:
 - Release presentation-specific thumbnails, decoded images and layout caches on close or memory pressure.
 
 Performance release gates: benchmark empty app, blank deck, 100-slide vector deck, 1,000 objects on one slide, image-heavy deck, slide switching, dragging, slideshow startup and close/release. Record RAM, cache bytes, frame time, decode peaks and idle CPU. Current prototypes are not considered compliant until measured.
+
+## Implementation update — 2026-12-15 — Resource limits and canvas culling
+- The presentation model now rejects input payloads above 50 MiB before deserialization and validates a maximum of 1,000 slides and 10,000 objects per slide. Text/notes and title/image metadata have explicit byte ceilings; object/slide duplication also checks capacity.
+- The active canvas skips fully off-canvas objects before building egui hit-test interactions or painting. This is visibility culling, not spatial indexing: the current implementation still iterates the active slide's object vector and must be replaced with a measured spatial index for very large slides.
+- These safeguards reduce unbounded-input and off-canvas UI work but do not prove the process-level RAM targets; native benchmarks remain required.
