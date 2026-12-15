@@ -3,6 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::{cell::{Cell as FlagCell, RefCell}, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
 
 pub const WORKBOOK_FORMAT_VERSION: u32 = 1;
+pub const MAX_WORKBOOK_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_WORKSHEETS: usize = 256;
+pub const MAX_CELLS_PER_WORKSHEET: usize = 250_000;
+pub const MAX_TOTAL_POPULATED_CELLS: usize = 500_000;
+pub const MAX_SHEET_METADATA_ENTRIES: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -151,6 +156,13 @@ impl Worksheet {
             prepared.insert(coordinate, input);
         }
 
+        let new_cells = prepared.iter().filter(|(coordinate, input)| {
+            !self.cells.contains_key(coordinate) && **input != CellInput::Blank
+        }).count();
+        if self.cells.len().saturating_add(new_cells) > MAX_CELLS_PER_WORKSHEET {
+            return Err(FormulaError::ResourceLimit);
+        }
+
         let mut changed = Vec::with_capacity(prepared.len());
         for (coordinate, input) in prepared {
             if self.cells.get(&coordinate).is_some_and(|cell| cell.input == input)
@@ -198,7 +210,17 @@ impl Worksheet {
                 return Err(FormulaError::InvalidFormat);
             }
         }
-        self.cells.entry(key).or_insert_with(|| Cell { input: CellInput::Blank, format: CellFormat::default() }).format = format;
+        if !self.cells.contains_key(&key) && format != CellFormat::default()
+            && self.cells.len() >= MAX_CELLS_PER_WORKSHEET {
+            return Err(FormulaError::ResourceLimit);
+        }
+        if format == CellFormat::default() {
+            let remove_blank = self.cells.get(&key).is_some_and(|cell| cell.input == CellInput::Blank);
+            if remove_blank { self.cells.remove(&key); }
+            else if let Some(cell) = self.cells.get_mut(&key) { cell.format = format; }
+        } else {
+            self.cells.entry(key).or_insert_with(|| Cell { input: CellInput::Blank, format: CellFormat::default() }).format = format;
+        }
         Ok(())
     }
     pub fn set_row_height(&mut self, row: u32, points: f32) -> Result<(), FormulaError> {
@@ -468,6 +490,7 @@ impl Workbook {
         if name.trim().is_empty() || self.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&name)) {
             return Err(FormulaError::InvalidSheetName);
         }
+        if self.sheets.len() >= MAX_WORKSHEETS { return Err(FormulaError::ResourceLimit); }
         self.sheets.push(Worksheet::new(name));
         Ok(self.sheets.len() - 1)
     }
@@ -504,17 +527,22 @@ impl Workbook {
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), WorkbookError> {
         let bytes = self.encode().map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
+        if bytes.len() > MAX_WORKBOOK_BYTES { return Err(WorkbookError::TooLarge); }
         office_ui::files::DocumentFileService::write_atomic(path, &bytes)
             .map_err(|error| WorkbookError::Io(error.to_string()))
     }
 
     pub fn load(path: &Path) -> Result<Self, WorkbookError> {
-        let bytes = office_ui::files::DocumentFileService::read(path)
-            .map_err(|error| WorkbookError::Io(error.to_string()))?;
+        let bytes = office_ui::files::DocumentFileService::read_with_limit(path, MAX_WORKBOOK_BYTES as u64)
+            .map_err(|error| match error {
+                office_ui::files::DocumentFileError::TooLarge { .. } => WorkbookError::TooLarge,
+                other => WorkbookError::Io(other.to_string()),
+            })?;
         Self::decode(&bytes)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, WorkbookError> {
+        if bytes.len() > MAX_WORKBOOK_BYTES { return Err(WorkbookError::TooLarge); }
         let mut workbook: Self = serde_json::from_slice(bytes).map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
         if workbook.format_version != WORKBOOK_FORMAT_VERSION {
             return Err(WorkbookError::UnsupportedVersion(workbook.format_version));
@@ -522,11 +550,21 @@ impl Workbook {
         if workbook.sheets.is_empty() || workbook.active_sheet >= workbook.sheets.len() {
             return Err(WorkbookError::InvalidData("workbook must contain a valid active worksheet".into()));
         }
+        if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
+        let mut total_cells = 0usize;
         let mut names = HashSet::new();
         if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || !names.insert(sheet.name.to_lowercase())) {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
         }
         for sheet in &workbook.sheets {
+            total_cells = total_cells.saturating_add(sheet.cells.len());
+            if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET
+                || total_cells > MAX_TOTAL_POPULATED_CELLS
+                || sheet.row_heights.len().saturating_add(sheet.column_widths.len())
+                    .saturating_add(sheet.hidden_rows.len()).saturating_add(sheet.hidden_columns.len())
+                    > MAX_SHEET_METADATA_ENTRIES {
+                return Err(WorkbookError::TooLarge);
+            }
             if sheet.row_heights.iter().any(|(r,h)| *r==0 || *r>1_000_000 || !h.is_finite() || !(8.0..=240.0).contains(h))
                 || sheet.column_widths.iter().any(|(c,w)| *c==0 || *c>16_384 || !w.is_finite() || !(24.0..=600.0).contains(w))
                 || sheet.hidden_rows.iter().any(|r| *r==0 || *r>1_000_000)
@@ -581,6 +619,7 @@ pub enum FormulaError {
     InvalidDimension,
     InvalidRange,
     InvalidFormat,
+    ResourceLimit,
     CalculationLimit,
 }
 
@@ -599,6 +638,7 @@ impl std::fmt::Display for FormulaError {
             Self::InvalidDimension => "row height or column width is outside the supported range",
             Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
             Self::InvalidFormat => "cell colour must use the #RRGGBB format",
+            Self::ResourceLimit => "worksheet has reached its populated-cell resource limit",
             Self::CalculationLimit => "formula exceeded the supported calculation depth or nesting limit",
         };
         f.write_str(message)
@@ -607,10 +647,10 @@ impl std::fmt::Display for FormulaError {
 impl std::error::Error for FormulaError {}
 
 #[derive(Debug)]
-pub enum WorkbookError { InvalidData(String), UnsupportedVersion(u32), Io(String) }
+pub enum WorkbookError { InvalidData(String), UnsupportedVersion(u32), TooLarge, Io(String) }
 impl std::fmt::Display for WorkbookError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::InvalidData(message) => write!(f, "invalid workbook: {message}"), Self::UnsupportedVersion(version) => write!(f, "unsupported workbook version {version}"), Self::Io(message) => write!(f, "workbook I/O failed: {message}") }
+        match self { Self::InvalidData(message) => write!(f, "invalid workbook: {message}"), Self::UnsupportedVersion(version) => write!(f, "unsupported workbook version {version}"), Self::TooLarge => write!(f, "workbook exceeds the supported resource limit"), Self::Io(message) => write!(f, "workbook I/O failed: {message}") }
     }
 }
 impl std::error::Error for WorkbookError {}
@@ -1004,6 +1044,34 @@ fn column_label(mut column: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_direct_workbook_decode_above_byte_limit() {
+        let oversized = vec![b' '; MAX_WORKBOOK_BYTES + 1];
+        assert!(matches!(Workbook::decode(&oversized), Err(WorkbookError::TooLarge)));
+    }
+
+    #[test]
+    fn default_format_does_not_leave_an_allocated_blank_cell() {
+        let mut sheet = Worksheet::new("Sparse formatting");
+        sheet.set_format("A1", CellFormat::default()).unwrap();
+        assert!(sheet.cells().is_empty());
+        sheet.set_format("A1", CellFormat { bold: true, ..Default::default() }).unwrap();
+        assert_eq!(sheet.cells().len(), 1);
+        sheet.set_format("A1", CellFormat::default()).unwrap();
+        assert!(sheet.cells().is_empty());
+    }
+
+    #[test]
+    fn populated_cell_limit_is_enforced_before_mutation() {
+        let mut sheet = Worksheet::new("Bounded");
+        for row in 1..=MAX_CELLS_PER_WORKSHEET as u32 {
+            sheet.set(&format!("A{row}"), CellInput::Number(1.0)).unwrap();
+        }
+        let before = sheet.cells.len();
+        assert_eq!(sheet.set("B1", CellInput::Number(2.0)), Err(FormulaError::ResourceLimit));
+        assert_eq!(sheet.cells.len(), before);
+    }
 
     #[test]
     fn compact_coordinate_storage_preserves_address_based_file_format() {
