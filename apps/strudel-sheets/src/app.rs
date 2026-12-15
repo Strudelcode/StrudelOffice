@@ -466,13 +466,20 @@ impl eframe::App for SheetsApp {
                     }
                     ui.end_row();
                     for row in first_row..=last_row {
+                        if self.workbook.active_sheet().is_row_hidden(row) { continue; }
                         ui.label(egui::RichText::new(row.to_string()).weak());
+                        let row_height = self.workbook.active_sheet().row_height(row).unwrap_or(25.0);
                         for column in first_column..=last_column {
+                            if self.workbook.active_sheet().is_column_hidden(column) { continue; }
                             let mut value = self.input_text(row, column);
-                            let response = ui.add_sized([92.0, 25.0], egui::TextEdit::singleline(&mut value));
-                            if response.has_focus() || response.clicked() {
-                                self.selected_cell = (row, column);
-                            }
+                            let address = cell_address(row, column);
+                            let format = self.workbook.active_sheet().format(&address).unwrap_or_default();
+                            let mut editor = egui::TextEdit::singleline(&mut value);
+                            if let Some(color) = format.text_color.as_deref() { editor = editor.text_color(parse_hex_color(color).unwrap_or(egui::Color32::DARK_GRAY)); }
+                            if let Some(color) = format.fill_color.as_deref() { editor = editor.background_color(parse_hex_color(color).unwrap_or(egui::Color32::WHITE)); }
+                            let width = self.workbook.active_sheet().column_width(column).unwrap_or(92.0);
+                            let response = ui.add_sized([width, row_height], editor);
+                            if response.has_focus() || response.clicked() { self.selected_cell = (row, column); }
                             if response.changed() { self.set_input(row, column, value); }
                         }
                         ui.end_row();
@@ -597,6 +604,15 @@ fn column_name(mut column: u32) -> String {
     name
 }
 fn cell_address(row: u32, column: u32) -> String { format!("{}{}", column_name(column), row) }
+fn parse_hex_color(value: &str) -> Option<egui::Color32> {
+    let raw = value.strip_prefix("#")?;
+    if raw.len() != 6 { return None; }
+    let red = u8::from_str_radix(&raw[0..2], 16).ok()?;
+    let green = u8::from_str_radix(&raw[2..4], 16).ok()?;
+    let blue = u8::from_str_radix(&raw[4..6], 16).ok()?;
+    Some(egui::Color32::from_rgb(red, green, blue))
+}
+
 fn format_cell_number(value: f64, format: NumberFormat) -> String {\n    match format {\n        NumberFormat::General => format_number(value),\n        NumberFormat::Integer => format!("{value:.0}"),\n        NumberFormat::Decimal2 => format!("{value:.2}"),\n        NumberFormat::Percent => format!("{:.2}%", value * 100.0),\n        NumberFormat::Currency => format!("€{value:.2}"),\n    }\n}\n\nfn format_number(value: f64) -> String {
     if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
 }
