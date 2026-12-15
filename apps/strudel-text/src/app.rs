@@ -442,15 +442,14 @@ impl StrudelTextApp {
             }
             TextCleanup::RemoveDuplicateLines => {
                 let trailing_newline = self.document.body.ends_with('\n');
+                let mut source: Vec<&str> = self.document.body.split('\n').collect();
+                if trailing_newline { source.pop(); }
                 let mut seen = HashSet::new();
                 let mut lines = Vec::new();
-                for line in self.document.body.split('\n') {
-                    if trailing_newline && line.is_empty() && lines.is_empty() { continue; }
+                for line in source {
                     if seen.insert(line.to_owned()) { lines.push(line); }
                 }
-                if trailing_newline && lines.last().is_some_and(|line| !line.is_empty()) {
-                    lines.push("");
-                }
+                if trailing_newline { lines.push(""); }
                 lines.join("\n")
             }
             TextCleanup::NumberLines => {
