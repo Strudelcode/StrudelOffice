@@ -318,6 +318,9 @@ impl SheetsApp {
 
 impl eframe::App for SheetsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if office_ui::should_suspend_background_work(ctx) {
+            return;
+        }
         let accent = office_ui::AppKind::Sheets.accent_color();
         let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled workbook");
         egui::TopBottomPanel::top("sheets_title").show(ctx, |ui| {
