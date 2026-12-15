@@ -1,5 +1,22 @@
 # Local development and testing
 
+## 0. Get the testable branch
+
+The newest work is currently on the pull-request branch, not on `main`. Clone that branch directly:
+
+```bash
+git clone --branch foundation/office-architecture https://github.com/Strudelcode/StrudelOffice.git
+cd StrudelOffice
+```
+
+If you already cloned the repository:
+
+```bash
+git fetch origin
+git switch foundation/office-architecture
+git pull
+```
+
 This repository contains three separate native Rust desktop programs. Run each from the repository root; no web server, Node.js, database, account or internet connection is needed at runtime. The first Cargo build needs internet access to download crates.
 
 ## 1. Install prerequisites
