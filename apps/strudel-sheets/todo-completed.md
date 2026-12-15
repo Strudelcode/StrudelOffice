@@ -40,3 +40,10 @@
 - [x] Add validation-atomic `Worksheet::set_many` with deterministic duplicate-coordinate handling and no-op suppression.
 - [x] Invalidate the union of transitive formula dependants once per batch.
 - [x] Route TSV paste through batch writes and enforce a 4 MiB clipboard-input cap before parsing.
+
+## 2026-12-15 — Workbook resource safety
+- Added a 64 MiB workbook input/output limit and bounded file reads before payload allocation.
+- Bounded worksheet count, populated cells per sheet and workbook-wide, plus row/column metadata.
+- Routed single-cell edits, TSV paste, undo/redo and formatting through workbook-wide capacity checks.
+- Default formatting no longer retains blank cells; batch capacity accounts for cells removed in the same operation.
+- Tests are authored but not executed.
