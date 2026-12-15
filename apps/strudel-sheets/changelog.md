@@ -1,3 +1,7 @@
+## 2026-12-15 — Worksheet replacement integrity
+- `Workbook::replace_sheet` now enforces case-insensitive worksheet-name uniqueness just like sheet creation, rename and file decoding.
+- Rejected replacements leave the existing worksheet and its cells unchanged. Added a regression test (not executed).
+
 ## 2026-12-15 — Trigonometry and combinatorics
 - Added PI, RADIANS, DEGREES, SIN/COS/TAN, ASIN/ACOS/ATAN/ATAN2 and hyperbolic SINH/COSH/TANH functions.
 - Added FACT (bounded to the finite f64 factorial domain), GCD, LCM, COMBIN and PERMUT with integer/domain guards.
