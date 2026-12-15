@@ -147,8 +147,8 @@ impl Worksheet {
     }
 
     pub fn value(&self, address: &str) -> Result<CellValue, FormulaError> {
-        let key = normalize_address(address)?;
-        self.evaluate_cell(&key, &mut HashSet::new())
+        let key = parse_cell_coord(address)?;
+        self.evaluate_cell(key, &mut HashSet::new())
     }
 
     pub fn cells(&self) -> &BTreeMap<CellCoord, Cell> { &self.cells }
@@ -359,8 +359,7 @@ impl Worksheet {
         }
     }
 
-    fn evaluate_cell(&self, address: &str, visiting: &mut HashSet<String>) -> Result<CellValue, FormulaError> {
-        let key = parse_cell_coord(address)?;
+    fn evaluate_cell(&self, key: CellCoord, visiting: &mut HashSet<CellCoord>) -> Result<CellValue, FormulaError> {
         let Some(cell) = self.cells.get(&key) else { return Ok(CellValue::Number(0.0)); };
         if let Some(value) = self.formula_cache.borrow().get(&key) {
             return Ok(CellValue::Number(*value));
@@ -370,9 +369,10 @@ impl Worksheet {
             CellInput::Number(value) => Ok(CellValue::Number(*value)),
             CellInput::Text(value) => Ok(CellValue::Text(value.clone())),
             CellInput::Formula(formula) => {
-                if !visiting.insert(address.to_owned()) { return Err(FormulaError::CircularReference); }
+                if visiting.len() >= 512 { return Err(FormulaError::CalculationLimit); }
+                if !visiting.insert(key) { return Err(FormulaError::CircularReference); }
                 let result = Parser::new(formula, self, visiting).parse();
-                visiting.remove(address);
+                visiting.remove(&key);
                 let value = result?;
                 // Cache numeric formula results only: this keeps every entry fixed-size.
                 // Any cell input change invalidates the cache, preventing stale results.
@@ -531,6 +531,7 @@ pub enum FormulaError {
     InvalidDimension,
     InvalidRange,
     InvalidFormat,
+    CalculationLimit,
 }
 
 impl std::fmt::Display for FormulaError {
@@ -548,6 +549,7 @@ impl std::fmt::Display for FormulaError {
             Self::InvalidDimension => "row height or column width is outside the supported range",
             Self::InvalidRange => "range is invalid or exceeds 10,000 cells",
             Self::InvalidFormat => "cell colour must use the #RRGGBB format",
+            Self::CalculationLimit => "formula calculation exceeded the supported dependency depth",
         };
         f.write_str(message)
     }
@@ -617,7 +619,7 @@ struct Parser<'a> {
     bytes: &'a [u8],
     position: usize,
     sheet: &'a Worksheet,
-    visiting: &'a mut HashSet<String>,
+    visiting: &'a mut HashSet<CellCoord>,
 }
 impl<'a> Parser<'a> {
     fn new(formula: &'a str, sheet: &'a Worksheet, visiting: &'a mut HashSet<String>) -> Self {
@@ -773,10 +775,10 @@ impl<'a> Parser<'a> {
         let mut values = Vec::with_capacity(count);
         for row in row_min..=row_max {
             for column in col_min..=col_max {
-                let address = format!("{}{}", column_label(column), row);
-                match self.sheet.evaluate_cell(&address, self.visiting)? {
+                let coordinate = CellCoord { row, column };
+                match self.sheet.evaluate_cell(coordinate, self.visiting)? {
                     CellValue::Number(value) => {
-                        if !matches!(self.sheet.input(&address)?, CellInput::Blank) {
+                        if !matches!(self.sheet.cells.get(&coordinate).map(|cell| &cell.input), None | Some(CellInput::Blank)) {
                             values.push(value);
                         }
                     }
@@ -819,7 +821,8 @@ impl<'a> Parser<'a> {
     }
 
     fn evaluate_reference(&mut self, address: &str) -> Result<f64, FormulaError> {
-        match self.sheet.evaluate_cell(address, self.visiting)? {
+        let coordinate = parse_cell_coord(address)?;
+        match self.sheet.evaluate_cell(coordinate, self.visiting)? {
             CellValue::Number(value) => Ok(value),
             CellValue::Text(_) => Err(FormulaError::Value),
         }
@@ -1105,6 +1108,18 @@ mod tests {
         sheet.set("A1", CellInput::Number(1.0)).unwrap();
         sheet.set("B1", CellInput::Formula("=A1+1".into())).unwrap();
         assert!(sheet.estimated_heap_bytes() > without_formula);
+    }
+
+    #[test]
+    fn formula_dependency_depth_is_bounded_without_string_cycle_keys() {
+        let mut sheet = Worksheet::new("Depth");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        for row in 2..=514 {
+            let formula = format!("=A{}+1", row - 1);
+            sheet.set(&format!("A{row}"), CellInput::Formula(formula)).unwrap();
+        }
+        assert_eq!(sheet.value("A513"), Ok(CellValue::Number(513.0)));
+        assert_eq!(sheet.value("A514"), Err(FormulaError::CalculationLimit));
     }
 
     #[test]
