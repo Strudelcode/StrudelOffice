@@ -236,10 +236,16 @@ impl Presentation {
 
     pub fn save_atomic(&self, path: &Path) -> Result<(), PresentationError> {
         self.validate()?;
-        let bytes = self.encode().map_err(|error| PresentationError::InvalidData(error.to_string()))?;
-        if bytes.len() > MAX_PRESENTATION_BYTES { return Err(PresentationError::ResourceLimit); }
-        office_ui::files::DocumentFileService::write_atomic(path, &bytes)
-            .map_err(|error| PresentationError::Io(error.to_string()))
+        office_ui::files::DocumentFileService::write_atomic_with_limit(
+            path,
+            MAX_PRESENTATION_BYTES as u64,
+            |writer| serde_json::to_writer_pretty(writer, self)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error)),
+        )
+        .map_err(|error| match error {
+            office_ui::files::DocumentFileError::TooLarge { .. } => PresentationError::ResourceLimit,
+            other => PresentationError::Io(other.to_string()),
+        })
     }
 
     pub fn load(path: &Path) -> Result<Self, PresentationError> {
