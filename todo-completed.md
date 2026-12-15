@@ -28,3 +28,11 @@
 - Added a bounded selected-cell grid window and distant cell-address navigation in StrudelSheets.
 - Added slide dimension editing and undo support in StrudelSlides.
 - Follow-up verification remains pending; no build or test run was started.
+
+## 2026-12-15 — Shared memory reservations and multi-app safeguards
+- [x] Add shared thread-safe memory reservations with RAII release, peak accounting, resize and concurrency coverage.
+- [x] Add atomic-validation worksheet batch updates and single-pass transitive cache invalidation for paste.
+- [x] Bound TSV clipboard bytes before parsing.
+- [x] Stream StrudelText HTML escaping and enforce direct decode limits.
+- [x] Bound StrudelSlides input/model resources and cull off-canvas objects before UI interaction/painting.
+- [x] Enforce slide count limits in the interactive Add Slide workflow and reject oversized presentation files before payload allocation.
