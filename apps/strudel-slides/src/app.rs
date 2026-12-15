@@ -237,6 +237,8 @@ impl SlidesApp {
         if self.presentation.estimated_heap_bytes() > Self::HISTORY_MAX_BYTES {
             self.redo.clear();
             self.status = "Undo snapshot skipped: presentation exceeds the history memory budget".into();
+            self.inspector_baseline = None;
+            self.metadata_baseline = None;
             return;
         }
         self.push_history(HistoryEntry::Snapshot(self.presentation.clone()));
