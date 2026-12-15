@@ -158,7 +158,7 @@ impl Worksheet {
 
         let mut new_cells = 0usize;
         for (coordinate, input) in &prepared {
-            if !self.cells.contains_key(coordinate) && *input != CellInput::Blank {
+            if !self.cells.contains_key(coordinate) && input != &CellInput::Blank {
                 new_cells = new_cells.saturating_add(1);
             }
         }
@@ -528,6 +528,17 @@ impl Workbook {
     /// cell ceiling, not just the active worksheet's local ceiling.
     pub fn set_cell(&mut self, sheet_index: usize, address: &str, input: CellInput) -> Result<(), FormulaError> {
         self.set_many(sheet_index, std::iter::once((address.to_owned(), input))).map(|_| ())
+    }
+
+    pub fn set_format(&mut self, sheet_index: usize, address: &str, format: CellFormat) -> Result<(), FormulaError> {
+        let coordinate = parse_cell_coord(address)?;
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        let creates_cell = !sheet.cells.contains_key(&coordinate) && format != CellFormat::default();
+        let current_total = self.sheets.iter().map(|item| item.cells.len()).sum::<usize>();
+        if creates_cell && current_total >= MAX_TOTAL_POPULATED_CELLS {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[sheet_index].set_format(address, format)
     }
 
     /// Validates and applies a batch against the workbook-wide populated-cell
