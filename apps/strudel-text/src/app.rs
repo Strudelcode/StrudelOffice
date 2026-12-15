@@ -339,9 +339,15 @@ impl StrudelTextApp {
             return;
         }
         self.history.truncate(self.history_index + 1);
-        self.history_bytes = self.history.iter().map(Self::document_cost).sum();
+        self.history_bytes = self.history.iter().map(Self::document_cost).fold(0usize, usize::saturating_add);
+        let snapshot_cost = Self::document_cost(&self.document);
+        if snapshot_cost > Self::HISTORY_BUDGET_BYTES {
+            self.history_pending = false;
+            self.status = "Undo snapshot skipped: document exceeds the history memory budget".into();
+            return;
+        }
         let snapshot = self.document.clone();
-        self.history_bytes += Self::document_cost(&snapshot);
+        self.history_bytes = self.history_bytes.saturating_add(snapshot_cost);
         self.history.push(snapshot);
         while self.history.len() > 1
             && (self.history.len() > Self::HISTORY_MAX_SNAPSHOTS
