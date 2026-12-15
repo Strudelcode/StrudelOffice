@@ -39,7 +39,7 @@ cargo run -p strudel-sheets
 cargo run -p strudel-slides
 ```
 
-Die Befehle starten die jeweilige Anwendung aus dem Quellcode. Installationspakete für Endnutzer sind noch nicht fertiggestellt.
+Die Befehle starten die jeweilige Anwendung aus dem Quellcode. Unter Windows gibt es zusätzlich Start- und Testskripte im Ordner `scripts`. Eine vollständige Schritt-für-Schritt-Anleitung mit Voraussetzungen für Windows, macOS und Linux steht in [Lokales Bauen und Testen](docs/LOCAL_TESTING.md). Installationspakete für Endnutzer sind noch nicht fertiggestellt.
 
 ## 3. StrudelText – Textverarbeitung
 
