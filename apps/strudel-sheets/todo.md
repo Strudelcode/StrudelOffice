@@ -1,3 +1,10 @@
+## 2026-12-15 — Extended scientific and number-theory formulas
+- [x] Add trigonometric, inverse-trigonometric, angle conversion and hyperbolic functions.
+- [x] Add bounded factorial, GCD/LCM, combinations and permutations.
+- [x] Support digit-bearing function names (LOG10) without breaking A1-style references.
+- [x] Correct SIGN(0) and cover negative EVEN/ODD behavior.
+- [ ] Expand the formula parser into a compiled AST with typed values, comparisons, text and logical functions.
+
 ## 2026-12-15 — Formula engine expansion
 - [x] Add additional scalar math, rounding and population/sample statistical functions with explicit argument/domain checks.
 - [x] Remove MEDIAN's second full copy of the input vector by sorting the owned argument buffer in place.
