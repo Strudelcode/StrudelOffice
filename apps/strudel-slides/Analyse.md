@@ -56,3 +56,21 @@ All authoring, presenting, save and export workflows work offline. Support Engli
 ## Current status
 
 Only the initial app shell exists. No slide editor, presentation object model, renderer, animation engine or PPTX/ODP adapter is implemented. Do not describe target functions as available until implemented.
+
+
+## Mandatory low-memory implementation contract
+
+A blank presentation must stay lightweight; the shared suite target is at or below 20 MiB incremental memory over the empty app baseline. Feature richness must not mean eagerly decoding every image or rendering every slide.
+
+Implementation requirements:
+- Keep slide/object semantic data compact and independent from renderer state.
+- Render only the active slide viewport and nearby thumbnails. Generate slide-sorter thumbnails lazily and retain only a bounded working set.
+- Use spatial indexing/visibility culling so off-screen objects are not repeatedly laid out, painted or hit-tested.
+- Store imported image bytes once in shared immutable buffers; decode only when visible and at a resolution appropriate for the display scale.
+- Enforce maximum decoded image dimensions/pixels, total embedded media size and concurrent decode count. Use downsampled previews and bounded LRU caches.
+- Use compact command/delta undo for object/slide changes rather than cloning the whole presentation on each drag or property edit.
+- During dragging/resizing, update transient geometry and commit one undoable operation at interaction end; avoid allocations per pointer frame.
+- Run image decoding, thumbnail generation, imports and exports off the UI thread with cancellation and bounded queues.
+- Release presentation-specific thumbnails, decoded images and layout caches on close or memory pressure.
+
+Performance release gates: benchmark empty app, blank deck, 100-slide vector deck, 1,000 objects on one slide, image-heavy deck, slide switching, dragging, slideshow startup and close/release. Record RAM, cache bytes, frame time, decode peaks and idle CPU. Current prototypes are not considered compliant until measured.
