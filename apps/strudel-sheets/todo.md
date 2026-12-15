@@ -1,3 +1,9 @@
+## 2026-12-15 — Formula engine expansion
+- [x] Add additional scalar math, rounding and population/sample statistical functions with explicit argument/domain checks.
+- [x] Remove MEDIAN's second full copy of the input vector by sorting the owned argument buffer in place.
+- [ ] Replace the recursive parser with a compiled bounded formula AST and typed value system (including text and boolean values).
+- [ ] Add cancellable background recalculation and calculation progress for large dependency chains.
+
 ## 2026-12-15 — Streaming persistence
 - [x] Serialize workbook JSON directly into a byte-limited temporary file; enforce the 64 MiB limit during writing instead of after allocating a complete encoded buffer.
 - [x] Keep the previous workbook and backups intact when the streaming writer rejects an oversized save.
