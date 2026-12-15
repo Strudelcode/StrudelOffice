@@ -794,6 +794,20 @@ mod tests {
         assert_eq!(sheet.clear_range("A1","XFD1000000",false),Err(FormulaError::InvalidRange));
     }
     #[test]
+    fn formula_result_cache_is_bounded_and_invalidated_after_edits() {
+        let mut sheet = Worksheet::new("Cache");
+        sheet.set("A1", CellInput::Number(2.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1*3".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(6.0));
+        assert_eq!(sheet.formula_cache.borrow().len(), 1);
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(6.0));
+        assert_eq!(sheet.formula_cache.borrow().len(), 1);
+        sheet.set("A1", CellInput::Number(5.0)).unwrap();
+        assert!(sheet.formula_cache.borrow().is_empty());
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(15.0));
+    }
+
+    #[test]
     fn arithmetic_obeys_precedence_and_parentheses() {
         let mut sheet = Worksheet::new("Sheet1");
         sheet.set("A1", CellInput::Formula("=2+3*4".into())).unwrap();
