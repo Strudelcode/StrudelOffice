@@ -1,3 +1,7 @@
+## 2026-12-15 — Bounded decoding and streaming HTML export
+- Direct document decoding now rejects inputs above the 25 MiB safety limit before JSON deserialization.
+- HTML export now escapes and writes the title/body in bounded 8 KiB chunks into an atomic temporary file; it no longer allocates full escaped-body and formatted-HTML copies simultaneously.
+
 ## 2026-12-15 — Safer text export
 - Plain-text export now validates the document and uses the shared atomic file service, preventing a failed export from leaving a partially written destination.
 
