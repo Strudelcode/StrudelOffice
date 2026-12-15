@@ -520,6 +520,36 @@ impl Workbook {
         Ok(self.sheets.len() - 1)
     }
 
+    pub fn replace_sheet(&mut self, index: usize, sheet: Worksheet) -> Result<(), FormulaError> {
+        if index >= self.sheets.len() { return Err(FormulaError::SheetNotFound); }
+        if sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES {
+            return Err(FormulaError::InvalidSheetName);
+        }
+        if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET {
+            return Err(FormulaError::ResourceLimit);
+        }
+        let other_cells = self.sheets.iter().enumerate()
+            .filter(|(sheet_index, _)| *sheet_index != index)
+            .map(|(_, item)| item.cells.len()).sum::<usize>();
+        if other_cells.saturating_add(sheet.cells.len()) > MAX_TOTAL_POPULATED_CELLS {
+            return Err(FormulaError::ResourceLimit);
+        }
+        let other_text = self.sheets.iter().enumerate()
+            .filter(|(sheet_index, _)| *sheet_index != index)
+            .flat_map(|(_, item)| item.cells.values())
+            .map(|cell| cell_input_text_bytes(&cell.input)).sum::<usize>();
+        let replacement_text = sheet.cells.values()
+            .map(|cell| cell_input_text_bytes(&cell.input)).sum::<usize>();
+        if other_text.saturating_add(replacement_text) > MAX_TOTAL_CELL_TEXT_BYTES
+            || sheet.cells.values().any(|cell| {
+                matches!(&cell.input, CellInput::Text(value) if value.len() > MAX_CELL_TEXT_BYTES)
+            }) {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[index] = sheet;
+        Ok(())
+    }
+
     pub fn rename_sheet(&mut self, index: usize, name: impl Into<String>) -> Result<(), FormulaError> {
         let name = name.into();
         if name.trim().is_empty() || name.len() > MAX_SHEET_NAME_BYTES || self.sheets.iter().enumerate()
