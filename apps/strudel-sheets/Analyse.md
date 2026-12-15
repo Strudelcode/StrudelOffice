@@ -1,4 +1,9 @@
 
+## Implementation update — 2026-12-15 — Bounded formula evaluation
+- Recursive evaluation now tracks `CellCoord` values instead of allocating canonical address strings for every visited formula. Range evaluation uses compact coordinate lookups and no longer formats an address or clones each cell input for every member.
+- Formula chains are capped at 512 nested formula cells and parser nesting at 128 levels. Exceeding either limit returns a typed calculation-limit error instead of risking stack exhaustion.
+- Range size remains capped at 10,000 cells. These limits are defensive ceilings, not performance benchmarks; large formula workbooks still need a cancellable calculation scheduler and measured latency tests.
+
 ## Implementation update — 2026-12-15 — Incremental formula dependencies
 - Added an in-memory reverse dependency graph per worksheet. Direct references and bounded range references are expanded into dependency edges; editing a source cell walks only its dependent formula chain and removes those formula results from the cache.
 - Unrelated cached formula results remain intact. Formula edits remove old edges and install new edges. Sort and range-clear operations rebuild the graph after their bulk mutations; decode and clone rebuild disposable graph state rather than serializing it.
