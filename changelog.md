@@ -30,6 +30,11 @@
 
 # Changelog
 
+## 2026-12-15 — Performance implementation
+- Added bounded, byte-accounted shared caches and memory-estimation primitives.
+- Added byte-bounded edit history and oversized-snapshot guards across the three applications.
+- Added virtualized slide navigation and compact numeric spreadsheet cell coordinates while preserving address-based workbook files.
+
 ## Unreleased
 - Added a shared byte- and entry-bounded LRU cache with eviction accounting and a common document/undo/cache/decoded-asset memory snapshot for the three apps.
 
