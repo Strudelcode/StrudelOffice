@@ -154,3 +154,17 @@ Use stable keys and locale bundles. Keep translations separate from Rust view co
 ## 9. Architecture decisions
 
 Record major decisions under `docs/adr/` with context, decision, alternatives, consequences and date. The UI framework and file-format libraries must be validated for licensing, maintenance and real feature coverage before adoption.
+
+
+## 10. Foreground and background resource policy
+
+All three desktop applications use the same foreground lifecycle policy through the shared Rust UI crate.
+
+- Treat a window as backgrounded when its native viewport is invisible (minimized or fully occluded) or has lost focus.
+- At the first background frame, stop application update work immediately. Do not build UI trees, prepare render data, run deferred document statistics, schedule autosave/recovery timers, prefetch resources, or start optional background jobs while backgrounded.
+- Do not request periodic repaint timers while backgrounded. The native window/input event that restores focus or visibility wakes the application; the next foreground frame renders from the retained document model.
+- Keep the canonical document/workbook/presentation model and essential unsaved state resident. Do not unload or serialize/reload the active document merely because the window is minimized; that would create restore latency and risk data loss.
+- Release only disposable caches and cancellable work when those systems are introduced. Such caches must be reconstructible and bounded; background suspension must never discard user data, undo state, or unsaved edits.
+- Resume synchronously on the first foreground frame. Rebuild only invalidated/visible UI and render resources, not the whole document. No artificial resume delay or loading screen is permitted for an already-open document.
+- Background workers must observe a shared cancellation/pause signal and use bounded queues. Work that is required for data integrity (for example, an already-started atomic save) must finish safely; optional work must pause.
+- Tests must cover minimize, full occlusion, focus loss, restore, repeated transitions, dirty documents, and the absence of recurring background repaint requests.
