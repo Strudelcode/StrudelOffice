@@ -1,3 +1,6 @@
+## 2026-12-15 — Safer text export
+- Plain-text export now validates the document and uses the shared atomic file service, preventing a failed export from leaving a partially written destination.
+
 ## 2026-12-15 — Editing workflow expansion
 - Added alphabetical line sorting, duplicate-line removal and line numbering to Review cleanup tools, preserving final newline and undo history.
 
