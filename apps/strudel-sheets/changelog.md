@@ -1,3 +1,6 @@
+## 2026-12-15 — Editing workflow expansion
+- Added persistent cell formatting (font emphasis, text/fill colours, number formats), row/column sizing and visibility, range clearing/sorting and formula-aware sort keys. Expanded formula functions with MEDIAN, PRODUCT, INT and MOD.
+
 # StrudelSheets Changelog
 
 ## [Unreleased]
