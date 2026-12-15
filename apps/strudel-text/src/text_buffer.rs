@@ -48,16 +48,17 @@ pub struct TextBuffer {
     len: usize,
 }
 
-impl Default for TextBuffer { fn default() -> Self { Self::new("") } }
+impl Default for TextBuffer { fn default() -> Self { Self::new("").expect("empty text is always within the document limit") } }
 
 impl TextBuffer {
-    pub fn new(text: impl Into<String>) -> Self {
+    pub fn new(text: impl Into<String>) -> Result<Self, TextBufferError> {
         let original = text.into();
         let len = original.len();
+        if len > MAX_DOCUMENT_BYTES { return Err(TextBufferError::DocumentTooLarge); }
         let pieces = if len == 0 { Vec::new() } else {
             vec![Piece { source: Source::Original, start: 0, end: len }]
         };
-        Self { original, add: String::new(), pieces, len }
+        Ok(Self { original, add: String::new(), pieces, len })
     }
 
     pub fn len_bytes(&self) -> usize { self.len }
@@ -244,7 +245,7 @@ impl TextBuffer {
         let text = self.to_string();
         let len = text.len();
         self.original = text;
-        self.add.clear();
+        self.add = String::new();
         self.pieces.clear();
         if len > 0 { self.pieces.push(Piece { source: Source::Original, start: 0, end: len }); }
         self.len = len;
@@ -377,33 +378,33 @@ impl TextHistory {
 mod tests {
     use super::*;
     #[test] fn insert_delete_round_trip() {
-        let mut b = TextBuffer::new("Hello world");
+        let mut b = TextBuffer::new("Hello world").unwrap();
         b.insert(6, "Strudel ").unwrap();
         assert_eq!(b.to_string(), "Hello Strudel world");
         b.delete(6..14).unwrap();
         assert_eq!(b.to_string(), "Hello world");
     }
     #[test] fn replace_rejects_invalid_range_without_mutation() {
-        let mut b = TextBuffer::new("abcdef");
+        let mut b = TextBuffer::new("abcdef").unwrap();
         assert_eq!(b.replace(2..99, "x"), Err(TextBufferError::InvalidRange));
         assert_eq!(b.to_string(), "abcdef");
         b.replace(1..5, "XYZ").unwrap();
         assert_eq!(b.to_string(), "aXYZf");
     }
     #[test] fn unicode_offsets_must_be_utf8_boundaries() {
-        let mut b = TextBuffer::new("A🦀B");
+        let mut b = TextBuffer::new("A🦀B").unwrap();
         assert_eq!(b.insert(2, "x"), Err(TextBufferError::NotCharBoundary));
         b.insert(5, "✓").unwrap();
         assert_eq!(b.to_string(), "A🦀✓B");
         assert_eq!(b.char_count(), 4);
     }
     #[test] fn slices_cross_original_and_added_pieces() {
-        let mut b = TextBuffer::new("abcdef");
+        let mut b = TextBuffer::new("abcdef").unwrap();
         b.insert(3, "XYZ").unwrap();
         assert_eq!(b.slice(1..7).unwrap(), "bcXYZd");
     }
     #[test] fn line_index_survives_edits_and_compaction() {
-        let mut b = TextBuffer::new("one\ntwo\nthree");
+        let mut b = TextBuffer::new("one\ntwo\nthree").unwrap();
         b.insert(4, "inserted\n").unwrap();
         assert_eq!(b.line_count(), 4);
         assert_eq!(b.line_start(2), Some(13));
@@ -416,7 +417,7 @@ mod tests {
         assert_eq!(b.added_bytes(), 0);
     }
     #[test] fn compaction_reclaims_dead_append_history() {
-        let mut b = TextBuffer::new("a long original document");
+        let mut b = TextBuffer::new("a long original document").unwrap();
         for _ in 0..20 { b.insert(1, "x").unwrap(); b.delete(1..2).unwrap(); }
         let expected = b.to_string();
         assert!(b.added_bytes() > 0);
@@ -488,12 +489,18 @@ mod tests {
 
     #[test]
     fn history_preserves_unicode_ranges() {
-        let mut buffer = TextBuffer::new("A🦀B");
+        let mut buffer = TextBuffer::new("A🦀B").unwrap();
         let mut history = TextHistory::default();
         history.apply(&mut buffer, 1..5, "✓", 1.0).unwrap();
         assert_eq!(buffer.to_string(), "A✓B");
         history.undo(&mut buffer).unwrap();
         assert_eq!(buffer.to_string(), "A🦀B");
+    }
+ 
+    #[test]
+    fn constructor_rejects_documents_over_the_storage_limit() {
+        let oversized = "x".repeat(MAX_DOCUMENT_BYTES + 1);
+        assert_eq!(TextBuffer::new(oversized).err(), Some(TextBufferError::DocumentTooLarge));
     }
 
 }
