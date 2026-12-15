@@ -134,6 +134,8 @@ impl SlidesApp {
                 self.presentation = presentation;
                 self.undo.clear();
                 self.redo.clear();
+                self.inspector_baseline = None;
+                self.metadata_baseline = None;
                 self.current_path = Some(path.clone());
                 self.selected_object = None; self.selected_objects.clear();
                 self.dirty = false;
@@ -251,6 +253,7 @@ impl SlidesApp {
             self.inspector_baseline = None;
             self.metadata_baseline = None;
             self.selected_object = None;
+            self.selected_objects.clear();
             self.dirty = true;
         }
     }
@@ -714,6 +717,8 @@ impl eframe::App for SlidesApp {
                 self.selected_object = None;
                 self.undo.clear();
                 self.redo.clear();
+                self.inspector_baseline = None;
+                self.metadata_baseline = None;
                 self.dirty = false;
                 self.status = "New presentation".into();
             }
