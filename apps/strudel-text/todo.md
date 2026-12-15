@@ -32,7 +32,7 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [x] Add bounded undo/redo history with typing coalescing and memory budget.
 - [x] Add literal find/replace with undo support.
 - [x] Add platform-aware save/open/new/find keyboard shortcuts.
-- [x] Add undoable whole-document case conversion and whitespace cleanup tools.
+- [x] Add undoable whole-document case conversion and whitespace cleanup tools.\n- [x] Add alphabetical line sorting, duplicate-line removal and line numbering with final-newline preservation.
 - [x] Add paragraph, non-whitespace character and estimated reading-time statistics.
 - [ ] Add independent cursor and selection model.
 - [ ] Add keyboard navigation, selection, clipboard and multi-cursor-safe editing commands.
@@ -74,3 +74,4 @@ Follow this order. StrudelText must first start reliably, load its resources and
 
 ## Acceptance rule
 A task is complete only when it works in the running app, persists through save/reopen, has en/de/it strings where user-facing, handles errors and has automated regression coverage.
+\n## Additional implementation in the current development branch (verification pending)\n- Added A–Z line sorting, duplicate-line removal and line numbering to the Review cleanup tools. These operations use the existing bounded undo/history path.\n
