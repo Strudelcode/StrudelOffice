@@ -458,7 +458,7 @@ impl Workbook {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, WorkbookError> {
-        let workbook: Self = serde_json::from_slice(bytes).map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
+        let mut workbook: Self = serde_json::from_slice(bytes).map_err(|error| WorkbookError::InvalidData(error.to_string()))?;
         if workbook.format_version != WORKBOOK_FORMAT_VERSION {
             return Err(WorkbookError::UnsupportedVersion(workbook.format_version));
         }
@@ -496,6 +496,9 @@ impl Workbook {
                     }
                 }
             }
+        }
+        for sheet in &mut workbook.sheets {
+            sheet.rebuild_dependency_graph();
         }
         Ok(workbook)
     }
@@ -1009,6 +1012,53 @@ mod tests {
         let restored = Workbook::decode(&workbook.encode().unwrap()).unwrap();
         assert!(restored.active_sheet().formula_cache.borrow().is_empty());
         assert_eq!(restored, workbook);
+    }
+
+    #[test]
+    fn dependency_graph_invalidates_only_transitive_formula_dependants() {
+        let mut sheet = Worksheet::new("Dependencies");
+        sheet.set("A1", CellInput::Number(2.0)).unwrap();
+        sheet.set("Z1", CellInput::Number(9.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1*2".into())).unwrap();
+        sheet.set("C1", CellInput::Formula("=B1+1".into())).unwrap();
+        sheet.set("D1", CellInput::Formula("=Z1+1".into())).unwrap();
+
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(5.0));
+        assert_eq!(sheet.value("D1").unwrap(), CellValue::Number(10.0));
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 3 }));
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 4 }));
+
+        sheet.set("A1", CellInput::Number(5.0)).unwrap();
+        assert!(!sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+        assert!(!sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 3 }));
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 4 }));
+        assert_eq!(sheet.value("C1").unwrap(), CellValue::Number(11.0));
+        assert_eq!(sheet.value("D1").unwrap(), CellValue::Number(10.0));
+    }
+
+    #[test]
+    fn dependency_graph_expands_bounded_range_references() {
+        let mut sheet = Worksheet::new("Range dependencies");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("A2", CellInput::Number(2.0)).unwrap();
+        sheet.set("A3", CellInput::Number(3.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(6.0));
+        assert!(sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+        sheet.set("A2", CellInput::Number(20.0)).unwrap();
+        assert!(!sheet.formula_cache.borrow().contains_key(&CellCoord { row: 1, column: 2 }));
+        assert_eq!(sheet.value("B1").unwrap(), CellValue::Number(24.0));
+    }
+
+    #[test]
+    fn dependency_graph_is_rebuilt_after_workbook_decode() {
+        let mut workbook = Workbook::default();
+        workbook.active_sheet_mut().set("A1", CellInput::Number(2.0)).unwrap();
+        workbook.active_sheet_mut().set("B1", CellInput::Formula("=A1+1".into())).unwrap();
+        let mut restored = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        assert_eq!(restored.active_sheet().value("B1").unwrap(), CellValue::Number(3.0));
+        restored.active_sheet_mut().set("A1", CellInput::Number(8.0)).unwrap();
+        assert_eq!(restored.active_sheet().value("B1").unwrap(), CellValue::Number(9.0));
     }
 
     #[test]
