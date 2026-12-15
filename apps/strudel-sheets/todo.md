@@ -37,7 +37,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add logical, text, date/time and lookup functions; common math/statistical functions SUM, AVERAGE, MIN, MAX, COUNT, MEDIAN, PRODUCT, ABS, INT, MOD, ROUND, SQRT and POWER are implemented with regression tests pending.
 - [x] Add number formats, text/fill colours and basic font emphasis.\n- [ ] Add borders, alignment and conditional formatting.
 - [ ] Add row/column operations and freeze panes (multiple-sheet add, rename and removal controls are implemented; verification pending).
-- [x] Add bounded stable range sorting by numeric, text or evaluated formula values.\n- [ ] Add filter views, tables, named ranges and data validation.
+- [x] Add bounded stable range sorting by numeric, text or evaluated formula values; update relative row references when formulas move.\n- [ ] Add filter views, tables, named ranges and data validation.
 - [ ] Verify CSV import/export tests; implement XLSX/ODS support.
 - [ ] Charts, print setup and PDF export.
 
