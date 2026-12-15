@@ -427,11 +427,27 @@ mod tests {
     }
 
     #[test]
-    fn presentation_rejects_aggregate_text_over_budget() {
+    fn presentation_rejects_aggregate_text_over_budget_across_slides() {
         let mut presentation = Presentation::default();
-        presentation.title = "x".repeat(MAX_TOTAL_PRESENTATION_TEXT_BYTES / 2);
-        presentation.slides[0].notes = "y".repeat(MAX_TOTAL_PRESENTATION_TEXT_BYTES / 2);
-        presentation.slides[0].title = "z".repeat(1);
+        presentation.slides.clear();
+        for slide_id in 1..=5 {
+            let mut slide = Slide::blank(slide_id);
+            slide.notes = "n".repeat(900_000);
+            for object_id in 1..=3 {
+                slide.objects.push(PositionedObject {
+                    id: object_id,
+                    bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+                    object: SlideObject::TextBox {
+                        text: "x".repeat(MAX_OBJECT_TEXT_BYTES),
+                        font_size: 12.0,
+                        bold: false,
+                        italic: false,
+                    },
+                });
+            }
+            presentation.slides.push(slide);
+        }
+        presentation.next_slide_id = 6;
         assert_eq!(presentation.validate(), Err(PresentationError::ResourceLimit));
     }
 
