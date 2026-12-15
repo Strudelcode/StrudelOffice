@@ -1,3 +1,9 @@
+## 2026-12-15 — Local application test readiness
+- Added a repository-pinned stable Rust toolchain profile with rustfmt and Clippy components.
+- Added PowerShell launch/build and full local validation scripts, plus POSIX shell equivalents.
+- Added platform prerequisites and practical smoke-test scenarios for all three apps in `docs/LOCAL_TESTING.md`; linked the guide from the README and German handbook.
+- Scripts run Cargo locally and do not invoke GitHub Actions. No build or test has been executed in this environment.
+
 ## 2026-12-15 — StrudelSheets worksheet integrity
 - Fixed a model-level gap where replacing a worksheet could introduce a case-insensitive duplicate name. Rejected replacements are atomic; regression coverage added but not executed.
 
