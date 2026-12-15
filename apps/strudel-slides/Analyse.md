@@ -1,4 +1,6 @@
 
+- Repeated edits to the same object/slide metadata are coalesced in place; the first before-state is retained while only the latest after-state is replaced. This bounds history growth during typing and slider drags.
+
 ## Implementation update — 2026-12-15 — Compact history deltas
 - Object inspector edits now store only before/after state for the edited object instead of cloning the entire presentation. Slide title/background/speaker-note/page-size edits store a small metadata delta instead of cloning a full slide (including all its objects).
 - The UI keeps one baseline for the currently selected object and slide. It refreshes that baseline only when selection changes or an edit is committed, avoiding large object/slide clones on every frame.
