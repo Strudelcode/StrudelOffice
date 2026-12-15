@@ -47,3 +47,10 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added paragraph count, non-whitespace character count and estimated reading time to the status bar.
 - Added size-bounded TXT/Markdown import and a self-contained HTML export with escaped content and document typography.
 - Kept imported Markdown as an unsaved text document instead of treating its source path as a native .stext file.
+
+
+## 2026-12-15 — Event-driven recovery and idle repaint
+- Recovery snapshots are now pending-work driven: after typing/edits pause, write one atomic copy and clear the pending flag. No repeated disk writes occur until the next edit.
+- Failed recovery writes back off for 10 seconds; undo and redo also schedule a recovery snapshot.
+- Removed the continuous 150 ms repaint loop caused by the persistent dirty flag. Repaints are requested only while history, statistics or recovery work is pending.
+- Added regression coverage for one-write-per-edit-burst and failed-write backoff. Tests are authored, not executed.
