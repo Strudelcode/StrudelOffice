@@ -163,13 +163,24 @@ impl Worksheet {
             };
             if ascending || matches!((a,b),(SortKey::Blank,_)|(_,SortKey::Blank)) { order } else { order.reverse() }
         });
+        let mut reordered=Vec::with_capacity(rows.len());
+        for (row_offset,(mut cells,_,old_row)) in rows.into_iter().enumerate() {
+            let new_row=first_row+row_offset as u32;
+            let delta=new_row as i64-old_row as i64;
+            for cell in cells.iter_mut().flatten() {
+                if let CellInput::Formula(formula)=&cell.input {
+                    cell.input=CellInput::Formula(shift_formula_rows(formula,delta)?);
+                }
+            }
+            reordered.push((new_row,cells));
+        }
         for row in first_row..=last_row { for column in first_col..=last_col {
             self.cells.remove(&format!("{}{}",column_label(column),row));
         }}
-        for (row_offset,(cells,_)) in rows.into_iter().enumerate() {
+        for (row,cells) in reordered {
             for (column_offset,cell) in cells.into_iter().enumerate() {
                 if let Some(cell)=cell {
-                    self.cells.insert(format!("{}{}",column_label(first_col+column_offset as u32),first_row+row_offset as u32),cell);
+                    self.cells.insert(format!("{}{}",column_label(first_col+column_offset as u32),row),cell);
                 }
             }
         }
