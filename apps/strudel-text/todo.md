@@ -105,3 +105,11 @@ A task is complete only when it works in the running app, persists through save/
 ## Background resource policy
 - [x] Use the shared foreground lifecycle gate: skip app update work while minimized, fully occluded or unfocused, without unloading the active document model.
 - [ ] Add per-app cache eviction and cancellable worker pause/resume when those subsystems are introduced; keep restore immediate and preserve unsaved state.
+
+
+## Idle CPU and recovery follow-up — 2026-12-15
+- [x] Remove the permanent 150 ms repaint loop for any dirty document.
+- [x] Write recovery only once after a changed edit burst; do not periodically rewrite an unchanged recovery file.
+- [x] Back off failed recovery writes for 10 seconds instead of retrying every repaint.
+- [x] Schedule recovery after undo/redo as well as direct edits.
+- [ ] Run recovery lifecycle tests and profile idle CPU on Windows/Linux/macOS.
