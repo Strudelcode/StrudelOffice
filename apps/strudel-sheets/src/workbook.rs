@@ -134,7 +134,7 @@ impl Worksheet {
         let (r2,c2)=split_address(&normalize_address(end)?)?;
         let (first_row,last_row)=(r1.min(r2),r1.max(r2));
         let (first_col,last_col)=(c1.min(c2),c1.max(c2));
-        if key_column<first_col || key_column>last_col || last_row-first_row>9_999 { return Err(FormulaError::InvalidRange); }
+        if key_column<first_col || key_column>last_col || (last_row-first_row+1).saturating_mul(last_col-first_col+1)>10_000 { return Err(FormulaError::InvalidRange); }
         let mut rows=Vec::with_capacity((last_row-first_row+1) as usize);
         for row in first_row..=last_row {
             let address=format!("{}{}",column_label(key_column),row);
