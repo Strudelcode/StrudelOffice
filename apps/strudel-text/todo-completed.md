@@ -57,3 +57,7 @@
 - Removed one unnecessary initial document clone by moving the document into the live editor and retaining only the baseline undo snapshot.
 - Undo history estimates now use owned string capacities rather than string lengths.
 - Added a lightweight model-memory estimate to the status bar; this estimate is not process RSS.
+
+## 2026-12-15 — Streaming export and decode safety
+- [x] Enforce the 25 MiB document limit in direct decode calls.
+- [x] Stream escaped HTML to an atomic temporary file using an 8 KiB buffer.
