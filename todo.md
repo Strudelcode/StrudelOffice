@@ -263,3 +263,10 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Bound individual spreadsheet text cells to 1 MiB and aggregate cell/formula text to 16 MiB per workbook; enforce before interactive mutation and during decode/import.
 - [x] Bound worksheet names to 255 bytes, workbook names to 4 KiB, and dimension/visibility metadata to 100,000 entries per sheet and 250,000 per workbook.
 - [x] Route CSV worksheet replacement and row/column dimension/visibility edits through workbook-wide resource validation.
+
+
+## 2026-12-15 — Additional editing-engine foundations
+- [x] Add a bounded UTF-8-safe piece-table storage engine for StrudelText, with explicit compaction and range/line operations.
+- [x] Add a uniform-grid broad-phase spatial index foundation for StrudelSlides, including bounded large-object/query fallbacks.
+- [ ] Integrate both engines into the live editors with revision-aware invalidation, selection/undo integration and measured performance gates.
+- [ ] Continue the Phase 0 startup/build gate before treating the applications as production-ready.

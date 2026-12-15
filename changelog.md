@@ -1,3 +1,8 @@
+## 2026-12-15
+- Added a bounded piece-table text storage engine foundation for StrudelText with UTF-8-safe editing ranges and explicit compaction.
+- Added a uniform-grid spatial-index foundation for StrudelSlides with stable paint-order query results and bounded fallbacks.
+- Regression tests are authored but not executed; live-editor integration and profiling remain open.
+
 ## 2026-12-15 — Local application test readiness
 - Added a repository-pinned stable Rust toolchain profile with rustfmt and Clippy components.
 - Added PowerShell launch/build and full local validation scripts, plus POSIX shell equivalents.

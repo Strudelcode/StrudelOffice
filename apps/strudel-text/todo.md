@@ -119,3 +119,10 @@ A task is complete only when it works in the running app, persists through save/
 - [x] Back off failed recovery writes for 10 seconds instead of retrying every repaint.
 - [x] Schedule recovery after undo/redo as well as direct edits.
 - [ ] Run recovery lifecycle tests and profile idle CPU on Windows/Linux/macOS.
+
+
+## 2026-12-15 — Chunked text storage foundation
+- [x] Add a bounded append-only piece-table engine with UTF-8-safe byte ranges, insert/delete/replace/slice, line indexing and explicit compaction.
+- [x] Bound document bytes, append-buffer bytes and piece count; avoid implicit full-document compaction during typing.
+- [ ] Integrate the piece table with the editor cursor/selection and command-based undo model; do not mark the editor migration complete until the UI no longer owns a duplicate String.
+- [ ] Add typing/selection latency and memory benchmarks against 100-page and 500-page fixtures.

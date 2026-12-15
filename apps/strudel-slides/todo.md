@@ -147,3 +147,10 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Skip slide objects that do not intersect the current UI clip rectangle before creating interactions or painting.
 - [x] Avoid formatting/allocating a new image placeholder String on each render frame.
 - [ ] Add a persistent spatial index and benchmark large slides; clip culling still scans the active slide object list.
+
+
+## 2026-12-15 — Spatial-index foundation
+- [x] Add a bounded uniform-grid broad-phase index that stores object indices, preserves paint order and handles very large objects and viewports safely.
+- [x] Add stale-index object-count fallback and deterministic query tests.
+- [ ] Integrate a revision-invalidated index into the live slide editor; current rendering still uses its existing clip scan until all object mutations invalidate the cache.
+- [ ] Benchmark 1,000 / 5,000 / 10,000 objects per slide and compare query time and retained index memory.
