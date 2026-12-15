@@ -1246,6 +1246,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn line_tools_sort_deduplicate_and_number_without_losing_final_newline() {
+        let mut app = StrudelTextApp::default();
+        app.document.body = "pear\\napple\\nPear\\n".into();
+        assert!(app.apply_text_cleanup(TextCleanup::SortLines, 1.0));
+        assert_eq!(app.document.body, "apple\\nPear\\npear\\n");
+        app.document.body = "one\\ntwo\\none\\n".into();
+        assert!(app.apply_text_cleanup(TextCleanup::RemoveDuplicateLines, 2.0));
+        assert_eq!(app.document.body, "one\\ntwo\\n");
+        assert!(app.apply_text_cleanup(TextCleanup::NumberLines, 3.0));
+        assert_eq!(app.document.body, "1. one\\n2. two\\n");
+    }
+
+    #[test]
     fn recovery_autosave_round_trips_and_can_be_discarded() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let recovery = directory.path().join("recovery.stext");
