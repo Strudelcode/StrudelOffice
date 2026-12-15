@@ -25,6 +25,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add GUI smoke test for the main window.
 
 ## Phase 1 — Presentation lifecycle and safety
+- [x] Apply the 50 MiB presentation cap during file reading, before allocating the serialized payload; retain the decoder guard for direct callers.
+
 - [x] Enforce the 1,000-slide ceiling on the interactive Add Slide command and report a typed resource-limit error instead of growing the model without bound.
 
 - [x] Implement versioned presentation and slide data models with validated serialization.
