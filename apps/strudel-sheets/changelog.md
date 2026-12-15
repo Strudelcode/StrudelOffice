@@ -43,3 +43,10 @@
 - Added a visible list of supported formula functions and bounded formula input and workbook cell-address validation.
 - Made the 12 × 40 grid viewport follow the selected cell's row/column block, so the address box can navigate to distant cells without rendering the entire workbook.
 - Formula-bar and cell-address edits now commit when focus changes; formula content refreshes when switching worksheets.
+
+
+## 2026-12-15 — Workbook resource limits and sparse formatting
+- Added a 64 MiB workbook input/output ceiling, enforced before direct JSON decode and before file contents are allocated by the bounded reader.
+- Added limits for worksheet count, per-sheet and total populated cells, and per-sheet row/column metadata. Mutation and format paths enforce the per-sheet cell limit before changing state.
+- Setting a cell to default formatting no longer allocates a blank cell; clearing formatting removes blank style-only entries.
+- Added tests for direct decode limits, sparse default formatting and cell-cap rejection. Tests are not yet executed.
