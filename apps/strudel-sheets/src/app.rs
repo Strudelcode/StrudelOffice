@@ -462,7 +462,9 @@ impl eframe::App for SheetsApp {
                 egui::Grid::new("spreadsheet_grid").striped(true).min_col_width(92.0).show(ui, |ui| {
                     ui.label("");
                     for column in first_column..=last_column {
-                        ui.label(egui::RichText::new(column_name(column)).strong().color(accent));
+                        if !self.workbook.active_sheet().is_column_hidden(column) {
+                            ui.label(egui::RichText::new(column_name(column)).strong().color(accent));
+                        }
                     }
                     ui.end_row();
                     for row in first_row..=last_row {
