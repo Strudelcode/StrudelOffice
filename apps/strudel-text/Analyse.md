@@ -96,3 +96,21 @@ Still not implemented: range-based rich-text formatting and named styles; true m
 ## 8. Definition of done
 
 A feature is complete only when it is connected to the running app, stored in the model, survives save/reopen, supports undo/redo where relevant, has all three translations, automated tests, offline verification and documented compatibility behavior. Update README, changelog, TODO and completed TODO together.
+
+
+## Mandatory low-memory implementation contract
+
+The product must be a full word processor without Word-like idle memory overhead. The shared suite targets apply: empty app at or below 100 MiB private working set and opening a blank document at or below 20 MiB incremental allocation, subject to reproducible platform measurement.
+
+Implementation requirements:
+- Replace the prototype contiguous String editor with a rope/piece table or equivalent chunked buffer. An insertion/deletion must not copy the whole document.
+- Use compact edit operations for undo/redo; never retain repeated full-document snapshots for normal typing.
+- Maintain incremental paragraph, word and character counters; update only affected regions.
+- Layout and paginate incrementally. A local edit invalidates only the affected paragraph/page range and downstream pages whose geometry actually changes.
+- Render visible pages and a small overscan window only. Keep page layout metadata compact; do not instantiate widgets for every line/page in a long document.
+- Keep document semantics separate from page/layout/render caches. Cache entries are disposable, revision-keyed and byte-bounded.
+- Load fonts, proofing dictionaries, images and optional panes lazily. Decode images only at required display resolution and bound decoded pixels.
+- Run import/export, pagination of large documents and spell checking off the UI thread with cancellation and bounded queues.
+- Ensure closing a document releases its model and trims its caches; opening a blank page must not preload a complete font/document resource graph.
+
+Performance release gates: benchmark empty app, blank page, 1/100/500-page files, image-heavy documents, typing, scrolling, find/replace, save and close/release. Record peak and idle RAM, allocations per edit, p95/p99 interaction latency and idle CPU. The current String + multiline TextEdit prototype does not yet meet or prove these targets.
