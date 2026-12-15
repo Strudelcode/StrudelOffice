@@ -11,6 +11,7 @@ pub const MAX_SHEET_METADATA_ENTRIES: usize = 100_000;
 pub const MAX_CELL_TEXT_BYTES: usize = 1 * 1024 * 1024;
 pub const MAX_TOTAL_CELL_TEXT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SHEET_NAME_BYTES: usize = 255;
+pub const MAX_TOTAL_SHEET_METADATA_ENTRIES: usize = 250_000;
 pub const MAX_WORKBOOK_NAME_BYTES: usize = 4_096;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,23 +249,31 @@ impl Worksheet {
         }
         Ok(())
     }
+    fn metadata_entries(&self) -> usize {
+        self.row_heights.len().saturating_add(self.column_widths.len())
+            .saturating_add(self.hidden_rows.len()).saturating_add(self.hidden_columns.len())
+    }
     pub fn set_row_height(&mut self, row: u32, points: f32) -> Result<(), FormulaError> {
         if row == 0 || row > 1_000_000 || !points.is_finite() || !(8.0..=240.0).contains(&points) { return Err(FormulaError::InvalidDimension); }
+        if !self.row_heights.contains_key(&row) && self.metadata_entries() >= MAX_SHEET_METADATA_ENTRIES { return Err(FormulaError::ResourceLimit); }
         self.row_heights.insert(row, points); Ok(())
     }
     pub fn row_height(&self, row: u32) -> Option<f32> { self.row_heights.get(&row).copied() }
     pub fn set_column_width(&mut self, column: u32, points: f32) -> Result<(), FormulaError> {
         if column == 0 || column > 16_384 || !points.is_finite() || !(24.0..=600.0).contains(&points) { return Err(FormulaError::InvalidDimension); }
+        if !self.column_widths.contains_key(&column) && self.metadata_entries() >= MAX_SHEET_METADATA_ENTRIES { return Err(FormulaError::ResourceLimit); }
         self.column_widths.insert(column, points); Ok(())
     }
     pub fn column_width(&self, column: u32) -> Option<f32> { self.column_widths.get(&column).copied() }
     pub fn set_row_hidden(&mut self, row: u32, hidden: bool) -> Result<(), FormulaError> {
         if row == 0 || row > 1_000_000 { return Err(FormulaError::InvalidReference); }
+        if hidden && !self.hidden_rows.contains(&row) && self.metadata_entries() >= MAX_SHEET_METADATA_ENTRIES { return Err(FormulaError::ResourceLimit); }
         if hidden { self.hidden_rows.insert(row); } else { self.hidden_rows.remove(&row); } Ok(())
     }
     pub fn is_row_hidden(&self, row: u32) -> bool { self.hidden_rows.contains(&row) }
     pub fn set_column_hidden(&mut self, column: u32, hidden: bool) -> Result<(), FormulaError> {
         if column == 0 || column > 16_384 { return Err(FormulaError::InvalidReference); }
+        if hidden && !self.hidden_columns.contains(&column) && self.metadata_entries() >= MAX_SHEET_METADATA_ENTRIES { return Err(FormulaError::ResourceLimit); }
         if hidden { self.hidden_columns.insert(column); } else { self.hidden_columns.remove(&column); } Ok(())
     }
     pub fn is_column_hidden(&self, column: u32) -> bool { self.hidden_columns.contains(&column) }
@@ -534,6 +543,12 @@ impl Workbook {
         if other_cells.saturating_add(sheet.cells.len()) > MAX_TOTAL_POPULATED_CELLS {
             return Err(FormulaError::ResourceLimit);
         }
+        let other_metadata = self.sheets.iter().enumerate()
+            .filter(|(sheet_index, _)| *sheet_index != index)
+            .map(|(_, item)| item.metadata_entries()).sum::<usize>();
+        if other_metadata.saturating_add(sheet.metadata_entries()) > MAX_TOTAL_SHEET_METADATA_ENTRIES {
+            return Err(FormulaError::ResourceLimit);
+        }
         let other_text = self.sheets.iter().enumerate()
             .filter(|(sheet_index, _)| *sheet_index != index)
             .flat_map(|(_, item)| item.cells.values())
@@ -575,6 +590,42 @@ impl Workbook {
 
     pub fn active_sheet(&self) -> &Worksheet { &self.sheets[self.active_sheet] }
     pub fn active_sheet_mut(&mut self) -> &mut Worksheet { &mut self.sheets[self.active_sheet] }
+
+    fn total_metadata_entries(&self) -> usize {
+        self.sheets.iter().map(Worksheet::metadata_entries).sum()
+    }
+
+    pub fn set_row_height(&mut self, sheet_index: usize, row: u32, points: f32) -> Result<(), FormulaError> {
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        if !sheet.row_heights.contains_key(&row) && self.total_metadata_entries() >= MAX_TOTAL_SHEET_METADATA_ENTRIES {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[sheet_index].set_row_height(row, points)
+    }
+
+    pub fn set_column_width(&mut self, sheet_index: usize, column: u32, points: f32) -> Result<(), FormulaError> {
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        if !sheet.column_widths.contains_key(&column) && self.total_metadata_entries() >= MAX_TOTAL_SHEET_METADATA_ENTRIES {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[sheet_index].set_column_width(column, points)
+    }
+
+    pub fn set_row_hidden(&mut self, sheet_index: usize, row: u32, hidden: bool) -> Result<(), FormulaError> {
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        if hidden && !sheet.hidden_rows.contains(&row) && self.total_metadata_entries() >= MAX_TOTAL_SHEET_METADATA_ENTRIES {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[sheet_index].set_row_hidden(row, hidden)
+    }
+
+    pub fn set_column_hidden(&mut self, sheet_index: usize, column: u32, hidden: bool) -> Result<(), FormulaError> {
+        let sheet = self.sheets.get(sheet_index).ok_or(FormulaError::SheetNotFound)?;
+        if hidden && !sheet.hidden_columns.contains(&column) && self.total_metadata_entries() >= MAX_TOTAL_SHEET_METADATA_ENTRIES {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.sheets[sheet_index].set_column_hidden(column, hidden)
+    }
 
     /// Applies a single cell mutation while enforcing the workbook-wide sparse
     /// cell ceiling, not just the active worksheet's local ceiling.
@@ -683,13 +734,16 @@ impl Workbook {
         if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
         let mut total_cells = 0usize;
         let mut total_text_bytes = 0usize;
+        let mut total_metadata_entries = 0usize;
         let mut names = HashSet::new();
         if workbook.sheets.iter().any(|sheet| sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES || !names.insert(sheet.name.to_lowercase())) {
             return Err(WorkbookError::InvalidData("worksheet names must be non-empty and unique".into()));
         }
         for sheet in &workbook.sheets {
             total_cells = total_cells.saturating_add(sheet.cells.len());
-            if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET
+            total_metadata_entries = total_metadata_entries.saturating_add(sheet.metadata_entries());
+            if total_metadata_entries > MAX_TOTAL_SHEET_METADATA_ENTRIES
+                || sheet.cells.len() > MAX_CELLS_PER_WORKSHEET
                 || total_cells > MAX_TOTAL_POPULATED_CELLS
                 || sheet.row_heights.len().saturating_add(sheet.column_widths.len())
                     .saturating_add(sheet.hidden_rows.len()).saturating_add(sheet.hidden_columns.len())
