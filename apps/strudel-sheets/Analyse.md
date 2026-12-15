@@ -101,3 +101,11 @@ Performance release gates: benchmark blank workbook, million-row sparse sheet, 1
 - Spreadsheet clipboard paste no longer calls the single-cell setter repeatedly. `Worksheet::set_many` first parses/validates every target and input, then applies changed cells, updates dependency edges and invalidates the union of transitive dependants in one graph walk.
 - This avoids repeated graph traversal when a pasted range contains many upstream inputs. TSV payloads are capped at 4 MiB before parsing, and the existing 10,000-cell range cap still applies.
 - The operation is validation-atomic: invalid input leaves the worksheet unchanged. Undo remains cell-delta based, with a single bounded history-trim pass after paste.
+
+
+## Implementation update — 2026-12-15 — Workbook resource limits
+- Workbook reads use the shared bounded reader with a 64 MiB ceiling; direct decode and save enforce the same payload cap.
+- Validation bounds worksheets to 256, populated cells to 250,000 per sheet and 500,000 per workbook, and row/column dimension/visibility metadata to 100,000 entries per sheet.
+- Interactive single-cell writes, TSV batches, undo/redo and formatting-only cells use workbook-level capacity checks; the worksheet retains its own local limit as a second guard.
+- Default formatting does not allocate empty cells. Batch capacity accounting includes cells removed by the same batch.
+- These are resource ceilings, not proof of the RAM target. Large-workbook benchmarks and compiled test runs remain required.
