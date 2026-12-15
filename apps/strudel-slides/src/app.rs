@@ -102,10 +102,17 @@ impl SlidesApp {
         }
     }
 
+    const HISTORY_MAX_BYTES: usize = 64 * 1024 * 1024;
+    const HISTORY_MAX_STEPS: usize = 50;
+
     fn checkpoint(&mut self) {
         self.undo.push(self.presentation.clone());
-        if self.undo.len() > 50 { self.undo.remove(0); }
         self.redo.clear();
+        let mut retained = self.undo.iter().map(Presentation::estimated_heap_bytes).sum::<usize>();
+        while self.undo.len() > 1 && (self.undo.len() > Self::HISTORY_MAX_STEPS || retained > Self::HISTORY_MAX_BYTES) {
+            let removed = self.undo.remove(0);
+            retained = retained.saturating_sub(removed.estimated_heap_bytes());
+        }
     }
 
     fn undo_edit(&mut self) {
@@ -564,6 +571,10 @@ impl eframe::App for SlidesApp {
                 ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
                 ui.separator();
                 ui.label("Offline · Local file");
+                ui.separator();
+                ui.label(format!("Model ~{} KiB", self.presentation.estimated_heap_bytes() / 1024));
+                ui.separator();
+                ui.label(format!("Undo {} / 50", self.undo.len()));
             });
         });
     }
