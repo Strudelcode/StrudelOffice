@@ -217,3 +217,7 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Execute the new regression tests on a Rust toolchain; no CI workflow should be started without approval.
 
 - [x] Enforce the workbook-wide populated-cell ceiling through the actual StrudelSheets single-cell, paste, undo/redo and formatting UI paths, including atomic net-growth accounting for batches that also clear cells.
+
+- [x] Bound individual spreadsheet text cells to 1 MiB and aggregate cell/formula text to 16 MiB per workbook; enforce before interactive mutation and during decode/import.
+- [x] Bound worksheet names to 255 bytes, workbook names to 4 KiB, and dimension/visibility metadata to 100,000 entries per sheet and 250,000 per workbook.
+- [x] Route CSV worksheet replacement and row/column dimension/visibility edits through workbook-wide resource validation.
