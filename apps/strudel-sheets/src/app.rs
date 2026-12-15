@@ -1,4 +1,4 @@
-use crate::workbook::{CellInput, CellValue, FormulaError, Workbook};
+use crate::workbook::{CellFormat, CellInput, CellValue, FormulaError, NumberFormat, Workbook};
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -251,7 +251,7 @@ impl SheetsApp {
 
     fn cell_value_label(&self) -> String {
         match self.workbook.active_sheet().value(&self.address()) {
-            Ok(CellValue::Number(value)) => format_number(value),
+            Ok(CellValue::Number(value)) => {\n                let format = self.workbook.active_sheet().format(&self.address()).unwrap_or_default().number_format;\n                format_cell_number(value, format)\n            },
             Ok(CellValue::Text(value)) => value,
             Err(FormulaError::DivisionByZero) => "#DIV/0!".into(),
             Err(FormulaError::CircularReference) => "#CIRCULAR!".into(),
@@ -391,6 +391,53 @@ impl eframe::App for SheetsApp {
                 ui.label(egui::RichText::new(self.cell_value_label()).color(accent).strong());
             });
             ui.label(egui::RichText::new("Functions: SUM · AVERAGE · MIN · MAX · COUNT · ABS · ROUND · SQRT · POWER").weak().small());
+            let selected_address = self.address();
+            let mut cell_format = self.workbook.active_sheet().format(&selected_address).unwrap_or_default();
+            let mut style_changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("Cell format").strong().small());
+                style_changed |= ui.checkbox(&mut cell_format.bold, "Bold").changed();
+                style_changed |= ui.checkbox(&mut cell_format.italic, "Italic").changed();
+                style_changed |= ui.checkbox(&mut cell_format.underline, "Underline").changed();
+                egui::ComboBox::from_id_salt("cell_number_format")
+                    .selected_text(match cell_format.number_format {
+                        NumberFormat::General => "General", NumberFormat::Integer => "Integer",
+                        NumberFormat::Decimal2 => "2 decimals", NumberFormat::Percent => "Percent",
+                        NumberFormat::Currency => "Currency",
+                    })
+                    .show_ui(ui, |ui| {
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::General, "General").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Integer, "Integer").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Decimal2, "2 decimals").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Percent, "Percent").changed();
+                        style_changed |= ui.selectable_value(&mut cell_format.number_format, NumberFormat::Currency, "Currency").changed();
+                    });
+                if style_changed {
+                    if let Err(error) = self.workbook.active_sheet_mut().set_format(&selected_address, cell_format) {
+                        self.status = error.to_string();
+                    } else { self.dirty = true; self.status = format!("Formatting applied to {selected_address}"); }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let row = self.selected_cell.0;
+                let column = self.selected_cell.1;
+                let mut row_height = self.workbook.active_sheet().row_height(row).unwrap_or(24.0);
+                let mut column_width = self.workbook.active_sheet().column_width(column).unwrap_or(92.0);
+                let mut row_hidden = self.workbook.active_sheet().is_row_hidden(row);
+                let mut column_hidden = self.workbook.active_sheet().is_column_hidden(column);
+                if ui.add(egui::Slider::new(&mut row_height, 8.0..=80.0).text(format!("Row {row} height"))).changed() {
+                    let _ = self.workbook.active_sheet_mut().set_row_height(row, row_height); self.dirty = true;
+                }
+                if ui.add(egui::Slider::new(&mut column_width, 40.0..=260.0).text(format!("Column {} width", column_name(column)))).changed() {
+                    let _ = self.workbook.active_sheet_mut().set_column_width(column, column_width); self.dirty = true;
+                }
+                if ui.checkbox(&mut row_hidden, "Hide row").changed() {
+                    let _ = self.workbook.active_sheet_mut().set_row_hidden(row, row_hidden); self.dirty = true;
+                }
+                if ui.checkbox(&mut column_hidden, "Hide column").changed() {
+                    let _ = self.workbook.active_sheet_mut().set_column_hidden(column, column_hidden); self.dirty = true;
+                }
+            });
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -542,7 +589,7 @@ fn column_name(mut column: u32) -> String {
     name
 }
 fn cell_address(row: u32, column: u32) -> String { format!("{}{}", column_name(column), row) }
-fn format_number(value: f64) -> String {
+fn format_cell_number(value: f64, format: NumberFormat) -> String {\n    match format {\n        NumberFormat::General => format_number(value),\n        NumberFormat::Integer => format!("{value:.0}"),\n        NumberFormat::Decimal2 => format!("{value:.2}"),\n        NumberFormat::Percent => format!("{:.2}%", value * 100.0),\n        NumberFormat::Currency => format!("€{value:.2}"),\n    }\n}\n\nfn format_number(value: f64) -> String {
     if value.fract() == 0.0 { format!("{value:.0}") } else { value.to_string() }
 }
 
