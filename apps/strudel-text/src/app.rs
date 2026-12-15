@@ -393,6 +393,7 @@ impl StrudelTextApp {
             self.counts = DocumentCounts::from_document(&self.document);
             self.counts_dirty = false;
             self.dirty = true;
+            self.recovery_pending = true;
         }
     }
 
@@ -1420,8 +1421,10 @@ mod tests {
 
         app.undo();
         assert_eq!(app.document.body, "First version");
+        assert!(app.recovery_pending, "undo must schedule a recovery copy");
         app.redo();
         assert_eq!(app.document.body, "Second version");
+        assert!(app.recovery_pending, "redo must schedule a recovery copy");
     }
 
     #[test]
