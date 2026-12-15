@@ -672,6 +672,9 @@ impl StrudelTextApp {
 
 impl eframe::App for StrudelTextApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if office_ui::should_suspend_background_work(ctx) {
+            return;
+        }
         if self.persisted_locale != self.locale {
             self.settings.language = match self.locale {
                 Locale::English => Language::English,
