@@ -106,9 +106,15 @@ impl SlidesApp {
     const HISTORY_MAX_STEPS: usize = 50;
 
     fn checkpoint(&mut self) {
+        let snapshot_cost = self.presentation.estimated_heap_bytes();
+        if snapshot_cost > Self::HISTORY_MAX_BYTES {
+            self.redo.clear();
+            self.status = "Undo snapshot skipped: presentation exceeds the history memory budget".into();
+            return;
+        }
         self.undo.push(self.presentation.clone());
         self.redo.clear();
-        let mut retained = self.undo.iter().map(Presentation::estimated_heap_bytes).sum::<usize>();
+        let mut retained = self.undo.iter().map(Presentation::estimated_heap_bytes).fold(0usize, usize::saturating_add);
         while self.undo.len() > 1 && (self.undo.len() > Self::HISTORY_MAX_STEPS || retained > Self::HISTORY_MAX_BYTES) {
             let removed = self.undo.remove(0);
             retained = retained.saturating_sub(removed.estimated_heap_bytes());
