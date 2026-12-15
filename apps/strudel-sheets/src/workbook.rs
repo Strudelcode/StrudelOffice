@@ -531,7 +531,9 @@ impl Workbook {
 
     pub fn replace_sheet(&mut self, index: usize, sheet: Worksheet) -> Result<(), FormulaError> {
         if index >= self.sheets.len() { return Err(FormulaError::SheetNotFound); }
-        if sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES {
+        if sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES
+            || self.sheets.iter().enumerate()
+                .any(|(sheet_index, existing)| sheet_index != index && existing.name.eq_ignore_ascii_case(&sheet.name)) {
             return Err(FormulaError::InvalidSheetName);
         }
         if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET || sheet.metadata_entries() > MAX_SHEET_METADATA_ENTRIES {
@@ -1810,6 +1812,19 @@ mod tests {
         assert_eq!(workbook.active_sheet().name, "Annual Budget");
         assert_eq!(workbook.remove_sheet(0), Err(FormulaError::CannotRemoveLastSheet));
         assert_eq!(workbook.remove_sheet(5), Err(FormulaError::SheetNotFound));
+    }
+
+    #[test]
+    fn replacing_a_sheet_rejects_case_insensitive_duplicate_names_atomically() {
+        let mut workbook = Workbook::default();
+        workbook.add_sheet("Summary").unwrap();
+        workbook.set_cell(1, "A1", CellInput::Text("keep".into())).unwrap();
+        let mut replacement = workbook.sheets[1].clone();
+        replacement.name = "sHeEt1".into();
+
+        assert_eq!(workbook.replace_sheet(1, replacement), Err(FormulaError::InvalidSheetName));
+        assert_eq!(workbook.sheets[1].name, "Summary");
+        assert_eq!(workbook.sheets[1].input("A1").unwrap(), CellInput::Text("keep".into()));
     }
 
     #[test]
