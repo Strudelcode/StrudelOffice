@@ -123,26 +123,51 @@ impl Worksheet {
         Ok(changed)
     }
     pub fn sort_range(&mut self, start: &str, end: &str, key_column: u32, ascending: bool) -> Result<(), FormulaError> {
-        let (r1,c1)=split_address(&normalize_address(start)?)?; let (r2,c2)=split_address(&normalize_address(end)?)?;
-        let (first_row,last_row)=(r1.min(r2),r1.max(r2)); let (first_col,last_col)=(c1.min(c2),c1.max(c2));
+        #[derive(Clone)]
+        enum SortKey { Number(f64), Text(String), Blank }
+        let (r1,c1)=split_address(&normalize_address(start)?)?;
+        let (r2,c2)=split_address(&normalize_address(end)?)?;
+        let (first_row,last_row)=(r1.min(r2),r1.max(r2));
+        let (first_col,last_col)=(c1.min(c2),c1.max(c2));
         if key_column<first_col || key_column>last_col || last_row-first_row>9_999 { return Err(FormulaError::InvalidRange); }
-        let mut rows:Vec<Vec<Option<Cell>>>=(first_row..=last_row).map(|row|(first_col..=last_col).map(|col|self.cells.get(&format!("{}{}",column_label(col),row)).cloned()).collect()).collect();
-        let key_index=(key_column-first_col) as usize;
-        rows.sort_by(|a,b| {
-            let rank=|row:&Vec<Option<Cell>>| row[key_index].as_ref().map(|cell|match &cell.input {
-                CellInput::Blank=>2u8, _=>1u8
-            }).unwrap_or(2u8);
-            let ord=match (&a[key_index],&b[key_index]) {
-                (Some(Cell{input:CellInput::Number(x),..}),Some(Cell{input:CellInput::Number(y),..}))=>x.total_cmp(y),
-                (Some(Cell{input:CellInput::Text(x),..}),Some(Cell{input:CellInput::Text(y),..}))=>x.to_lowercase().cmp(&y.to_lowercase()),
-                _=>rank(a).cmp(&rank(b))
+        let mut rows=Vec::with_capacity((last_row-first_row+1) as usize);
+        for row in first_row..=last_row {
+            let address=format!("{}{}",column_label(key_column),row);
+            let key=match self.input(&address)? {
+                CellInput::Blank=>SortKey::Blank,
+                CellInput::Number(value)=>SortKey::Number(value),
+                CellInput::Text(value)=>SortKey::Text(value.to_lowercase()),
+                CellInput::Formula(_)=>match self.value(&address)? {
+                    CellValue::Number(value)=>SortKey::Number(value),
+                    CellValue::Text(value)=>SortKey::Text(value.to_lowercase()),
+                },
             };
-            if ascending {ord} else {ord.reverse()}
+            let cells=(first_col..=last_col).map(|column|self.cells.get(&format!("{}{}",column_label(column),row)).cloned()).collect::<Vec<_>>();
+            rows.push((cells,key));
+        }
+        rows.sort_by(|(_,a),(_,b)| {
+            use std::cmp::Ordering;
+            let order=match (a,b) {
+                (SortKey::Blank,SortKey::Blank)=>Ordering::Equal,
+                (SortKey::Blank,_)=>Ordering::Greater,
+                (_,SortKey::Blank)=>Ordering::Less,
+                (SortKey::Number(x),SortKey::Number(y))=>x.total_cmp(y),
+                (SortKey::Text(x),SortKey::Text(y))=>x.cmp(y),
+                (SortKey::Number(_),SortKey::Text(_))=>Ordering::Less,
+                (SortKey::Text(_),SortKey::Number(_))=>Ordering::Greater,
+            };
+            if ascending || matches!((a,b),(SortKey::Blank,_)|(_,SortKey::Blank)) { order } else { order.reverse() }
         });
-        for row in first_row..=last_row { for col in first_col..=last_col { self.cells.remove(&format!("{}{}",column_label(col),row)); }}
-        for (ro,cells) in rows.into_iter().enumerate() { for (co,cell) in cells.into_iter().enumerate() {
-            if let Some(cell)=cell { self.cells.insert(format!("{}{}",column_label(first_col+co as u32),first_row+ro as u32),cell); }
+        for row in first_row..=last_row { for column in first_col..=last_col {
+            self.cells.remove(&format!("{}{}",column_label(column),row));
         }}
+        for (row_offset,(cells,_)) in rows.into_iter().enumerate() {
+            for (column_offset,cell) in cells.into_iter().enumerate() {
+                if let Some(cell)=cell {
+                    self.cells.insert(format!("{}{}",column_label(first_col+column_offset as u32),first_row+row_offset as u32),cell);
+                }
+            }
+        }
         Ok(())
     }
 
