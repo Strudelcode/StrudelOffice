@@ -167,6 +167,28 @@ impl Default for Presentation {
 }
 
 impl Presentation {
+    /// Estimates retained heap bytes for slide, object and owned string data.
+    /// Image source files are references only; decoded image memory is not included.
+    pub fn estimated_heap_bytes(&self) -> usize {
+        let mut bytes = std::mem::size_of::<Self>()
+            .saturating_add(self.title.capacity())
+            .saturating_add(self.slides.capacity().saturating_mul(std::mem::size_of::<Slide>()));
+        for slide in &self.slides {
+            bytes = bytes.saturating_add(slide.title.capacity())
+                .saturating_add(slide.notes.capacity())
+                .saturating_add(slide.background.capacity())
+                .saturating_add(slide.objects.capacity().saturating_mul(std::mem::size_of::<PositionedObject>()));
+            for positioned in &slide.objects {
+                bytes = bytes.saturating_add(match &positioned.object {
+                    SlideObject::TextBox { text, .. } => text.capacity(),
+                    SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } => fill.capacity().saturating_add(outline.capacity()),
+                    SlideObject::Image { source, alt_text } => source.capacity().saturating_add(alt_text.capacity()),
+                });
+            }
+        }
+        bytes
+    }
+
     pub fn add_slide(&mut self) -> usize {
         let id = self.next_slide_id;
         self.next_slide_id = self.next_slide_id.saturating_add(1);
