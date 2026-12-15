@@ -12,6 +12,13 @@ The roadmap is dependency-first. Do not build advanced document features before 
 - [ ] Load and validate translations, original logos, icons, fonts and bundled resources.
 - [ ] Complete shared menus, dialogs, command routing, themes, accessibility and language switching.
 
+## Phase 0.5 — Performance-first engineering (mandatory before advanced features)
+- [ ] Measure empty-app and blank-document memory on all desktop platforms.
+- [ ] Establish large-document, sparse-sheet and vector-presentation benchmark fixtures.
+- [ ] Add bounded memory diagnostics, cache budgets and background-task backpressure.
+- [ ] Implement and validate virtualized rendering and incremental update architecture in each app.
+- [ ] Enforce the memory/CPU budgets in ARCHITECTURE.md as release gates.
+
 ## Phase 1 — Data safety and document lifecycle
 - [ ] Shared open/save/save-as service, atomic writes and clear error handling.
 - [ ] Autosave, recovery snapshots, backups and unsaved-change protection.
@@ -30,6 +37,7 @@ The roadmap is dependency-first. Do not build advanced document features before 
 - [ ] StrudelSheets: grid, formulas, dependency graph, formatting, filters and charts.
 - [ ] StrudelSlides: slide canvas, objects, layouts, themes, notes and slideshow.
 - [ ] Incremental rendering, memory budgets and reproducible performance benchmarks.
+- [ ] Require every feature to pass small/medium/large RAM and latency regression tests.
 
 ## Phase 4 — File compatibility
 - [ ] Build DOCX/XLSX/PPTX and ODT/ODS/ODP compatibility corpus.
