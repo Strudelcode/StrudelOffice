@@ -219,7 +219,7 @@ impl Document {
     pub fn export_text(&self, path: &Path) -> Result<(), DocumentError> {
         self.validate()?;
         office_ui::files::DocumentFileService::write_atomic(path, self.body.as_bytes())
-            .map_err(DocumentError::Io)
+            .map_err(|error| DocumentError::Storage(error.to_string()))
     }
 
     pub fn word_count(&self) -> usize {
@@ -245,6 +245,7 @@ pub enum DocumentError {
     InvalidData(String),
     UnsupportedVersion(u32),
     TooLarge,
+    Storage(String),
 }
 
 impl std::fmt::Display for DocumentError {
@@ -259,6 +260,7 @@ impl std::fmt::Display for DocumentError {
                 )
             }
             Self::TooLarge => write!(formatter, "The document exceeds the 25 MB safety limit"),
+            Self::Storage(message) => write!(formatter, "File operation failed: {message}"),
         }
     }
 }
