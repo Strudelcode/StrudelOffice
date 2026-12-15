@@ -157,12 +157,22 @@ impl Worksheet {
         }
 
         let mut new_cells = 0usize;
+        let mut removed_cells = 0usize;
         for (coordinate, input) in &prepared {
-            if !self.cells.contains_key(coordinate) && input != &CellInput::Blank {
-                new_cells = new_cells.saturating_add(1);
+            match self.cells.get(coordinate) {
+                Some(existing) if &existing.input != input
+                    && input == &CellInput::Blank
+                    && existing.format == CellFormat::default() => {
+                    removed_cells = removed_cells.saturating_add(1);
+                }
+                None if input != &CellInput::Blank => {
+                    new_cells = new_cells.saturating_add(1);
+                }
+                _ => {}
             }
         }
-        if self.cells.len().saturating_add(new_cells) > MAX_CELLS_PER_WORKSHEET {
+        if self.cells.len().saturating_sub(removed_cells).saturating_add(new_cells)
+            > MAX_CELLS_PER_WORKSHEET {
             return Err(FormulaError::ResourceLimit);
         }
 
@@ -557,13 +567,22 @@ impl Workbook {
             prepared.insert(coordinate, input);
         }
         let mut additional = 0usize;
+        let mut removed = 0usize;
         for (coordinate, input) in &prepared {
-            if !sheet.cells.contains_key(coordinate) && input != &CellInput::Blank {
-                additional = additional.saturating_add(1);
+            match sheet.cells.get(coordinate) {
+                Some(existing) if &existing.input != input
+                    && input == &CellInput::Blank
+                    && existing.format == CellFormat::default() => {
+                    removed = removed.saturating_add(1);
+                }
+                None if input != &CellInput::Blank => {
+                    additional = additional.saturating_add(1);
+                }
+                _ => {}
             }
         }
         let current_total = self.sheets.iter().map(|item| item.cells.len()).sum::<usize>();
-        if current_total.saturating_add(additional) > MAX_TOTAL_POPULATED_CELLS {
+        if current_total.saturating_sub(removed).saturating_add(additional) > MAX_TOTAL_POPULATED_CELLS {
             return Err(FormulaError::ResourceLimit);
         }
         let writes = prepared.into_iter().map(|(coordinate, input)| {
