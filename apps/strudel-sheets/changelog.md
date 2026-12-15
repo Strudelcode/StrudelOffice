@@ -1,3 +1,7 @@
+## 2026-12-15 — Formula calculation cache
+- Added a disposable worksheet formula-result cache capped at 4,096 fixed-size numeric entries. Cell-input edits, range clears and sorting invalidate cached results to prevent stale calculations.
+- Formula cache memory is included in the worksheet retained-heap estimate; regression coverage checks cache reuse and invalidation.
+
 ## 2026-12-15 — Editing workflow expansion
 - Added persistent cell formatting (font emphasis, text/fill colours, number formats), row/column sizing and visibility, range clearing/sorting and formula-aware sort keys. Expanded formula functions with MEDIAN, PRODUCT, INT and MOD.
 
