@@ -1,3 +1,5 @@
+- The interactive Add Slide action now handles the 1,000-slide resource ceiling and records undo state before mutating the presentation.
+
 ## 2026-12-15 — Presentation resource limits and canvas culling
 - Presentation decoding rejects payloads above 50 MiB before JSON deserialization. Validation also bounds slide count, objects per slide, text/notes, titles and image metadata; object/slide duplication paths enforce relevant limits.
 - Added `ResourceLimit` errors and regression tests for oversized payloads, notes/object counts and slide duplication limits.
