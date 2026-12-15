@@ -15,6 +15,7 @@ case "$APP" in
 esac
 [[ "$PROFILE" == "debug" || "$PROFILE" == "release" ]] || { echo "Profile must be debug or release." >&2; exit 2; }
 [[ "$MODE" == "run" || "$MODE" == "build" ]] || { echo "Mode must be run or build." >&2; exit 2; }
+[[ "$APP" != "all" || "$MODE" == "build" ]] || { echo "Use all only with build; launch one GUI application per terminal." >&2; exit 2; }
 for package in "${PACKAGES[@]}"; do
   args=("$MODE" -p "$package")
   [[ "$PROFILE" == "release" ]] && args+=(--release)
