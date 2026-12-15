@@ -32,7 +32,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Connect save/open to the presentation window and add Save As dialogs.
 - [ ] Add autosave, recovery snapshots and unsaved-change protection.
 - [ ] Add reopen-last-session and test recent presentation recovery (recent-file reopen and clear-history controls are implemented; execution is pending).
-- [ ] Add file validation, size limits and useful error messages.
+- [x] Add serialized input, slide-count, object-count and text/metadata size limits with typed resource-limit errors.
+- [ ] Add additional file validation, cross-platform size tests and useful localized error messages.
 - [ ] Test corrupted, read-only, interrupted and large presentation files.
 
 ## Phase 2 — Core slide editor
@@ -62,7 +63,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Add slide sorter and full-screen slideshow; load/render visible slides and bounded thumbnail windows only.
 - [ ] Add PDF export and initial PPTX/ODP import/export.
 
-- [ ] Add viewport-based object rendering and spatial indexing so off-screen objects are not laid out or hit-tested every frame.
+- [x] Skip objects fully outside the slide canvas before creating hit-test widgets or painting.
+- [ ] Add spatial indexing so large object collections do not require a full per-frame scan.
 - [ ] Add bounded thumbnail/decoded-image caches with memory-pressure eviction and release on presentation close.
 - [ ] Benchmark empty presentation, 100-slide vector deck, 1,000-object slide and image-heavy deck.
 
@@ -98,3 +100,11 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Keep selection/slide baselines between frames; avoid cloning full objects/slides on unchanged frames.
 - [x] Coalesce repeated edits to the same object or metadata into one undo step.
 - [ ] Convert add/delete/duplicate/reorder/drag actions to compact commands; the remaining structural operations still use snapshots.
+
+
+## 2026-12-15 — Resource and viewport safeguards
+- [x] Reject serialized presentations larger than 50 MiB before deserialization.
+- [x] Bound presentations to 1,000 slides, 10,000 objects per slide, 1 MiB text/notes, and bounded title/image metadata.
+- [x] Prevent object creation/duplication and slide duplication from exceeding configured limits.
+- [x] Cull fully off-canvas objects before interaction and painting.
+- [ ] Add a spatial index; the current culling still scans the active slide's object list.
