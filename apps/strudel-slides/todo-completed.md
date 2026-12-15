@@ -19,3 +19,8 @@
 
 - Virtualized slide navigation rows to avoid constructing UI widgets for every slide in large presentations.
 - Prevented oversized presentation snapshots from being cloned into undo history when they exceed the 64 MiB budget.
+
+## 2026-12-15 — Resource limits and visibility culling
+- [x] Reject presentation payloads above 50 MiB before deserialization and before file allocation.
+- [x] Bound slides, objects, text, notes, titles and image metadata; enforce slide/object duplication and Add Slide limits.
+- [x] Skip fully off-canvas objects before creating hit-test interactions or painting.
