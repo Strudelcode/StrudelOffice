@@ -534,7 +534,7 @@ impl Workbook {
         if sheet.name.trim().is_empty() || sheet.name.len() > MAX_SHEET_NAME_BYTES {
             return Err(FormulaError::InvalidSheetName);
         }
-        if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET {
+        if sheet.cells.len() > MAX_CELLS_PER_WORKSHEET || sheet.metadata_entries() > MAX_SHEET_METADATA_ENTRIES {
             return Err(FormulaError::ResourceLimit);
         }
         let other_cells = self.sheets.iter().enumerate()
