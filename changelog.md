@@ -89,3 +89,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Default formatting no longer leaves an otherwise empty cell allocated, preserving sparse storage.
 - StrudelSlides now skips objects outside the current clip rectangle and avoids allocating a formatted image placeholder String on every frame.
 - Regression tests were added but not executed; no GitHub Actions workflow was triggered.
+
+- Follow-up: routed StrudelSheets single-cell edits, TSV paste, undo/redo and style-only cell creation through workbook-level resource checks, so the 500,000-cell cap applies across sheets during interactive use as well as file loading.
