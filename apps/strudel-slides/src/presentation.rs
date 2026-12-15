@@ -8,6 +8,7 @@ pub const MAX_SLIDES: usize = 1_000;
 pub const MAX_OBJECTS_PER_SLIDE: usize = 10_000;
 pub const MAX_OBJECT_TEXT_BYTES: usize = 1 * 1024 * 1024;
 pub const MAX_TOTAL_PRESENTATION_TEXT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SLIDE_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Size { pub width: f32, pub height: f32 }
@@ -70,6 +71,9 @@ impl Slide {
             return Err(PresentationError::ResourceLimit);
         }
         validate_object(&object)?;
+        if slide_text_bytes(self).saturating_add(object_text_bytes(&object)) > MAX_SLIDE_TEXT_BYTES {
+            return Err(PresentationError::ResourceLimit);
+        }
         let id = self.objects.iter().map(|item| item.id).max().unwrap_or(0)
             .checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         self.objects.push(PositionedObject { id, bounds, object });
@@ -111,6 +115,9 @@ impl Slide {
         duplicate.id=self.objects.iter().map(|object|object.id).max().unwrap_or(0)
             .checked_add(1).ok_or(PresentationError::ResourceLimit)?;
         duplicate.bounds.x+=24.0; duplicate.bounds.y+=24.0; duplicate.bounds.validate()?;
+        if slide_text_bytes(self).saturating_add(object_text_bytes(&duplicate.object)) > MAX_SLIDE_TEXT_BYTES {
+            return Err(PresentationError::ResourceLimit);
+        }
         let new_id=duplicate.id; self.objects.push(duplicate); Ok(new_id)
     }
 
@@ -154,6 +161,20 @@ impl Slide {
         Ok(())
     }
 
+}
+
+
+fn object_text_bytes(object: &SlideObject) -> usize {
+    match object {
+        SlideObject::TextBox { text, .. } => text.len(),
+        SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } => fill.len().saturating_add(outline.len()),
+        SlideObject::Image { source, alt_text } => source.len().saturating_add(alt_text.len()),
+    }
+}
+
+fn slide_text_bytes(slide: &Slide) -> usize {
+    slide.title.len().saturating_add(slide.notes.len()).saturating_add(slide.background.len())
+        .saturating_add(slide.objects.iter().map(|item| object_text_bytes(&item.object)).sum::<usize>())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -289,7 +310,8 @@ impl Presentation {
         let mut total_text_bytes = self.title.len();
         for slide in &self.slides {
             if slide.title.len() > 4_096 || slide.notes.len() > MAX_OBJECT_TEXT_BYTES
-                || slide.background.len() > 32 || slide.objects.len() > MAX_OBJECTS_PER_SLIDE {
+                || slide.background.len() > 32 || slide.objects.len() > MAX_OBJECTS_PER_SLIDE
+                || slide_text_bytes(slide) > MAX_SLIDE_TEXT_BYTES {
                 return Err(PresentationError::ResourceLimit);
             }
             total_text_bytes = total_text_bytes
@@ -303,12 +325,7 @@ impl Presentation {
                 if !object_ids.insert(object.id) { return Err(PresentationError::InvalidData("object IDs must be unique within a slide".into())); }
                 object.bounds.validate()?;
                 validate_object(&object.object)?;
-                let object_text_bytes = match &object.object {
-                    SlideObject::TextBox { text, .. } => text.len(),
-                    SlideObject::Rectangle { fill, outline, .. } | SlideObject::Ellipse { fill, outline, .. } => fill.len().saturating_add(outline.len()),
-                    SlideObject::Image { source, alt_text } => source.len().saturating_add(alt_text.len()),
-                };
-                total_text_bytes = total_text_bytes.checked_add(object_text_bytes)
+                total_text_bytes = total_text_bytes.checked_add(object_text_bytes(&object.object))
                     .ok_or(PresentationError::ResourceLimit)?;
                 if total_text_bytes > MAX_TOTAL_PRESENTATION_TEXT_BYTES {
                     return Err(PresentationError::ResourceLimit);
@@ -378,6 +395,31 @@ mod tests {
     use super::*;
 
  
+
+    #[test]
+    fn slide_rejects_object_growth_beyond_its_text_budget() {
+        let mut slide = Slide::blank(1);
+        for id in 1..=4 {
+            slide.objects.push(PositionedObject {
+                id,
+                bounds: Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+                object: SlideObject::TextBox {
+                    text: "x".repeat(MAX_OBJECT_TEXT_BYTES),
+                    font_size: 12.0,
+                    bold: false,
+                    italic: false,
+                },
+            });
+        }
+        assert_eq!(
+            slide.add_object(
+                Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+                SlideObject::TextBox { text: "overflow".into(), font_size: 12.0, bold: false, italic: false },
+            ),
+            Err(PresentationError::ResourceLimit)
+        );
+    }
+
     #[test]
     fn presentation_rejects_aggregate_text_over_budget() {
         let mut presentation = Presentation::default();
