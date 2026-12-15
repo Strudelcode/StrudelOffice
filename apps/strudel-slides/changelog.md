@@ -1,3 +1,8 @@
+## 2026-12-15 — Presentation identifier safety
+- Slide and object ID allocation now uses checked arithmetic and returns a resource-limit error rather than saturating and accidentally reusing an existing ID.
+- Presentation validation rejects stale/invalid next-slide identifiers so a loaded file cannot silently create duplicate slide IDs on the next insertion.
+- Added regression coverage for identifier overflow and invalid next-ID state. Tests are authored but not executed.
+
 ## 2026-12-15 — Lower-peak-memory presentation saves
 - Presentation JSON now streams directly into the shared bounded temporary-file writer. The 50 MiB cap is enforced during serialization without allocating a second complete output buffer.
 - Failed/oversized saves leave the previous presentation file untouched. Runtime tests remain unexecuted pending Rust/Cargo availability.
