@@ -188,6 +188,28 @@ impl SheetsApp {
         }
     }
 
+    fn edit_cost(edit: &CellEdit) -> usize {
+        fn input_cost(input: &CellInput) -> usize {
+            std::mem::size_of::<CellInput>() + match input { CellInput::Text(value) | CellInput::Formula(value) => value.capacity(), _ => 0 }
+        }
+        edit.address.capacity() + input_cost(&edit.before) + input_cost(&edit.after) + std::mem::size_of::<CellEdit>()
+    }
+
+    const HISTORY_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    fn trim_history(&mut self) {
+        let mut bytes = self.undo.iter().map(Self::edit_cost).sum::<usize>();
+        while !self.undo.is_empty() && (self.undo.len() > 500 || bytes > Self::HISTORY_MAX_BYTES) {
+            let removed = self.undo.remove(0);
+            bytes = bytes.saturating_sub(Self::edit_cost(&removed));
+        }
+        let mut redo_bytes = self.redo.iter().map(Self::edit_cost).sum::<usize>();
+        while !self.redo.is_empty() && (self.redo.len() > 500 || redo_bytes > Self::HISTORY_MAX_BYTES) {
+            let removed = self.redo.remove(0);
+            redo_bytes = redo_bytes.saturating_sub(Self::edit_cost(&removed));
+        }
+    }
+
     fn set_input(&mut self, row: u32, column: u32, text: String) {
         let address = cell_address(row, column);
         let input = parse_input(text);
@@ -197,8 +219,8 @@ impl SheetsApp {
         match self.workbook.sheets[sheet].set(&address, input.clone()) {
             Ok(()) => {
                 self.undo.push(CellEdit { sheet, address, before, after: input });
-                if self.undo.len() > 500 { self.undo.remove(0); }
                 self.redo.clear();
+                self.trim_history();
                 self.dirty = true;
             }
             Err(error) => self.status = error.to_string(),
@@ -562,6 +584,10 @@ impl eframe::App for SheetsApp {
                 ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
                 ui.separator();
                 ui.label("Offline · Local file");
+                ui.separator();
+                ui.label(format!("Model ~{} KiB", self.workbook.estimated_heap_bytes() / 1024));
+                ui.separator();
+                ui.label(format!("Undo {} / 500", self.undo.len()));
             });
         });
     }
