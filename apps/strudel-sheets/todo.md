@@ -109,3 +109,7 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [ ] Replace synchronous recursive evaluation with a cancellable, budgeted calculation scheduler.
 - [ ] Add a compiled formula AST cache and locale-aware formula syntax.
 - [ ] Benchmark formula chains, large ranges, graph memory, recalculation latency and high-fan-out edits on real builds.
+
+- [x] Maintain dependency edge counts incrementally so ordinary cell edits do not rescan the entire formula graph.
+- [x] Track formula recursion with compact coordinates; avoid per-cell address string allocations during range evaluation.
+- [x] Enforce 512-cell formula dependency depth and 128-level parser nesting limits.
