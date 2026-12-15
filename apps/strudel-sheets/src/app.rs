@@ -216,7 +216,7 @@ impl SheetsApp {
         let sheet = self.workbook.active_sheet;
         let before = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
         if before == input { return; }
-        match self.workbook.sheets[sheet].set(&address, input.clone()) {
+        match self.workbook.set_cell(sheet, &address, input.clone()) {
             Ok(()) => {
                 self.undo.push(CellEdit { sheet, address, before, after: input });
                 self.redo.clear();
@@ -272,7 +272,7 @@ impl SheetsApp {
                 }
             }
         }
-        match self.workbook.sheets[sheet_index].set_many(writes) {
+        match self.workbook.set_many(sheet_index, writes) {
             Ok(changed) => {
                 self.undo.extend(edits);
                 self.redo.clear();
