@@ -1042,7 +1042,7 @@ impl<'a> Parser<'a> {
             "MAX" => return Err(FormulaError::InvalidFormula),
             "COUNT" => values.len() as f64,
             "PRODUCT" => values.iter().product(),
-            "MEDIAN" if !values.is_empty() => { let mut sorted=values.clone(); sorted.sort_by(f64::total_cmp); let middle=sorted.len()/2; if sorted.len()%2==0 { (sorted[middle-1]+sorted[middle])/2.0 } else { sorted[middle] } },
+            "MEDIAN" if !values.is_empty() => { values.sort_by(f64::total_cmp); let middle=values.len()/2; if values.len()%2==0 { (values[middle-1]+values[middle])/2.0 } else { values[middle] } },
             "MEDIAN" => return Err(FormulaError::InvalidFormula),
             "INT" if values.len()==1 => values[0].floor(),
             "MOD" if values.len()==2 && values[1]!=0.0 => { let remainder=values[0] % values[1]; if remainder==0.0 {0.0} else if remainder.signum()!=values[1].signum() { remainder+values[1] } else { remainder } },
@@ -1056,6 +1056,43 @@ impl<'a> Parser<'a> {
             "SQRT" if values.len() == 1 && values[0] >= 0.0 => values[0].sqrt(),
             "SQRT" if values.len() == 1 => return Err(FormulaError::InvalidNumber),
             "POWER" if values.len() == 2 => values[0].powf(values[1]),
+            "SIGN" if values.len() == 1 => values[0].signum(),
+            "TRUNC" if values.len() == 1 => values[0].trunc(),
+            "TRUNC" if values.len() == 2 => {
+                let factor = 10_f64.powf(values[1].clamp(-12.0, 12.0));
+                (values[0] * factor).trunc() / factor
+            }
+            "EVEN" if values.len() == 1 => {
+                let rounded = values[0].ceil();
+                if rounded == 0.0 { 0.0 } else { rounded.signum() * (rounded.abs() + rounded.abs() % 2.0) }
+            }
+            "ODD" if values.len() == 1 => {
+                let rounded = values[0].ceil();
+                if rounded == 0.0 { 1.0 } else if rounded.abs() % 2.0 == 1.0 { rounded } else { rounded + rounded.signum() }
+            }
+            "EXP" if values.len() == 1 => values[0].exp(),
+            "LN" if values.len() == 1 && values[0] > 0.0 => values[0].ln(),
+            "LOG10" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
+            "LOG" if values.len() == 1 && values[0] > 0.0 => values[0].log10(),
+            "LOG" if values.len() == 2 && values[0] > 0.0 && values[1] > 0.0 && values[1] != 1.0 => values[0].log(values[1]),
+            "CEILING" if values.len() == 2 && values[1] > 0.0 => (values[0] / values[1]).ceil() * values[1],
+            "FLOOR" if values.len() == 2 && values[1] > 0.0 => (values[0] / values[1]).floor() * values[1],
+            "VARP" if !values.is_empty() => {
+                let mean = values.iter().sum::<f64>() / values.len() as f64;
+                values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / values.len() as f64
+            }
+            "STDEVP" if !values.is_empty() => {
+                let mean = values.iter().sum::<f64>() / values.len() as f64;
+                (values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / values.len() as f64).sqrt()
+            }
+            "VAR" if values.len() >= 2 => {
+                let mean = values.iter().sum::<f64>() / values.len() as f64;
+                values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (values.len() - 1) as f64
+            }
+            "STDEV" if values.len() >= 2 => {
+                let mean = values.iter().sum::<f64>() / values.len() as f64;
+                (values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (values.len() - 1) as f64).sqrt()
+            }
             _ => return Err(FormulaError::InvalidFormula),
         };
         if result.is_finite() { Ok(result) } else { Err(FormulaError::InvalidNumber) }
@@ -1602,6 +1639,46 @@ mod tests {
         assert_eq!(sheet.value("B2").unwrap(),CellValue::Number(90.0));
         assert_eq!(sheet.value("B3").unwrap(),CellValue::Number(4.0));
         assert_eq!(sheet.value("B4").unwrap(),CellValue::Number(1.0));
+    }
+
+    #[test]
+    fn extended_math_and_statistics_functions_are_bounded_and_deterministic() {
+        let mut sheet = Worksheet::new("Extended functions");
+        sheet.set("A1", CellInput::Number(2.0)).unwrap();
+        sheet.set("A2", CellInput::Number(4.0)).unwrap();
+        sheet.set("A3", CellInput::Number(6.0)).unwrap();
+        let cases = [
+            ("B1", "=SIGN(-8)", -1.0),
+            ("B2", "=TRUNC(3.149,2)", 3.14),
+            ("B3", "=EVEN(3)", 4.0),
+            ("B4", "=ODD(4)", 5.0),
+            ("B5", "=EXP(0)", 1.0),
+            ("B6", "=LN(1)", 0.0),
+            ("B7", "=LOG10(100)", 2.0),
+            ("B8", "=LOG(8,2)", 3.0),
+            ("B9", "=CEILING(5.1,2)", 6.0),
+            ("B10", "=FLOOR(5.9,2)", 4.0),
+            ("B11", "=VARP(A1:A3)", 8.0 / 3.0),
+            ("B12", "=STDEVP(A1:A3)", (8.0_f64 / 3.0).sqrt()),
+            ("B13", "=VAR(A1:A3)", 4.0),
+            ("B14", "=STDEV(A1:A3)", 2.0),
+        ];
+        for (address, formula, expected) in cases {
+            sheet.set(address, CellInput::Formula(formula.into())).unwrap();
+            let CellValue::Number(actual) = sheet.value(address).unwrap() else { panic!("expected numeric result") };
+            assert!((actual - expected).abs() < 1e-10, "{formula}: expected {expected}, got {actual}");
+        }
+    }
+
+    #[test]
+    fn logarithms_and_rounding_reject_invalid_domains() {
+        let mut sheet = Worksheet::new("Invalid math");
+        sheet.set("A1", CellInput::Formula("=LN(0)".into())).unwrap();
+        sheet.set("A2", CellInput::Formula("=LOG(2,1)".into())).unwrap();
+        sheet.set("A3", CellInput::Formula("=CEILING(2,0)".into())).unwrap();
+        assert_eq!(sheet.value("A1"), Err(FormulaError::InvalidFormula));
+        assert_eq!(sheet.value("A2"), Err(FormulaError::InvalidFormula));
+        assert_eq!(sheet.value("A3"), Err(FormulaError::InvalidFormula));
     }
 
     #[test]
