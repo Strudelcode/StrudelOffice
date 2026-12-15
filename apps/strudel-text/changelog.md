@@ -4,6 +4,7 @@
 # StrudelText Changelog
 
 ## [Unreleased]
+- Added a retained-heap estimate for the document model, excluding UI, undo and renderer memory.
 - Replaced the generic preview shell with a native Rust editor application.
 - Added a versioned .stext JSON prototype document format.
 - Added local .stext open/save and TXT import/export.
