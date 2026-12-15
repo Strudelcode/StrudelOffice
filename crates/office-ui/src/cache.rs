@@ -33,8 +33,7 @@ where
 
     /// Returns a cached value and marks its key as recently used.
     pub fn get(&mut self, key: &K) -> Option<&V> {
-        self.clock = self.clock.saturating_add(1);
-        let stamp = self.clock;
+        let stamp = self.next_stamp();
         self.entries.get_mut(key).map(|(value, _, last_used)| {
             *last_used = stamp;
             &*value
@@ -58,8 +57,8 @@ where
         }
 
         self.bytes = self.bytes.saturating_add(estimated_bytes);
-        self.clock = self.clock.saturating_add(1);
-        self.entries.insert(key, (value, estimated_bytes, self.clock));
+        let stamp = self.next_stamp();
+        self.entries.insert(key, (value, estimated_bytes, stamp));
         debug_assert!(self.bytes <= self.max_bytes);
         debug_assert!(self.entries.len() <= self.max_entries);
         Ok(())
@@ -83,6 +82,25 @@ where
     pub fn max_bytes(&self) -> usize { self.max_bytes }
     pub fn max_entries(&self) -> usize { self.max_entries }
     pub fn evictions(&self) -> u64 { self.evictions }
+
+    /// Advances the LRU clock. If the counter ever reaches its limit, compact
+    /// timestamps in their existing order so recently-used ordering is retained.
+    fn next_stamp(&mut self) -> u64 {
+        if self.clock == u64::MAX {
+            let mut ordered: Vec<_> = self.entries.iter()
+                .map(|(key, (_, _, stamp))| (key.clone(), *stamp))
+                .collect();
+            ordered.sort_by_key(|(_, stamp)| *stamp);
+            for (rank, (key, _)) in ordered.into_iter().enumerate() {
+                if let Some((_, _, stamp)) = self.entries.get_mut(&key) {
+                    *stamp = rank as u64 + 1;
+                }
+            }
+            self.clock = self.entries.len() as u64;
+        }
+        self.clock += 1;
+        self.clock
+    }
 
     fn evict_oldest(&mut self) -> bool {
         let Some(oldest_key) = self.entries.iter()
@@ -154,6 +172,20 @@ mod tests {
         assert_eq!(cache.insert(1, String::from("large"), 9), Err(String::from("large")));
         assert!(cache.is_empty());
         assert_eq!(cache.estimated_bytes(), 0);
+    }
+
+    #[test]
+    fn lru_clock_compacts_without_reversing_recent_use_order() {
+        let mut cache = BoundedCache::new(10, 4);
+        cache.insert("old", "old", 2).unwrap();
+        cache.insert("new", "new", 2).unwrap();
+        assert_eq!(cache.get(&"old"), Some(&"old"));
+        cache.clock = u64::MAX;
+        assert_eq!(cache.get(&"new"), Some(&"new"));
+        cache.insert("next", "next", 8).unwrap();
+        assert!(cache.get(&"old").is_none());
+        assert_eq!(cache.get(&"new"), Some(&"new"));
+        assert_eq!(cache.get(&"next"), Some(&"next"));
     }
 
     #[test]
