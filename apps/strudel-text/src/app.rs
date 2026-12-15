@@ -252,7 +252,7 @@ impl Default for StrudelTextApp {
     fn default() -> Self {
         let document = Document::default();
         Self {
-            document,
+            document: document.clone(),
             current_path: None,
             dirty: false,
             locale: Locale::English,
@@ -262,7 +262,7 @@ impl Default for StrudelTextApp {
             show_discard_dialog: false,
             pending_action: PendingAction::None,
             pending_recent_path: None,
-            history: vec![document.clone()],
+            history: vec![document],
             history_index: 0,
             history_bytes: Self::document_cost(&document),
             history_pending: false,
