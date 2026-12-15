@@ -288,11 +288,35 @@ impl eframe::App for SlidesApp {
                         Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
                     }
                 }
+                if ui.add_enabled(can_align, egui::Button::new("Align top")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::Top) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align middle")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::VerticalCenter) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
+                if ui.add_enabled(can_align, egui::Button::new("Align bottom")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].align_objects(&ids,ObjectAlignment::Bottom) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
+                    }
+                }
                 if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute")).clicked() {
                     self.checkpoint();
                     let ids = self.selected_objects.clone();
                     match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids, true) {
                         Ok(()) => self.dirty = true, Err(error) => self.status = error.to_string(),
+                    }
+                }
+                if ui.add_enabled(self.selected_objects.len() >= 3, egui::Button::new("Distribute vertically")).clicked() {
+                    self.checkpoint(); let ids=self.selected_objects.clone();
+                    match self.presentation.slides[self.presentation.active_slide].distribute_objects(&ids,false) {
+                        Ok(())=>self.dirty=true,Err(error)=>self.status=error.to_string(),
                     }
                 }
                 if ui.button("Duplicate object").clicked() {
@@ -336,6 +360,16 @@ impl eframe::App for SlidesApp {
                     property_before = Some(object.clone());
                     let mut changed = false;
                     ui.label(format!("Object #{}", object.id));
+                    ui.separator();
+                    ui.label("Position and size");
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.x).range(0.0..=3840.0).speed(1.0).prefix("X ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.y).range(0.0..=2160.0).speed(1.0).prefix("Y ")).changed();
+                    });
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.width).range(1.0..=3840.0).speed(1.0).prefix("W ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut object.bounds.height).range(1.0..=2160.0).speed(1.0).prefix("H ")).changed();
+                    });
                     ui.separator();
                     match &mut object.object {
                         SlideObject::TextBox { text, font_size, bold, italic } => {
