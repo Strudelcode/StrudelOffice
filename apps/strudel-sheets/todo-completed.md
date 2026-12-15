@@ -1,3 +1,8 @@
+
+## 2026-12-15 — Bounded formula result cache
+- Added a per-worksheet cache for numeric formula results, capped at 4,096 entries with fixed-size values.
+- Invalidates cached results after cell edits, range clearing and sorting; cache is disposable and excluded from workbook serialization.
+- Added regression coverage for repeated reads and recalculation after an input edit.
 # StrudelSheets Completed Tasks
 
 - [2026-12-11] Defined product purpose, initial scope and target formats.
