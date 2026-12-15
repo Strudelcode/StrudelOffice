@@ -206,3 +206,12 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] StrudelSheets: async calculation scheduler, compiled formula AST, full virtualized cell widgets and performance benchmarks.
 - [ ] StrudelSlides: delta commands for every structural and drag action; viewport culling and spatial index.
 - [ ] StrudelText: rope/piece-table and incremental layout; current editor remains String-backed.
+## 2026-12-15 — Further idle and resource hardening
+- [x] Stop StrudelText from scheduling a 150 ms repaint forever merely because the document remains dirty; repaint only while deferred work is actually pending.
+- [x] Make recovery writes event-driven: one atomic recovery write after an edit burst, rather than rewriting the unchanged dirty document every two seconds.
+- [x] Add a 10-second retry backoff after recovery I/O failures so an inaccessible disk/path cannot cause a rapid retry loop.
+- [x] Ensure undo and redo also schedule recovery because they change the document model.
+- [x] Bound StrudelSheets workbooks to 64 MiB serialized input, 256 worksheets, 250,000 populated cells per sheet, 500,000 total populated cells and 100,000 dimension/visibility metadata entries per sheet.
+- [x] Enforce worksheet cell limits before mutation, including batch edits and formatting-only cells; default formatting no longer allocates empty cells.
+- [x] Cull slide objects outside the current egui clip rectangle and remove a per-frame formatted String allocation for image placeholders.
+- [ ] Execute the new regression tests on a Rust toolchain; no CI workflow should be started without approval.
