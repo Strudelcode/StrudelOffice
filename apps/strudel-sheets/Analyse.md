@@ -1,4 +1,6 @@
 
+- Dependency edge counts are maintained incrementally; ordinary cell edits do not scan all formulas just to enforce the graph-size ceiling. Graph construction/rebuild remains a bounded bulk operation.
+
 ## Implementation update — 2026-12-15 — Bounded formula evaluation
 - Recursive evaluation now tracks `CellCoord` values instead of allocating canonical address strings for every visited formula. Range evaluation uses compact coordinate lookups and no longer formats an address or clones each cell input for every member.
 - Formula chains are capped at 512 nested formula cells and parser nesting at 128 levels. Exceeding either limit returns a typed calculation-limit error instead of risking stack exhaustion.
