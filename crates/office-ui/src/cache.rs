@@ -33,7 +33,7 @@ where
 
     /// Returns a cached value and marks its key as recently used.
     pub fn get(&mut self, key: &K) -> Option<&V> {
-        self.clock = self.clock.wrapping_add(1);
+        self.clock = self.clock.saturating_add(1);
         let stamp = self.clock;
         self.entries.get_mut(key).map(|(value, _, last_used)| {
             *last_used = stamp;
@@ -58,7 +58,7 @@ where
         }
 
         self.bytes = self.bytes.saturating_add(estimated_bytes);
-        self.clock = self.clock.wrapping_add(1);
+        self.clock = self.clock.saturating_add(1);
         self.entries.insert(key, (value, estimated_bytes, self.clock));
         debug_assert!(self.bytes <= self.max_bytes);
         debug_assert!(self.entries.len() <= self.max_entries);
