@@ -25,7 +25,7 @@ Follow this order: first make the application start and load correctly, then pro
 - [x] Add first slide canvas, thumbnail navigation and fit-to-window zoom.
 - [ ] Add zoom controls, guides and rulers.
 - [x] Add text boxes and basic shapes with selection, drag movement and z-order.
-- [ ] Add resize handles, multi-select, alignment and precise transforms.
+- [x] Add multi-select with Ctrl/Shift-click, horizontal/vertical alignment, distribution and object duplication.\n- [x] Add precise X/Y/width/height geometry controls in the inspector.\n- [ ] Add canvas resize handles, guides and snap-to-grid.
 - [x] Add bounded presentation snapshot undo/redo for slide and object actions.
 - [ ] Replace snapshots with compact command-based history for large presentations.
 - [x] Add an object properties panel for text content, font size, bold/italic flags, shape fills and outlines.
@@ -35,7 +35,7 @@ Follow this order: first make the application start and load correctly, then pro
 ## Phase 3 — Everyday presentation workflows
 - [ ] Add slide layouts, masters and themes.
 - [ ] Add image insertion, crop and object formatting.
-- [ ] Add align, distribute, group, ungroup and guides (bring-to-front/send-to-back controls and ellipse shape are implemented).
+- [x] Add object alignment, distribution and duplicate actions; z-order controls and ellipse shape are implemented.\n- [ ] Add grouping, ungrouping, guides and snap-to-grid.
 - [ ] Add tables and charts; speaker notes, editable slide title and background controls are implemented (verification pending).
 - [ ] Add slide sorter and full-screen slideshow.
 - [ ] Add PDF export and initial PPTX/ODP import/export.
@@ -57,3 +57,4 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - Protect unsaved presentation changes when opening another file.
 - [ ] Verify keyboard shortcuts, recent-file actions, metadata editing and undo snapshots on a compiled build.
 - [ ] Verify custom slide dimensions and metadata undo on a compiled build.
+\n## Additional implementation in the current development branch (verification pending)\n- Ctrl/Shift-click supports multi-selection; align left/center/right/top/middle/bottom and distribute horizontally/vertically operate on the selected objects.\n- Object inspector supports direct geometry editing; duplicate object creates an offset copy.\n- Image import/rendering and full-screen slideshow are still not implemented.\n
