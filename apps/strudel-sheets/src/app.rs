@@ -498,16 +498,20 @@ impl eframe::App for SheetsApp {
                 let mut row_hidden = self.workbook.active_sheet().is_row_hidden(row);
                 let mut column_hidden = self.workbook.active_sheet().is_column_hidden(column);
                 if ui.add(egui::Slider::new(&mut row_height, 8.0..=80.0).text(format!("Row {row} height"))).changed() {
-                    let _ = self.workbook.active_sheet_mut().set_row_height(row, row_height); self.dirty = true;
+                    let active_sheet = self.workbook.active_sheet;
+                    if let Err(error) = self.workbook.set_row_height(active_sheet, row, row_height) { self.status = error.to_string(); } else { self.dirty = true; }
                 }
                 if ui.add(egui::Slider::new(&mut column_width, 40.0..=260.0).text(format!("Column {} width", column_name(column)))).changed() {
-                    let _ = self.workbook.active_sheet_mut().set_column_width(column, column_width); self.dirty = true;
+                    let active_sheet = self.workbook.active_sheet;
+                    if let Err(error) = self.workbook.set_column_width(active_sheet, column, column_width) { self.status = error.to_string(); } else { self.dirty = true; }
                 }
                 if ui.checkbox(&mut row_hidden, "Hide row").changed() {
-                    let _ = self.workbook.active_sheet_mut().set_row_hidden(row, row_hidden); self.dirty = true;
+                    let active_sheet = self.workbook.active_sheet;
+                    if let Err(error) = self.workbook.set_row_hidden(active_sheet, row, row_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
                 }
                 if ui.checkbox(&mut column_hidden, "Hide column").changed() {
-                    let _ = self.workbook.active_sheet_mut().set_column_hidden(column, column_hidden); self.dirty = true;
+                    let active_sheet = self.workbook.active_sheet;
+                    if let Err(error) = self.workbook.set_column_hidden(active_sheet, column, column_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
                 }
             });
         });
