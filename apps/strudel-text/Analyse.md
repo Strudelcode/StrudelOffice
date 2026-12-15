@@ -114,3 +114,8 @@ Implementation requirements:
 - Ensure closing a document releases its model and trims its caches; opening a blank page must not preload a complete font/document resource graph.
 
 Performance release gates: benchmark empty app, blank page, 1/100/500-page files, image-heavy documents, typing, scrolling, find/replace, save and close/release. Record peak and idle RAM, allocations per edit, p95/p99 interaction latency and idle CPU. The current String + multiline TextEdit prototype does not yet meet or prove these targets.
+
+## Implementation update — 2026-12-15 — Lower-peak-memory HTML export
+- The direct `Document::decode` API now enforces the same 25 MiB byte ceiling as file loading, preventing callers from bypassing the import guard.
+- HTML export writes escaped text incrementally in an 8 KiB scratch buffer to an atomic temporary file. The previous implementation materialized a complete escaped body and then a second formatted HTML string, which could multiply peak memory for large documents.
+- The editor still uses a contiguous `String` with egui `TextEdit`; rope/piece-table storage, incremental statistics and page layout are not implemented yet.
