@@ -80,3 +80,12 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Minimized, fully occluded or unfocused windows now return before document statistics, recovery scheduling, UI construction or other app update work.
 - No periodic repaint is requested while backgrounded; native restore/focus input wakes the app and the already-resident document model is rendered immediately.
 - Kept canonical document state and unsaved edits resident to avoid reload delays and data loss. Disposable cache eviction and pausing future worker queues remain integration points for when those systems exist.
+
+
+## 2026-12-15 — Idle-loop and workbook resource hardening
+- StrudelText no longer requests periodic repaints just because a document is dirty. It repaints only while history/statistics/recovery work is pending.
+- Recovery writes now happen once per edit burst after the typing debounce. Unchanged dirty documents are not rewritten on a timer; failed writes use a 10-second retry backoff. Undo/redo correctly schedule a new recovery copy.
+- StrudelSheets now rejects oversized workbooks before JSON decode and during bounded file reads (64 MiB). Worksheet count, populated-cell counts and row/column metadata are bounded; cell mutations and formatting enforce the limits before changing the model.
+- Default formatting no longer leaves an otherwise empty cell allocated, preserving sparse storage.
+- StrudelSlides now skips objects outside the current clip rectangle and avoids allocating a formatted image placeholder String on every frame.
+- Regression tests were added but not executed; no GitHub Actions workflow was triggered.
