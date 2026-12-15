@@ -52,6 +52,8 @@ Follow this order. StrudelText must first start reliably, load its resources and
 - [ ] Add independent cursor and selection model.
 - [ ] Add keyboard navigation, selection, clipboard and multi-cursor-safe editing commands.
 - [ ] Add command-based undo/redo independent of UI widget state.
+- [x] Enforce the document byte limit on direct decode, not only file-based loading.
+- [x] Stream escaped HTML output through a bounded chunk buffer and atomic temporary file.
 - [ ] Add robust large-document tests and performance baselines.
 
 ## Phase 3 — Word document engine
