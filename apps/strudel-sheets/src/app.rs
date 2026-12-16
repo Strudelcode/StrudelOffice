@@ -179,7 +179,10 @@ impl SheetsApp {
             return;
         }
         let existing = self.input_text(self.selected_cell.0, self.selected_cell.1);
-        if !rule.evaluate(&existing).accepted {
+        // An empty cell is a valid place to define a rule whose blank policy
+        // rejects future empty input. Do not confuse initial emptiness with
+        // an invalid value being entered after the rule is active.
+        if !existing.trim().is_empty() && !rule.evaluate(&existing).accepted {
             self.validation_status = "The current cell value does not satisfy this rule; correct it before applying validation.".into();
             return;
         }
@@ -1414,7 +1417,7 @@ fn make_validation_rule(
     list: &str,
     pattern: &str,
 ) -> Result<crate::validation::ValidationRule, String> {
-    use crate::validation::{BlankPolicy, NumberConstraint, TextConstraint, TextConstraint as TextRule, ValidationRule};
+    use crate::validation::{BlankPolicy, NumberConstraint, TextConstraint as TextRule, ValidationRule};
     let blank = BlankPolicy::Reject;
     match kind {
         ValidationEditorKind::Decimal => {
