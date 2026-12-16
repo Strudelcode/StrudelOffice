@@ -386,3 +386,10 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Stage rich-text replacement and formatting metadata before committing, preventing partial edits on limit failures.
 - [x] Reject invalid serialized paragraph-style indexes.
 - [ ] Execute the new regression tests with the pinned Rust toolchain before marking runtime verification complete.
+
+
+## 2026-12-16 — Dependency graph correctness
+- [x] Fix the malformed collection import in the formula dependency graph.
+- [x] Avoid repeated linear membership scans while constructing transitive invalidation order.
+- [x] Cover failed replacement rollback and multi-root ordering/uniqueness.
+- [ ] Verify all affected modules by running the pinned workspace test suite.
