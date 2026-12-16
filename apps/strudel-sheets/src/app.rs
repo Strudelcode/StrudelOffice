@@ -43,6 +43,19 @@ pub struct SheetsApp {
     chart_scene: Option<ChartScene>,
     chart_data: Option<ChartData>,
     chart_status: String,
+    data_tools_open: bool,
+    data_tool_action: DataToolAction,
+    data_start: String,
+    data_end: String,
+    data_query: String,
+    data_replacement: String,
+    data_delimiter: String,
+    data_source_column: u32,
+    data_destination_column: u32,
+    data_fill_direction: crate::data_tools::FillDirection,
+    data_fill_mode: crate::data_tools::FillMode,
+    data_hits: Vec<crate::data_tools::SearchHit>,
+    data_status: String,
 }
 
 impl SheetsApp {
@@ -81,10 +94,162 @@ impl SheetsApp {
             chart_scene: None,
             chart_data: None,
             chart_status: "Choose a range and generate a chart.".into(),
+            data_tools_open: false,
+            data_tool_action: DataToolAction::Find,
+            data_start: "A1".into(),
+            data_end: "B40".into(),
+            data_query: String::new(),
+            data_replacement: String::new(),
+            data_delimiter: ",".into(),
+            data_source_column: 1,
+            data_destination_column: 3,
+            data_fill_direction: crate::data_tools::FillDirection::Down,
+            data_fill_mode: crate::data_tools::FillMode::Copy,
+            data_hits: Vec::new(),
+            data_status: "Choose a bounded operation.".into(),
         }
     }
 
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
+
+
+    fn snapshot_range(&self, start: &str, end: &str) -> Result<Vec<(String, CellInput)>, String> {
+        bounded_range_addresses(start, end)?.into_iter().map(|address| {
+            let value = self.workbook.active_sheet().input(&address)
+                .map_err(|error| error.to_string())?;
+            Ok((address, value))
+        }).collect()
+    }
+
+    fn record_data_snapshot(&mut self, sheet: usize, before: Vec<(String, CellInput)>) -> usize {
+        let mut edits = Vec::new();
+        for (address, previous) in before {
+            let current = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
+            if current != previous {
+                edits.push(CellEdit { sheet, address, before: previous, after: current });
+            }
+        }
+        let changed = edits.len();
+        if changed > 0 {
+            self.undo.extend(edits);
+            self.redo.clear();
+            self.trim_history();
+            self.dirty = true;
+        }
+        changed
+    }
+
+    fn run_data_tool(&mut self) {
+        use crate::data_tools::{self, SearchMode};
+        let sheet = self.workbook.active_sheet;
+        match self.data_tool_action {
+            DataToolAction::Find => match data_tools::find_cells(
+                self.workbook.active_sheet(), &self.data_query, SearchMode::Both, false,
+            ) {
+                Ok(hits) => {
+                    self.data_status = format!("Found {} matching cells.", hits.len());
+                    self.data_hits = hits;
+                }
+                Err(error) => self.data_status = error.to_string(),
+            },
+            DataToolAction::ReplaceText => {
+                let before = match data_tools::find_cells(
+                    self.workbook.active_sheet(), &self.data_query, SearchMode::Values, false,
+                ) {
+                    Ok(hits) => hits.into_iter().map(|hit| (hit.address, hit.input)).collect(),
+                    Err(error) => { self.data_status = error.to_string(); return; }
+                };
+                match data_tools::replace_text(
+                    &mut self.workbook.sheets[sheet], &self.data_query, &self.data_replacement, false,
+                ) {
+                    Ok(count) => {
+                        let changed = self.record_data_snapshot(sheet, before);
+                        self.data_status = format!("Replaced text in {count} cells ({changed} undoable changes).");
+                        self.data_hits.clear();
+                    }
+                    Err(error) => self.data_status = format!("Replace rejected: {error}"),
+                }
+            }
+            DataToolAction::Transpose | DataToolAction::RemoveDuplicates | DataToolAction::Fill => {
+                let before = match self.snapshot_range(&self.data_start, &self.data_end) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => { self.data_status = error; return; }
+                };
+                let result = match self.data_tool_action {
+                    DataToolAction::Transpose => data_tools::transpose(&mut self.workbook.sheets[sheet], &self.data_start, &self.data_end),
+                    DataToolAction::RemoveDuplicates => data_tools::remove_duplicate_rows(&mut self.workbook.sheets[sheet], &self.data_start, &self.data_end),
+                    DataToolAction::Fill => data_tools::fill_range(
+                        &mut self.workbook.sheets[sheet], &self.data_start, &self.data_end,
+                        self.data_fill_direction, self.data_fill_mode,
+                    ),
+                    _ => unreachable!(),
+                };
+                match result {
+                    Ok(count) => {
+                        let changed = self.record_data_snapshot(sheet, before);
+                        self.data_status = format!("Operation processed {count} items; {changed} cells changed.");
+                        self.data_hits.clear();
+                    }
+                    Err(error) => self.data_status = format!("Operation rejected: {error}"),
+                }
+            }
+            DataToolAction::SplitColumns => {
+                let (first_row, _) = match parse_cell_address(&self.data_start) {
+                    Some(value) => value,
+                    None => { self.data_status = "Invalid source range start".into(); return; }
+                };
+                let (last_row, _) = match parse_cell_address(&self.data_end) {
+                    Some(value) => value,
+                    None => { self.data_status = "Invalid source range end".into(); return; }
+                };
+                if self.data_delimiter.is_empty() || self.data_delimiter.len() > 64 {
+                    self.data_status = "Delimiter must contain between 1 and 64 bytes.".into();
+                    return;
+                }
+                let first = first_row.min(last_row);
+                let last = first_row.max(last_row);
+                if last.saturating_sub(first) as usize + 1 > crate::data_tools::MAX_DATA_OPERATION_CELLS {
+                    self.data_status = "Split range exceeds the 10,000-row limit.".into();
+                    return;
+                }
+                let mut max_parts = 0usize;
+                for row in first..=last {
+                    let source = cell_address(row, self.data_source_column);
+                    if let Ok(CellInput::Text(value)) = self.workbook.sheets[sheet].input(&source) {
+                        max_parts = max_parts.max(value.split(&self.data_delimiter).count());
+                    }
+                }
+                if max_parts == 0 {
+                    self.data_status = "No delimited text was found in the source column.".into();
+                    return;
+                }
+                let last_column = match self.data_destination_column.checked_add(max_parts as u32 - 1) {
+                    Some(value) if value <= 16_384 => value,
+                    _ => { self.data_status = "Split destination exceeds worksheet bounds".into(); return; }
+                };
+                let before = match self.snapshot_range(
+                    &cell_address(first, self.data_destination_column.min(self.data_source_column)),
+                    &cell_address(last, last_column.max(self.data_source_column)),
+                ) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => { self.data_status = error; return; }
+                };
+                match data_tools::split_text_to_columns(
+                    &mut self.workbook.sheets[sheet], self.data_source_column, first, last,
+                    &self.data_delimiter, self.data_destination_column,
+                ) {
+                    Ok(count) => {
+                        let changed = self.record_data_snapshot(sheet, before);
+                        self.data_status = format!("Split {count} values into columns; {changed} cells changed.");
+                        self.data_hits.clear();
+                    }
+                    Err(error) => self.data_status = format!("Split rejected: {error}"),
+                }
+            }
+        }
+    }
+
+
 
     fn import_csv(&mut self) {
         if self.dirty {
@@ -407,6 +572,7 @@ impl eframe::App for SheetsApp {
                 if ui.button("Import CSV").clicked() { self.import_csv(); }
                 if ui.button("Export CSV").clicked() { self.export_csv(); }
                 if ui.button("Chart builder").clicked() { self.chart_open = true; }
+                if ui.button("Data tools").clicked() { self.data_tools_open = true; }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
@@ -688,6 +854,106 @@ impl eframe::App for SheetsApp {
             self.chart_open = chart_open;
         }
 
+
+        if self.data_tools_open {
+            let mut data_tools_open = self.data_tools_open;
+            egui::Window::new("Data tools")
+                .open(&mut data_tools_open)
+                .default_width(620.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label("Bounded worksheet operations. Successful changes are added to the cell undo history.");
+                    egui::ComboBox::from_id_salt("data_tool_action")
+                        .selected_text(match self.data_tool_action {
+                            DataToolAction::Find => "Find cells",
+                            DataToolAction::ReplaceText => "Replace text",
+                            DataToolAction::Transpose => "Transpose range",
+                            DataToolAction::RemoveDuplicates => "Remove duplicate rows",
+                            DataToolAction::Fill => "Fill range",
+                            DataToolAction::SplitColumns => "Split text to columns",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::Find, "Find cells");
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::ReplaceText, "Replace text");
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::Transpose, "Transpose range");
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::RemoveDuplicates, "Remove duplicate rows");
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::Fill, "Fill range");
+                            ui.selectable_value(&mut self.data_tool_action, DataToolAction::SplitColumns, "Split text to columns");
+                        });
+                    match self.data_tool_action {
+                        DataToolAction::Find | DataToolAction::ReplaceText => {
+                            ui.horizontal(|ui| {
+                                ui.label("Find");
+                                ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.data_query));
+                                if self.data_tool_action == DataToolAction::ReplaceText {
+                                    ui.label("Replace");
+                                    ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.data_replacement));
+                                }
+                            });
+                        }
+                        DataToolAction::SplitColumns => {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::DragValue::new(&mut self.data_source_column).range(1..=16_384).prefix("Source column "));
+                                ui.add(egui::DragValue::new(&mut self.data_destination_column).range(1..=16_384).prefix("Destination column "));
+                                ui.label("Delimiter");
+                                ui.add_sized([72.0, 24.0], egui::TextEdit::singleline(&mut self.data_delimiter));
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Rows");
+                                ui.add_sized([80.0, 24.0], egui::TextEdit::singleline(&mut self.data_start));
+                                ui.label("to");
+                                ui.add_sized([80.0, 24.0], egui::TextEdit::singleline(&mut self.data_end));
+                            });
+                        }
+                        _ => {
+                            ui.horizontal(|ui| {
+                                ui.label("Range");
+                                ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut self.data_start));
+                                ui.label("to");
+                                ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut self.data_end));
+                            });
+                            if self.data_tool_action == DataToolAction::Fill {
+                                ui.horizontal(|ui| {
+                                    egui::ComboBox::from_id_salt("fill_direction")
+                                        .selected_text(match self.data_fill_direction { crate::data_tools::FillDirection::Down => "Down", crate::data_tools::FillDirection::Right => "Right" })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut self.data_fill_direction, crate::data_tools::FillDirection::Down, "Down");
+                                            ui.selectable_value(&mut self.data_fill_direction, crate::data_tools::FillDirection::Right, "Right");
+                                        });
+                                    egui::ComboBox::from_id_salt("fill_mode")
+                                        .selected_text(match self.data_fill_mode { crate::data_tools::FillMode::Copy => "Copy", crate::data_tools::FillMode::LinearSeries => "Linear series" })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut self.data_fill_mode, crate::data_tools::FillMode::Copy, "Copy");
+                                            ui.selectable_value(&mut self.data_fill_mode, crate::data_tools::FillMode::LinearSeries, "Linear series");
+                                        });
+                                });
+                            }
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Run operation").clicked() { self.run_data_tool(); }
+                        if ui.button("Clear results").clicked() { self.data_hits.clear(); self.data_status = "Results cleared.".into(); }
+                    });
+                    ui.label(egui::RichText::new(&self.data_status).weak());
+                    if !self.data_hits.is_empty() {
+                        ui.separator();
+                        ui.label(format!("{} matching cells (showing at most 50):", self.data_hits.len()));
+                        egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                            for hit in self.data_hits.iter().take(50) {
+                                if ui.selectable_label(false, format!("{}  ·  {}", hit.address, hit.display)).clicked() {
+                                    if let Some((row, column)) = parse_cell_address(&hit.address) {
+                                        self.selected_cell = (row, column);
+                                        self.formula_edit = self.input_text(row, column);
+                                        self.name_box = hit.address.clone();
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+            self.data_tools_open = data_tools_open;
+        }
+
         let selected_address = self.address();
         if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
             self.formula_edit_address = selected_address.clone();
@@ -766,6 +1032,35 @@ impl eframe::App for SheetsApp {
             });
         });
     }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DataToolAction {
+    Find,
+    ReplaceText,
+    Transpose,
+    RemoveDuplicates,
+    Fill,
+    SplitColumns,
+}
+
+fn bounded_range_addresses(start: &str, end: &str) -> Result<Vec<String>, String> {
+    let (first_row, first_column) = parse_cell_address(start).ok_or_else(|| "Invalid start address".to_owned())?;
+    let (last_row, last_column) = parse_cell_address(end).ok_or_else(|| "Invalid end address".to_owned())?;
+    let rows = first_row.abs_diff(last_row) as usize + 1;
+    let columns = first_column.abs_diff(last_column) as usize + 1;
+    let count = rows.checked_mul(columns).ok_or_else(|| "Range size overflow".to_owned())?;
+    if count > crate::data_tools::MAX_DATA_OPERATION_CELLS {
+        return Err("Operation exceeds the 10,000-cell undo snapshot limit".into());
+    }
+    let mut addresses = Vec::with_capacity(count);
+    for row in first_row.min(last_row)..=first_row.max(last_row) {
+        for column in first_column.min(last_column)..=first_column.max(last_column) {
+            addresses.push(cell_address(row, column));
+        }
+    }
+    Ok(addresses)
 }
 
 fn parse_cell_address(address: &str) -> Option<(u32, u32)> {
@@ -914,6 +1209,24 @@ mod tests {
         let values = data.series[0].points.iter().map(|point| point.y).collect::<Vec<_>>();
         let stats = crate::statistics::analyze(&values).unwrap();
         assert_eq!(stats.mean, 20.0);
+    }
+
+    #[test]
+    fn bounded_range_addresses_normalize_reversed_coordinates() {
+        assert_eq!(bounded_range_addresses("B2", "A1").unwrap(), vec!["A1", "B1", "A2", "B2"]);
+    }
+
+    #[test]
+    fn bounded_range_addresses_reject_large_or_invalid_ranges() {
+        assert!(bounded_range_addresses("A1", "XFD1000").is_err());
+        assert!(bounded_range_addresses("A0", "B2").is_err());
+    }
+
+    #[test]
+    fn data_tool_action_is_a_stable_copyable_ui_state() {
+        let action = DataToolAction::SplitColumns;
+        assert_eq!(action, action);
+        assert_ne!(action, DataToolAction::Find);
     }
 
 }

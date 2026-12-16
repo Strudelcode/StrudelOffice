@@ -179,3 +179,10 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Add immutable table snapshots with multi-column stable sorting, filter expressions, unique-value extraction, summaries and bounded paging.
 - [x] Add reusable validation rules for whole numbers, decimals, text length, list membership, literal text patterns and date serial ranges.
 - [ ] Persist chart objects, table definitions and cell validation metadata in workbook format v2 and expose them in the ribbon UI.
+
+
+## 2026-12-16 — Integrated worksheet data tools
+- [x] Add an interactive data-tools window for search, text replacement, transpose, duplicate-row removal, fill/copy/linear-series and split-to-columns.
+- [x] Keep mutating operations bounded to 10,000 undo-snapshot cells and record actual changed cells in the existing undo/redo history.
+- [x] Add search-result navigation to the matching worksheet cell.
+- [ ] Add persistent table/filter definitions, multi-column sort controls and full clipboard-aware range selection.

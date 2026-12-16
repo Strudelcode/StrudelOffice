@@ -297,3 +297,9 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Implement bounded table filtering, stable multi-key sorting, summary statistics and pagination.
 - [x] Implement reusable cell validation rules with explicit blank handling and bounded list/pattern definitions.
 - [ ] Integrate chart/table/validation definitions into persisted workbook metadata and interactive ribbon workflows.
+
+
+## 2026-12-16 — StrudelSheets data operations
+- [x] Integrate search, replace, transpose, duplicate-row removal, fill series and split-to-columns into a dedicated data-tools window.
+- [x] Preserve bounded undo/redo for successful data operations using changed-cell deltas rather than whole-sheet snapshots.
+- [ ] Add a full table-management ribbon with persistent filters, sorting and validation rules.

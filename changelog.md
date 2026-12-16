@@ -1,4 +1,6 @@
 ## 2026-12-16
+- Integrated the StrudelSheets data-tools module into the desktop UI, including search result navigation and bounded undoable batch mutations.
+## 2026-12-16
 - Added StrudelSheets chart, table-view and validation foundations with bounded input models and regression tests.
 
 ## 2026-12-15
