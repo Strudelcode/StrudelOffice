@@ -64,15 +64,15 @@ pub fn transpose(sheet:&mut Worksheet,start:&str,end:&str)->Result<usize,Formula
 }
 pub fn remove_duplicate_rows(sheet:&mut Worksheet,start:&str,end:&str)->Result<usize,FormulaError>{
  let(r1,r2,c1,c2)=bounds(start,end)?;let mut seen=HashSet::new();let mut duplicate_rows=Vec::new();
- for row in r1..=r2{let mut key=Vec::new();for column in c1..=c2{key.push(sheet.input(&address(row,column))?);}if !seen.insert(key){duplicate_rows.push(row);}}
+ for row in r1..=r2{let mut key=Vec::new();for column in c1..=c2{let value=sheet.input(&address(row,column))?;key.push(match value{CellInput::Blank=>"B".to_owned(),CellInput::Number(number)=>format!("N:{:016x}",number.to_bits()),CellInput::Text(text)=>format!("T:{}:{text}",text.len()),CellInput::Formula(formula)=>format!("F:{}:{formula}",formula.len())});}if !seen.insert(key){duplicate_rows.push(row);}}
  let mut changes=Vec::new();for row in duplicate_rows.iter().rev(){for column in c1..=c2{changes.push((address(*row,column),CellInput::Blank));}}
  if changes.len()>MAX_DATA_OPERATION_CELLS{return Err(FormulaError::ResourceLimit);}sheet.set_many(changes).map_err(|_|FormulaError::ResourceLimit)?;Ok(duplicate_rows.len())
 }
 pub fn fill_range(sheet:&mut Worksheet,start:&str,end:&str,direction:FillDirection,mode:FillMode)->Result<usize,FormulaError>{
  let(r1,r2,c1,c2)=bounds(start,end)?;let mut changes=Vec::new();
  match direction{
-  FillDirection::Down=>for column in c1..=c2{let seed=sheet.input(&address(r1,column))?;let second=if r1<r2{sheet.input(&address(r1+1,column))?}else{CellInput::Blank};let step=match(&seed,&second){(CellInput::Number(a),CellInput::Number(b))=>b-a,_=>1.0};for row in r1+1..=r2{let value=if mode==FillMode::Copy{seed.clone()}else{match seed{CellInput::Number(start)=>CellInput::Number(start+step*(row-r1) as f64),_=>seed.clone()}};changes.push((address(row,column),value));}},
-  FillDirection::Right=>for row in r1..=r2{let seed=sheet.input(&address(row,c1))?;let second=if c1<c2{sheet.input(&address(row,c1+1))?}else{CellInput::Blank};let step=match(&seed,&second){(CellInput::Number(a),CellInput::Number(b))=>b-a,_=>1.0};for column in c1+1..=c2{let value=if mode==FillMode::Copy{seed.clone()}else{match seed{CellInput::Number(start)=>CellInput::Number(start+step*(column-c1) as f64),_=>seed.clone()}};changes.push((address(row,column),value));}},
+  FillDirection::Down=>for column in c1..=c2{let seed=sheet.input(&address(r1,column))?;let second=if r1<r2{sheet.input(&address(r1+1,column))?}else{CellInput::Blank};let step=match(&seed,&second){(CellInput::Number(a),CellInput::Number(b))=>b-a,_=>1.0};for row in r1+1..=r2{let value=if mode==FillMode::Copy{seed.clone()}else{match &seed{CellInput::Number(start)=>CellInput::Number(*start+step*(row-r1) as f64),_=>seed.clone()}};changes.push((address(row,column),value));}},
+  FillDirection::Right=>for row in r1..=r2{let seed=sheet.input(&address(row,c1))?;let second=if c1<c2{sheet.input(&address(row,c1+1))?}else{CellInput::Blank};let step=match(&seed,&second){(CellInput::Number(a),CellInput::Number(b))=>b-a,_=>1.0};for column in c1+1..=c2{let value=if mode==FillMode::Copy{seed.clone()}else{match &seed{CellInput::Number(start)=>CellInput::Number(*start+step*(column-c1) as f64),_=>seed.clone()}};changes.push((address(row,column),value));}},
  }
  sheet.set_many(changes).map_err(|_|FormulaError::ResourceLimit)
 }

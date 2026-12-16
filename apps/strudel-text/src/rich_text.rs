@@ -103,7 +103,7 @@ impl RichTextDocument{
  pub fn plain_text(&self)->&str{&self.body}
 }
 fn shift(position:usize,removed:usize,inserted:usize)->usize{if inserted>=removed{position.saturating_add(inserted-removed)}else{position.saturating_sub(removed-inserted)}}
-fn shift_index(index:usize,removed:isize,inserted:isize)->usize{let value=index as isize-inserted.max(0)+removed.max(0);let value=value+inserted.max(0)-removed.max(0);value.max(0) as usize}
+fn shift_index(index:usize,removed:isize,inserted:isize)->usize{(index as isize+inserted-removed).max(0) as usize}
 fn merge_spans(spans:Vec<StyleSpan>)->Vec<StyleSpan>{let mut merged:Vec<StyleSpan>=Vec::with_capacity(spans.len());for span in spans{if span.range.is_empty()||span.style.is_default(){continue;}if let Some(last)=merged.last_mut(){if last.range.end==span.range.start&&last.style==span.style{last.range.end=span.range.end;continue;}}merged.push(span);}merged}
 #[cfg(test)]mod tests{
  use super::*;
