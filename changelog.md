@@ -193,3 +193,9 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added 1,000 deterministic test cases across merge rendering, formula dependency invalidation, presenter note parsing and critical-pressure work budgeting.
 - Kept the matrix modules behind test configuration so they do not increase normal application startup or runtime memory.
 - Tests are authored but not executed; no passing-build claim is made.
+
+
+## 2026-12-16 — Rich-text integrity hardening
+- Hardened sparse rich-text formatting against partial mutation when paragraph/style resource limits are exceeded.
+- Validated serialized paragraph indexes against the document's actual paragraph count.
+- Added regression coverage; tests remain authored but unexecuted.
