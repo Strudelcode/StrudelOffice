@@ -1,4 +1,5 @@
 pub mod app;
+pub mod geometry;
 pub mod connectors;
 pub mod presentation;
 pub mod media;
