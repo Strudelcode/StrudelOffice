@@ -5,6 +5,7 @@ pub mod conditional_formatting;
 pub mod data_tools;
 pub mod csv;
 pub mod formula_ast;
+pub mod financial;
 pub mod named_ranges;
 pub mod pivot;
 pub mod solver;
