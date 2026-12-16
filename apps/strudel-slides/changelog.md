@@ -68,3 +68,9 @@
 - Added a deterministic rehearsal clock that advances only while running.
 - Added 250 note parsing and timing regression cases.
 - The new cue model still needs integration with presenter mode, slide navigation and native serialization.
+
+
+## 2026-12-16 — Editable slide layout presets
+- Added nine slide layout presets (title, title/body, two-column, three-card, quote, section divider, image/text split and closing) with finite in-bounds placement.
+- Layout application creates ordinary editable slide objects, validates resource limits and never overwrites existing slide content.
+- Added geometry and non-destructive application tests; tests are authored but not executed.
