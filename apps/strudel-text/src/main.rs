@@ -17,6 +17,7 @@ pub mod semantic;
 pub mod navigation_model;
 pub mod style_system;
 pub mod merge_fields;
+pub mod templates;
 
 #[cfg(test)]
 mod merge_fields_matrix;
