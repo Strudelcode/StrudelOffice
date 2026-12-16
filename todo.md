@@ -315,3 +315,21 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Integrate per-cell decimal, whole-number, list, text and unrestricted validation into the StrudelSheets editing workflow.
 - [x] Reject invalid direct edits and TSV paste batches before mutation.
 - [ ] Persist validation rules in workbook metadata and apply them to all import/transform paths.
+
+## 2026-12-16 — Application workflow and analysis foundations
+- [x] Add bounded StrudelText bookmarks, review threads, document tasks and revision labels with stable IDs.
+- [x] Add text-anchor rebasing for insert/delete edits and bounded workflow undo/redo.
+- [x] Add semantic document diagnostics for heading hierarchy, repeated words, paragraph length and trailing whitespace.
+- [x] Add outline construction, heading paths, paragraph navigation and reading/speaking statistics.
+- [x] Add StrudelSheets typed query plans with filters, stable multi-column sorting, projections and pagination.
+- [x] Add grouping, aggregate functions, distinct-row selection and bounded inner/left/full joins.
+- [x] Add sparse what-if scenario overlays, scenario comparison and sensitivity calculations.
+- [x] Add staged delimited-text import with quote handling, delimiter detection, type inference and preview statistics.
+- [x] Add StrudelSlides quality checks for contrast, text density, font size, alt text, geometry and content repetition.
+- [x] Add rehearsal planning, slide layout presets, theme tokens and animation timelines with easing and keyframes.
+- [x] Add shared bounded performance metrics, rolling samples, percentile summaries and resource/frame budgets.
+- [ ] Connect StrudelText workflow, semantic analysis and navigation models to live document panels.
+- [ ] Connect StrudelSheets query plans, scenarios and import previews to undoable workbook operations.
+- [ ] Connect StrudelSlides theme, quality and timeline engines to the live editor and presenter.
+- [ ] Add serialization migration tests for workflow metadata, scenario books, timelines and themes.
+- [ ] Execute all authored tests and workspace checks on a machine with Rust installed; no test is marked verified until it passes.

@@ -3,6 +3,7 @@ pub mod cache;
 pub mod commands;
 pub mod files;
 pub mod memory;
+pub mod performance;
 pub mod recent;
 pub mod runtime;
 pub mod task_queue;

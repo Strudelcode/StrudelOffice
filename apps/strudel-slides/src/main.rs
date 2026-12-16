@@ -8,6 +8,9 @@ pub mod presenter;
 pub mod spatial_index;
 pub mod svg_export;
 pub mod transitions;
+pub mod quality;
+pub mod timeline;
+pub mod theme_engine;
 
 fn main() {
     app::launch().expect("StrudelSlides failed to start");

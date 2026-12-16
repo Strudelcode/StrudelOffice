@@ -159,3 +159,12 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Final source review also corrected literal escaped newline sequences in StrudelSheets Rust code that would otherwise prevent compilation; no build was run to verify the whole workspace.
 
 - Further StrudelSheets hardening: text cells are limited to 1 MiB each and 16 MiB aggregate text/formula payload per workbook. Worksheet/workbook names and row/column metadata also have explicit limits, enforced on interactive changes, CSV replacement and decode.
+
+## 2026-12-16 — Further application engines
+- Added StrudelText bookmark/review/task workflow metadata, stable text anchors, edit rebasing and semantic document analysis.
+- Added document outline construction, navigation helpers and reading/speaking statistics.
+- Added a StrudelSheets read-only query engine with typed predicates, stable sorting, projection, pagination, grouping, aggregates and joins.
+- Added sparse what-if scenario overlays, scenario comparison, sensitivity calculations and staged delimited-text import with preview/type inference.
+- Added StrudelSlides quality diagnostics, rehearsal timing, layout presets, theme tokens and animation timeline tracks.
+- Added shared bounded performance instrumentation, rolling metrics, scoped timers and resource/frame budget helpers.
+- Regression tests are authored but have not been executed.

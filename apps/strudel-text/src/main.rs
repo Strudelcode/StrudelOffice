@@ -12,6 +12,9 @@ pub mod review;
 pub mod references;
 pub mod spellcheck;
 pub mod text_buffer;
+pub mod workflow;
+pub mod semantic;
+pub mod navigation_model;
 
 fn main() {
     app::launch().expect("StrudelText failed to start");
