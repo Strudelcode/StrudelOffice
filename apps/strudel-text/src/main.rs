@@ -3,6 +3,7 @@ pub mod app;
 pub mod document;
 pub mod compare;
 pub mod editor;
+pub mod html_import;
 pub mod layout;
 pub mod outline;
 pub mod pagination;
