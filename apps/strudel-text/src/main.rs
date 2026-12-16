@@ -3,6 +3,7 @@ pub mod document;
 pub mod editor;
 pub mod layout;
 pub mod rich_text;
+pub mod review;
 pub mod text_buffer;
 
 fn main() {
