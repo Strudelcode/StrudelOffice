@@ -211,3 +211,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added release ZIP packaging for individual apps or the complete suite, with SHA-256 checksums.
 - Added Windows installation documentation and corrected stale application README status descriptions.
 - Windows packaging is authored but not yet executed or verified on a Windows machine. Original application icon assets are still missing from the branch and have not been replaced with reconstructed artwork.
+
+- Refined the shared desktop visual system with a consistent Strudel orange accent, neutral light/dark surfaces, quieter borders and more consistent control spacing across all three applications.
