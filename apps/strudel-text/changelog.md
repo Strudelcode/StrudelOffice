@@ -69,3 +69,9 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Made paragraph-style range updates transactional under configured span limits.
 - Staged text replacement and formatting metadata before committing edits, preventing partially mutated documents on resource-limit errors.
 - Added validation for paragraph-style indexes outside the document. Regression tests are authored but not executed.
+
+
+## 2026-12-16 — Document starter templates
+- Added a reusable catalog of 15 document templates (letters, minutes, proposals, project plans, reports, research papers, study notes, CVs, invoices, agendas, chapters, event plans and weekly reviews).
+- Added bounded field values, required-field checks, category filtering, search and safe rendering into the existing document model.
+- The catalog is registered in the app; the interactive template gallery remains a follow-up.
