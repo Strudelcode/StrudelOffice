@@ -44,15 +44,65 @@ pub fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
 /// color as its restrained accent rather than tinting the whole interface.
 pub fn apply_theme(context: &egui::Context, kind: AppKind) {
     let accent = kind.accent_color();
-    let mut visuals = context.style().visuals.clone();
-    visuals.selection.bg_fill = accent.gamma_multiply(0.22);
+    let mut style = (*context.style()).clone();
+    let dark = style.visuals.dark_mode;
+    let visuals = &mut style.visuals;
+
+    // Keep the suite visually coherent: the product identity is expressed
+    // through restrained Strudel orange accents, not three unrelated themes.
+    visuals.panel_fill = if dark {
+        egui::Color32::from_rgb(25, 26, 30)
+    } else {
+        egui::Color32::from_rgb(247, 248, 250)
+    };
+    visuals.window_fill = if dark {
+        egui::Color32::from_rgb(31, 32, 37)
+    } else {
+        egui::Color32::from_rgb(255, 255, 255)
+    };
+    visuals.extreme_bg_color = if dark {
+        egui::Color32::from_rgb(17, 18, 21)
+    } else {
+        egui::Color32::from_rgb(255, 255, 255)
+    };
+    visuals.faint_bg_color = if dark {
+        egui::Color32::from_rgb(39, 40, 45)
+    } else {
+        egui::Color32::from_rgb(241, 243, 246)
+    };
+    visuals.code_bg_color = if dark {
+        egui::Color32::from_rgb(20, 21, 25)
+    } else {
+        egui::Color32::from_rgb(238, 240, 243)
+    };
+    let border = if dark {
+        egui::Color32::from_rgb(61, 63, 69)
+    } else {
+        egui::Color32::from_rgb(222, 225, 230)
+    };
+    visuals.widgets.noninteractive.bg_fill = visuals.panel_fill;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
+    visuals.widgets.inactive.bg_fill = if dark {
+        egui::Color32::from_rgb(43, 45, 51)
+    } else {
+        egui::Color32::from_rgb(255, 255, 255)
+    };
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+    visuals.selection.bg_fill = accent.gamma_multiply(0.20);
     visuals.selection.stroke = egui::Stroke::new(1.0, accent);
-    visuals.widgets.hovered.bg_fill = accent.gamma_multiply(0.12);
+    visuals.widgets.hovered.bg_fill = accent.gamma_multiply(if dark { 0.19 } else { 0.10 });
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, accent);
-    visuals.widgets.active.bg_fill = accent.gamma_multiply(0.22);
-    visuals.widgets.open.bg_fill = accent.gamma_multiply(0.16);
+    visuals.widgets.active.bg_fill = accent.gamma_multiply(0.24);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, accent);
+    visuals.widgets.open.bg_fill = accent.gamma_multiply(0.14);
     visuals.hyperlink_color = accent;
-    context.set_visuals(visuals);
+
+    // Slightly roomier controls and consistent rhythm make the dense ribbon
+    // feel closer to a desktop productivity suite without oversized chrome.
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    style.spacing.interact_size.y = 30.0;
+    context.set_style(style);
 }
 
 #[derive(Clone, Copy)]
@@ -72,11 +122,9 @@ impl AppKind {
     }
 
     pub fn accent_color(self) -> egui::Color32 {
-        match self {
-            Self::Text => egui::Color32::from_rgb(238, 105, 35),
-            Self::Sheets => egui::Color32::from_rgb(32, 180, 95),
-            Self::Slides => egui::Color32::from_rgb(112, 78, 225),
-        }
+        // One recognizable StrudelOffice identity across all three products.
+        let _ = self;
+        egui::Color32::from_rgb(238, 105, 35)
     }
 
     fn tabs(self, locale: Locale) -> &'static [&'static str] {
@@ -426,9 +474,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_app_keeps_its_own_brand_accent() {
-        assert_eq!(AppKind::Text.accent_color(), egui::Color32::from_rgb(238, 105, 35));
-        assert_eq!(AppKind::Sheets.accent_color(), egui::Color32::from_rgb(32, 180, 95));
-        assert_eq!(AppKind::Slides.accent_color(), egui::Color32::from_rgb(112, 78, 225));
+    fn all_apps_share_the_strudel_office_orange_accent() {
+        let expected = egui::Color32::from_rgb(238, 105, 35);
+        assert_eq!(AppKind::Text.accent_color(), expected);
+        assert_eq!(AppKind::Sheets.accent_color(), expected);
+        assert_eq!(AppKind::Slides.accent_color(), expected);
     }
 }
