@@ -71,8 +71,17 @@ impl RichTextDocument{
  }
  pub fn apply_paragraph_style(&mut self,range:TextRange,style:ParagraphStyle)->Result<usize,RichTextError>{
   self.check_range(range)?;style.validate()?;let first=self.paragraph_index_at(range.start)?;let last=self.paragraph_index_at(range.end)?;
-  let mut changed=0usize;for paragraph in first..=last{if let Some(existing)=self.paragraph_spans.iter_mut().find(|span|span.paragraph==paragraph){if existing.style!=style{existing.style=style.clone();changed+=1;}}else{self.paragraph_spans.push(ParagraphSpan{paragraph,style:style.clone()});changed+=1;}}
-  self.paragraph_spans.sort_by_key(|span|span.paragraph);if self.paragraph_spans.len()>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}Ok(changed)
+  let requested=last.saturating_sub(first).saturating_add(1);
+  if requested>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}
+  let mut staged=std::collections::BTreeMap::new();
+  for span in &self.paragraph_spans{staged.insert(span.paragraph,span.style.clone());}
+  let mut changed=0usize;
+  for paragraph in first..=last{
+   if staged.get(&paragraph)!=Some(&style){staged.insert(paragraph,style.clone());changed+=1;}
+  }
+  if staged.len()>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}
+  self.paragraph_spans=staged.into_iter().map(|(paragraph,style)|ParagraphSpan{paragraph,style}).collect();
+  Ok(changed)
  }
  pub fn clear_character_style(&mut self,range:TextRange)->Result<(),RichTextError>{self.apply_character_style(range,CharacterStyle::default())}
  pub fn clear_all_formatting(&mut self){self.character_spans.clear();self.paragraph_spans.clear();}
@@ -86,16 +95,20 @@ impl RichTextDocument{
    else if span.range.start>=range.end{let mut shifted=span.clone();shifted.range.start=shift(shifted.range.start,range.len(),replacement.len());shifted.range.end=shift(shifted.range.end,range.len(),replacement.len());spans.push(shifted);}
    else{if span.range.start<range.start{let mut left=span.clone();left.range.end=range.start;spans.push(left);}if span.range.end>range.end{let mut right=span.clone();right.range.start=range.start+replacement.len();right.range.end=shift(span.range.end,range.len(),replacement.len());spans.push(right);}}
   }
-  self.body.replace_range(range.start..range.end,replacement);
   if !replacement.is_empty()&&!inherited.is_default(){spans.push(StyleSpan{range:TextRange{start:range.start,end:range.start+replacement.len()},style:inherited});}
-  spans.sort_by_key(|span|span.range.start);self.character_spans=merge_spans(spans);
-  let mut paragraph_styles=Vec::new();for span in &self.paragraph_spans{
+  spans.sort_by_key(|span|span.range.start);let character_spans=merge_spans(spans);
+  if character_spans.len()>MAX_STYLE_SPANS{return Err(RichTextError::ResourceLimit);}
+  let mut paragraph_styles=Vec::with_capacity(self.paragraph_spans.len());for span in &self.paragraph_spans{
    if span.paragraph<start_paragraph{paragraph_styles.push(span.clone());}
    else if span.paragraph>end_paragraph{let mut shifted=span.clone();shifted.paragraph=shift_index(shifted.paragraph,removed_newlines,inserted_newlines);paragraph_styles.push(shifted);}
    else if span.paragraph==start_paragraph{paragraph_styles.push(span.clone());}
   }
-  self.paragraph_spans=paragraph_styles;self.paragraph_spans.sort_by_key(|span|span.paragraph);
-  if self.character_spans.len()>MAX_STYLE_SPANS||self.paragraph_spans.len()>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}Ok(())
+  paragraph_styles.sort_by_key(|span|span.paragraph);
+  if paragraph_styles.len()>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}
+  self.body.replace_range(range.start..range.end,replacement);
+  self.character_spans=character_spans;
+  self.paragraph_spans=paragraph_styles;
+  Ok(())
  }
  pub fn insert(&mut self,offset:usize,text:&str)->Result<(),RichTextError>{self.replace_range(TextRange::new(offset,offset)?,text)}
  pub fn delete(&mut self,range:TextRange)->Result<(),RichTextError>{self.replace_range(range,"")}
@@ -119,5 +132,21 @@ fn merge_spans(spans:Vec<StyleSpan>)->Vec<StyleSpan>{let mut merged:Vec<StyleSpa
  #[test]fn paragraphs_are_reindexed_when_lines_are_inserted_or_removed(){let mut d=RichTextDocument::new("one\ntwo\nthree").unwrap();d.set_paragraph_style(2,ParagraphStyle{alignment:ParagraphAlignment::Right,..ParagraphStyle::default()}).unwrap();d.insert(0,"intro\n").unwrap();assert_eq!(d.paragraph_style_at(15).unwrap().alignment,ParagraphAlignment::Right);}
  #[test]fn validates_color_and_font_size_bounds(){let mut style=bold();style.foreground=Some("red".into());assert_eq!(style.validate(),Err(RichTextError::InvalidColor));style.foreground=None;style.font_size_pt=Some(f32::NAN);assert_eq!(style.validate(),Err(RichTextError::InvalidStyle));}
  #[test]fn rejects_conflicting_superscript_and_subscript(){let style=CharacterStyle{superscript:true,subscript:true,..CharacterStyle::default()};assert_eq!(style.validate(),Err(RichTextError::InvalidStyle));}
+ #[test]fn paragraph_style_limit_failure_is_transactional(){
+  let mut d=RichTextDocument::new("x\n".repeat(MAX_PARAGRAPH_STYLES)).unwrap();
+  d.paragraph_spans=(0..MAX_PARAGRAPH_STYLES).map(|paragraph|ParagraphSpan{paragraph,style:ParagraphStyle{alignment:ParagraphAlignment::Center,..ParagraphStyle::default()}}).collect();
+  let before=d.paragraph_spans.clone();
+  let range=TextRange::new(d.body.len()-1,d.body.len()).unwrap();
+  assert_eq!(d.apply_paragraph_style(range,ParagraphStyle{alignment:ParagraphAlignment::Right,..ParagraphStyle::default()}),Err(RichTextError::ResourceLimit));
+  assert_eq!(d.paragraph_spans,before);
+ }
+ #[test]fn paragraph_style_range_updates_existing_and_new_entries(){
+  let mut d=RichTextDocument::new("one\ntwo\nthree").unwrap();
+  d.set_paragraph_style(1,ParagraphStyle{alignment:ParagraphAlignment::Center,..ParagraphStyle::default()}).unwrap();
+  let changed=d.apply_paragraph_style(TextRange::new(0,d.body.len()).unwrap(),ParagraphStyle{alignment:ParagraphAlignment::Right,..ParagraphStyle::default()}).unwrap();
+  assert_eq!(changed,3);
+  assert_eq!(d.paragraph_spans.len(),3);
+  assert!(d.paragraph_spans.iter().all(|span|span.style.alignment==ParagraphAlignment::Right));
+ }
  #[test]fn round_trip_serializes_sparse_spans(){let mut d=RichTextDocument::new("hello").unwrap();d.apply_character_style(TextRange::new(0,5).unwrap(),bold()).unwrap();let json=serde_json::to_vec(&d).unwrap();let restored:RichTextDocument=serde_json::from_slice(&json).unwrap();assert_eq!(restored,d);}
 }
