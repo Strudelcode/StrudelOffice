@@ -74,12 +74,13 @@ pub fn is_dark(ui: &egui::Ui) -> bool { ui.visuals().dark_mode }
 
 /// Draws the consistent application identity and document state in a title row.
 pub fn product_identity(ui: &mut egui::Ui, product: Product, file_name: &str, dirty: bool) {
+    let dark = ui.visuals().dark_mode;
     ui.horizontal_centered(|ui| {
         ui.label(egui::RichText::new(product.name()).strong().size(17.0).color(product.accent()));
         ui.separator();
         ui.label(egui::RichText::new(file_name).size(13.0));
         if dirty {
-            ui.label(egui::RichText::new("●").size(10.0).color(StatusTone::Warning.color(is_dark(ui))));
+            ui.label(egui::RichText::new("●").size(10.0).color(StatusTone::Warning.color(dark)));
             ui.label(egui::RichText::new("Unsaved").small().weak());
         }
     });
@@ -234,7 +235,7 @@ mod tests {
         assert_eq!(inspector_columns(f32::NAN, 250.0, 4), 1);
     }
     #[test] fn compact_labels_preserve_both_ends() {
-        assert_eq!(compact_file_label("very-long-document-name.stext", 12), "very-…e.stext");
+        assert_eq!(compact_file_label("very-long-document-name.stext", 12), "very-….stext");
         assert_eq!(compact_file_label("short", 12), "short");
     }
     #[test] fn compact_labels_handle_small_limits() {
