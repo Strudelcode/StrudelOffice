@@ -15,7 +15,7 @@ Die Anwendungen verwenden keine Browseroberfläche und benötigen für die Kernf
 | Plattform | CI-Formatierung / Check / Tests / Clippy | Release-Build | Installer |
 |---|---|---|---|
 | Windows x86-64 | Manuell auslösbar | Automatisierter Portable-Build | Per-user ZIP-Installer-Skripte vorhanden; noch nicht auf Windows verifiziert |
-| macOS native runner | Automatisiert | Automatisierter Portable-Build | Noch offen |
+| macOS native runner | Manuell auslösbar | Automatisierter Portable-Build | Noch offen |
 | Linux x86-64 | Automatisiert | Automatisierter Portable-Build | Noch offen |
 
 Ein erfolgreicher CI-Build ist ein notwendiger technischer Nachweis, aber noch keine vollständige Freigabe. GUI-Start, Dateidialoge, Tastatur, Clipboard, Dateiersetzung, Druck und HiDPI müssen zusätzlich auf echten Geräten getestet werden.
