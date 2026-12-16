@@ -138,6 +138,15 @@ impl TemplateCatalog {
             template.name.to_lowercase().contains(&query) || template.description.to_lowercase().contains(&query)
         }).collect()
     }
+    pub fn render_draft(id: TemplateId) -> Result<Document, TemplateError> {
+        let template = Self::find(id)?;
+        let mut values = TemplateValues::new();
+        for field in template.fields {
+            let value = if field.required { format!("[Enter {}]", field.label) } else { String::new() };
+            values.insert(field.key, value)?;
+        }
+        Self::render(id, &values)
+    }
     pub fn render(id: TemplateId, values: &TemplateValues) -> Result<Document, TemplateError> {
         let template = Self::find(id)?;
         for field in template.fields {
