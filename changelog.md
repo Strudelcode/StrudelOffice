@@ -1,4 +1,6 @@
 ## 2026-12-16
+- Added a per-cell validation editor to StrudelSheets and enforce its active session rules for direct edits and TSV paste.
+## 2026-12-16
 - Added a paginated, read-only table view with filtering and sorting to StrudelSheets.
 - Added interactive worksheet auditing with issue severity, recommendations and cell navigation.
 ## 2026-12-16

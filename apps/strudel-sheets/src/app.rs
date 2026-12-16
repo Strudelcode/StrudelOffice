@@ -72,6 +72,14 @@ pub struct SheetsApp {
     audit_open: bool,
     audit_options: crate::audit::AuditOptions,
     audit_report: Option<crate::audit::AuditReport>,
+    validation_open: bool,
+    validation_kind: ValidationEditorKind,
+    validation_minimum: String,
+    validation_maximum: String,
+    validation_list: String,
+    validation_pattern: String,
+    validation_rules: std::collections::BTreeMap<(usize, String), crate::validation::ValidationRule>,
+    validation_status: String,
 }
 
 impl SheetsApp {
@@ -139,10 +147,60 @@ impl SheetsApp {
             audit_open: false,
             audit_options: crate::audit::AuditOptions::default(),
             audit_report: None,
+            validation_open: false,
+            validation_kind: ValidationEditorKind::Decimal,
+            validation_minimum: "0".into(),
+            validation_maximum: "100".into(),
+            validation_list: "Yes,No".into(),
+            validation_pattern: String::new(),
+            validation_rules: std::collections::BTreeMap::new(),
+            validation_status: "Rules apply to this session and selected cell; persistence is not implemented yet.".into(),
         }
     }
 
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
+
+
+    fn apply_cell_validation(&mut self) {
+        let address = self.address();
+        let key = (self.workbook.active_sheet, address.clone());
+        let rule = match make_validation_rule(
+            self.validation_kind,
+            &self.validation_minimum,
+            &self.validation_maximum,
+            &self.validation_list,
+            &self.validation_pattern,
+        ) {
+            Ok(rule) => rule,
+            Err(error) => { self.validation_status = error; return; }
+        };
+        if let Err(error) = rule.validate_definition() {
+            self.validation_status = error.to_string();
+            return;
+        }
+        let existing = self.input_text(self.selected_cell.0, self.selected_cell.1);
+        if !rule.evaluate(&existing).accepted {
+            self.validation_status = "The current cell value does not satisfy this rule; correct it before applying validation.".into();
+            return;
+        }
+        if !self.validation_rules.contains_key(&key) && self.validation_rules.len() >= 10_000 {
+            self.validation_status = "The session validation-rule limit (10,000 cells) has been reached.".into();
+            return;
+        }
+        self.validation_rules.insert(key, rule);
+        self.validation_status = format!("Validation applied to {address} for this session.");
+    }
+
+    fn clear_cell_validation(&mut self) {
+        let key = (self.workbook.active_sheet, self.address());
+        if self.validation_rules.remove(&key).is_some() {
+            self.validation_status = "Validation removed from the selected cell.".into();
+        } else {
+            self.validation_status = "The selected cell has no validation rule.".into();
+        }
+    }
+
+
 
 
     fn build_table_view(&mut self) {
@@ -501,8 +559,16 @@ impl SheetsApp {
 
     fn set_input_inner(&mut self, row: u32, column: u32, text: String, trim: bool) {
         let address = cell_address(row, column);
-        let input = parse_input(text);
         let sheet = self.workbook.active_sheet;
+        if let Some(rule) = self.validation_rules.get(&(sheet, address.clone())) {
+            let outcome = rule.evaluate(&text);
+            if !outcome.accepted {
+                self.status = outcome.message.map(|message| message.message)
+                    .unwrap_or_else(|| "Value rejected by cell validation.".into());
+                return;
+            }
+        }
+        let input = parse_input(text);
         let before = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
         if before == input { return; }
         match self.workbook.set_cell(sheet, &address, input.clone()) {
@@ -552,6 +618,12 @@ impl SheetsApp {
                     start_row + row_offset as u32,
                     start_column + column_offset as u32,
                 );
+                if let Some(rule) = self.validation_rules.get(&(sheet_index, address.clone())) {
+                    if !rule.evaluate(&value).accepted {
+                        self.status = format!("Paste rejected: {address} does not satisfy its validation rule.");
+                        return;
+                    }
+                }
                 let after = parse_input(value);
                 let before = self.workbook.sheets[sheet_index]
                     .input(&address).unwrap_or(CellInput::Blank);
@@ -672,6 +744,7 @@ impl eframe::App for SheetsApp {
                 if ui.button("Data tools").clicked() { self.data_tools_open = true; }
                 if ui.button("Table view").clicked() { self.table_open = true; self.build_table_view(); }
                 if ui.button("Audit").clicked() { self.audit_open = true; }
+                if ui.button("Validation").clicked() { self.validation_open = true; }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
@@ -1174,6 +1247,65 @@ impl eframe::App for SheetsApp {
             self.audit_open = audit_open;
         }
 
+
+        if self.validation_open {
+            let mut validation_open = self.validation_open;
+            egui::Window::new("Cell validation")
+                .open(&mut validation_open)
+                .default_width(560.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label(format!("Selected cell: {}", self.address()));
+                    ui.label("Rules are enforced for direct cell edits and TSV paste. They currently remain in memory for this session only.");
+                    egui::ComboBox::from_id_salt("validation_kind")
+                        .selected_text(match self.validation_kind {
+                            ValidationEditorKind::Decimal => "Decimal range",
+                            ValidationEditorKind::WholeNumber => "Whole number range",
+                            ValidationEditorKind::List => "Allowed list",
+                            ValidationEditorKind::TextContains => "Text must contain",
+                            ValidationEditorKind::Any => "Allow any value",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.validation_kind, ValidationEditorKind::Decimal, "Decimal range");
+                            ui.selectable_value(&mut self.validation_kind, ValidationEditorKind::WholeNumber, "Whole number range");
+                            ui.selectable_value(&mut self.validation_kind, ValidationEditorKind::List, "Allowed list");
+                            ui.selectable_value(&mut self.validation_kind, ValidationEditorKind::TextContains, "Text must contain");
+                            ui.selectable_value(&mut self.validation_kind, ValidationEditorKind::Any, "Allow any value");
+                        });
+                    match self.validation_kind {
+                        ValidationEditorKind::Decimal | ValidationEditorKind::WholeNumber => {
+                            ui.horizontal(|ui| {
+                                ui.label("Minimum");
+                                ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut self.validation_minimum));
+                                ui.label("Maximum");
+                                ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut self.validation_maximum));
+                            });
+                        }
+                        ValidationEditorKind::List => {
+                            ui.label("Comma-separated allowed values");
+                            ui.add_sized([420.0, 24.0], egui::TextEdit::singleline(&mut self.validation_list));
+                        }
+                        ValidationEditorKind::TextContains => {
+                            ui.label("Required text");
+                            ui.add_sized([420.0, 24.0], egui::TextEdit::singleline(&mut self.validation_pattern));
+                        }
+                        ValidationEditorKind::Any => {
+                            ui.label("Any non-empty or empty value is accepted.");
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Apply to selected cell").clicked() { self.apply_cell_validation(); }
+                        if ui.button("Clear rule").clicked() { self.clear_cell_validation(); }
+                    });
+                    let key = (self.workbook.active_sheet, self.address());
+                    if self.validation_rules.contains_key(&key) {
+                        ui.label(egui::RichText::new("A validation rule is active for this cell.").strong());
+                    }
+                    ui.label(egui::RichText::new(&self.validation_status).weak());
+                });
+            self.validation_open = validation_open;
+        }
+
         let selected_address = self.address();
         if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
             self.formula_edit_address = selected_address.clone();
@@ -1263,6 +1395,47 @@ enum DataToolAction {
     RemoveDuplicates,
     Fill,
     SplitColumns,
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValidationEditorKind {
+    Decimal,
+    WholeNumber,
+    List,
+    TextContains,
+    Any,
+}
+
+fn make_validation_rule(
+    kind: ValidationEditorKind,
+    minimum: &str,
+    maximum: &str,
+    list: &str,
+    pattern: &str,
+) -> Result<crate::validation::ValidationRule, String> {
+    use crate::validation::{BlankPolicy, NumberConstraint, TextConstraint, TextConstraint as TextRule, ValidationRule};
+    let blank = BlankPolicy::Reject;
+    match kind {
+        ValidationEditorKind::Decimal => {
+            let minimum = minimum.trim().parse::<f64>().map_err(|_| "Minimum must be a finite number".to_owned())?;
+            let maximum = maximum.trim().parse::<f64>().map_err(|_| "Maximum must be a finite number".to_owned())?;
+            Ok(ValidationRule::Decimal { constraint: NumberConstraint::Between, minimum, maximum, blank })
+        }
+        ValidationEditorKind::WholeNumber => {
+            let minimum = minimum.trim().parse::<i64>().map_err(|_| "Minimum must be a whole number".to_owned())?;
+            let maximum = maximum.trim().parse::<i64>().map_err(|_| "Maximum must be a whole number".to_owned())?;
+            Ok(ValidationRule::WholeNumber { constraint: NumberConstraint::Between, minimum, maximum, blank })
+        }
+        ValidationEditorKind::List => {
+            let values = list.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            Ok(ValidationRule::List { values, case_sensitive: false, allow_custom: false, blank })
+        }
+        ValidationEditorKind::TextContains => Ok(ValidationRule::Text {
+            constraint: TextRule::Contains, pattern: pattern.to_owned(), case_sensitive: false, blank,
+        }),
+        ValidationEditorKind::Any => Ok(ValidationRule::Any { blank }),
+    }
 }
 
 fn bounded_range_addresses(start: &str, end: &str) -> Result<Vec<String>, String> {
@@ -1481,6 +1654,32 @@ mod tests {
         let report = crate::audit::audit_worksheet(&sheet, crate::audit::AuditOptions::default());
         assert!(report.has_errors());
         assert_eq!(sheet.input("A1").unwrap(), before);
+    }
+
+    #[test]
+    fn validation_rule_builder_creates_bounded_numeric_rules() {
+        let rule = make_validation_rule(ValidationEditorKind::Decimal, "1.5", "9.5", "", "").unwrap();
+        assert!(rule.evaluate("5").accepted);
+        assert!(!rule.evaluate("10").accepted);
+        assert!(make_validation_rule(ValidationEditorKind::WholeNumber, "1.2", "5", "", "").is_err());
+    }
+
+    #[test]
+    fn validation_rule_builder_supports_lists_and_text_constraints() {
+        let list = make_validation_rule(ValidationEditorKind::List, "", "", "Red, Green, Blue", "").unwrap();
+        assert!(list.evaluate("green").accepted);
+        assert!(!list.evaluate("Yellow").accepted);
+        let text = make_validation_rule(ValidationEditorKind::TextContains, "", "", "", "office").unwrap();
+        assert!(text.evaluate("StrudelOffice").accepted);
+        assert!(!text.evaluate("StrudelSheets").accepted);
+    }
+
+    #[test]
+    fn validation_rule_builder_rejects_empty_lists_and_invalid_ranges() {
+        let empty = make_validation_rule(ValidationEditorKind::List, "", "", " , ", "");
+        assert_eq!(empty.unwrap().validate_definition(), Err(crate::validation::ValidationError::EmptyList));
+        let reversed = make_validation_rule(ValidationEditorKind::Decimal, "10", "1", "", "").unwrap();
+        assert_eq!(reversed.validate_definition(), Err(crate::validation::ValidationError::InvalidBounds));
     }
 
 }

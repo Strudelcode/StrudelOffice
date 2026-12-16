@@ -193,3 +193,10 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Add a worksheet audit window for formula errors, inconsistent patterns, duplicates, blank gaps, external references, volatile functions and oversized formulas.
 - [x] Allow audit issues with cell addresses to navigate directly to the affected cell.
 - [ ] Persist table definitions and cell validation rules as versioned workbook metadata.
+
+
+## 2026-12-16 — Cell validation workflow
+- [x] Add an interactive per-cell validation editor for decimal ranges, whole numbers, allowed lists, required text and unrestricted values.
+- [x] Enforce active rules for direct edits and TSV paste before workbook mutation.
+- [x] Bound session-only validation definitions to 10,000 cells and validate rule definitions before applying them.
+- [ ] Persist validation rules in the versioned workbook schema and enforce them in imports, fill operations and scenario changes.

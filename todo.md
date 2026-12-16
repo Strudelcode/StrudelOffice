@@ -309,3 +309,9 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Integrate the table snapshot/filter/sort/page engine into a read-only table view.
 - [x] Integrate worksheet audit results and direct navigation to problematic cells.
 - [ ] Persist table definitions, pivot configurations, named ranges and validation rules in the workbook file format.
+
+
+## 2026-12-16 — Spreadsheet input validation
+- [x] Integrate per-cell decimal, whole-number, list, text and unrestricted validation into the StrudelSheets editing workflow.
+- [x] Reject invalid direct edits and TSV paste batches before mutation.
+- [ ] Persist validation rules in workbook metadata and apply them to all import/transform paths.
