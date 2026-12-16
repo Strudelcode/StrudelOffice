@@ -204,3 +204,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 ## 2026-12-16 — Dependency graph correctness
 - Fixed the dependency graph collection import and improved invalidation result construction to avoid quadratic membership checks.
 - Added rollback and ordering regression coverage; tests remain authored but unexecuted.
+
+
+## 2026-12-16 — Windows packaging and app documentation
+- Added per-user Windows installation and clean uninstallation scripts for the three desktop applications.
+- Added release ZIP packaging for individual apps or the complete suite, with SHA-256 checksums.
+- Added Windows installation documentation and corrected stale application README status descriptions.
+- Windows packaging is authored but not yet executed or verified on a Windows machine. Original application icon assets are still missing from the branch and have not been replaced with reconstructed artwork.
