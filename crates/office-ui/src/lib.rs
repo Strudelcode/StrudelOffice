@@ -560,3 +560,23 @@ mod tests {
         assert_eq!(AppKind::Slides.accent_color(), expected);
     }
 }
+
+#[cfg(test)]
+mod product_icon_tests {
+    use super::{product_icon, AppKind};
+
+    #[test]
+    fn product_icons_are_valid_distinct_rgba_images() {
+        let text = product_icon(AppKind::Text);
+        let sheets = product_icon(AppKind::Sheets);
+        let slides = product_icon(AppKind::Slides);
+        for icon in [&text, &sheets, &slides] {
+            assert_eq!((icon.width, icon.height), (64, 64));
+            assert_eq!(icon.rgba.len(), 64 * 64 * 4);
+            assert_eq!(icon.rgba[3], 0, "rounded corner must stay transparent");
+        }
+        assert_ne!(text.rgba, sheets.rgba);
+        assert_ne!(sheets.rgba, slides.rgba);
+        assert_ne!(text.rgba, slides.rgba);
+    }
+}
