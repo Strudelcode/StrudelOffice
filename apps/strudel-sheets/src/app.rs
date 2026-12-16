@@ -690,10 +690,12 @@ impl eframe::App for SheetsApp {
         let title = self.current_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()).unwrap_or("Untitled workbook");
         egui::TopBottomPanel::top("sheets_title").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("StrudelSheets").strong().size(18.0).color(accent));
-                ui.separator();
-                ui.label(title);
-                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                office_ui::design_system::product_identity(
+                    ui,
+                    office_ui::design_system::Product::Sheets,
+                    title,
+                    self.dirty,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("sheets_theme")
                         .selected_text(match self.settings.theme {
