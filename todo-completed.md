@@ -45,3 +45,12 @@
 - Preserved sparse spreadsheet storage by avoiding empty default-format cells.
 - Reduced slide canvas frame work by culling clipped objects and avoiding per-frame image placeholder string allocation.
 - Regression tests are authored but not executed; no Actions workflow was triggered.
+
+
+## 2026-12-16 — Product visual identity and Windows packaging
+- [x] Apply a consistent restrained Strudel orange accent and neutral light/dark surfaces across all three desktop applications.
+- [x] Add per-user Windows install/uninstall scripts, Start Menu and optional desktop shortcuts, and uninstall registration.
+- [x] Add Windows ZIP packaging for individual apps or the complete suite with SHA-256 checksums.
+- [x] Validate installer script syntax through the PowerShell parser before packaging.
+- [x] Correct outdated StrudelSheets and StrudelSlides product status documentation.
+- Verification remains pending: scripts and release binaries have not yet been executed on a Windows machine. Exact original application icons are not present in the repository branch and remain a blocker for branded executable/window icons.
