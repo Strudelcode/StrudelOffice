@@ -77,7 +77,7 @@ impl SpeakerNotes{
                 continue;
             }
             let leading=line.chars().take_while(|character|*character==' ').count();
-            let content=trimmed.trim_start_matches(['-','*','•']).trim();
+            let content=trimmed.trim_start_matches(|character|character=='-'||character=='*'||character=='•').trim();
             let bullet=content.len()!=trimmed.len()||trimmed.starts_with("- ")||trimmed.starts_with("* ");
             notes.paragraphs.push(NoteParagraph{text:content.to_owned(),bullet,level:(leading/2).min(8) as u8});
         }

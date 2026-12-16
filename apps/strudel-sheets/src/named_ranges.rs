@@ -1,5 +1,5 @@
 //! Workbook named-range registry with bounded names and deterministic lookup.
-use crate::workbook::{CellCoord,FormulaError};
+use crate::workbook::CellCoord;
 use std::collections::BTreeMap;
 pub const MAX_NAMED_RANGES:usize=10_000;
 pub const MAX_NAME_BYTES:usize=255;
@@ -14,7 +14,7 @@ impl CellRect{
 #[derive(Debug,Clone,PartialEq,Eq)]pub enum NamedRangeError{InvalidName,InvalidRange,ResourceLimit,DuplicateName,MissingName,InvalidSheet}
 impl std::fmt::Display for NamedRangeError{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::InvalidName=>"named range name is invalid",Self::InvalidRange=>"named range coordinates are invalid",Self::ResourceLimit=>"named range exceeds configured limits",Self::DuplicateName=>"named range already exists",Self::MissingName=>"named range does not exist",Self::InvalidSheet=>"named range worksheet index is invalid"})}}
 impl std::error::Error for NamedRangeError{}
-fn normalize_name(name:&str)->Result<String,NamedRangeError>{let name=name.trim();if name.is_empty()||name.len()>MAX_NAME_BYTES||!name.chars().next().is_some_and(|c|c.is_alphabetic()||c=='_')||name.chars().any(|c|!(c.is_alphanumeric()||c=='_'||c=='.')){return Err(NamedRangeError::InvalidName);}if name.parse::<f64>().is_ok(){return Err(NamedRangeError::InvalidName);}Ok(name.to_ascii_uppercase())}
+fn normalize_name(name:&str)->Result<String,NamedRangeError>{let name=name.trim();if name.is_empty()||name.len()>MAX_NAME_BYTES||!name.chars().next().is_some_and(|c|c.is_alphabetic()||c=='_')||name.chars().any(|c|!(c.is_alphanumeric()||c=='_'||c=='.')){return Err(NamedRangeError::InvalidName);}if name.parse::<f64>().is_ok(){return Err(NamedRangeError::InvalidName);}let split=name.bytes().position(|byte|byte.is_ascii_digit());if split.is_some_and(|index|index>0&&name[..index].bytes().all(|byte|byte.is_ascii_alphabetic())&&name[index..].bytes().all(|byte|byte.is_ascii_digit())){return Err(NamedRangeError::InvalidName);}Ok(name.to_ascii_uppercase())}
 #[derive(Debug,Clone,PartialEq,Eq,Default)]pub struct NamedRangeRegistry{entries:BTreeMap<String,NamedRange>}
 impl NamedRangeRegistry{
  pub fn len(&self)->usize{self.entries.len()}pub fn is_empty(&self)->bool{self.entries.is_empty()}

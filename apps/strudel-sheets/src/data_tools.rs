@@ -47,20 +47,56 @@ pub fn replace_text(sheet:&mut Worksheet,query:&str,replacement:&str,case_sensit
  sheet.set_many(changes).map_err(|_|FormulaError::ResourceLimit)
 }
 fn replace_case_insensitive(source:&str,query:&str,replacement:&str)->String{
- let lower=source.to_lowercase();let needle=query.to_lowercase();if needle.is_empty(){return source.to_owned();}
- let mut output=String::new();let mut cursor=0usize;
- while let Some(relative)=lower[cursor..].find(&needle){let start=cursor+relative;let end=start+needle.len();if !source.is_char_boundary(start)||!source.is_char_boundary(end){cursor=end;continue;}output.push_str(&source[cursor..start]);output.push_str(replacement);cursor=end;}
- output.push_str(&source[cursor..]);output
+ let (folded,map)=fold_with_offsets(source);
+ let needle=query.to_lowercase();
+ if needle.is_empty(){return source.to_owned();}
+ let mut output=String::new();
+ let mut source_cursor=0usize;
+ let mut folded_cursor=0usize;
+ while folded_cursor<=folded.len(){
+  let Some(relative)=folded[folded_cursor..].find(&needle)else{break;};
+  let start=folded_cursor+relative;
+  let end=start+needle.len();
+  let source_start=map[start];
+  let source_end=map[end];
+  if source_start<source_cursor||source_start==source_end||!source.is_char_boundary(source_start)||!source.is_char_boundary(source_end){
+   folded_cursor=end.max(start+1);
+   continue;
+  }
+  output.push_str(&source[source_cursor..source_start]);
+  output.push_str(replacement);
+  source_cursor=source_end;
+  folded_cursor=end;
+ }
+ output.push_str(&source[source_cursor..]);
+ output
+}
+fn fold_with_offsets(source:&str)->(String,Vec<usize>){
+ let mut folded=String::new();
+ let mut offsets=vec![0usize];
+ for (start,character) in source.char_indices(){
+  let end=start+character.len_utf8();
+  for lower in character.to_lowercase(){
+   let encoded=lower.to_string();
+   folded.push_str(&encoded);
+   for (index,_) in encoded.bytes().enumerate(){
+    offsets.push(if index+1==encoded.len(){end}else{start});
+   }
+  }
+ }
+ if let Some(last)=offsets.last_mut(){*last=source.len();}
+ (folded,offsets)
 }
 pub fn transpose(sheet:&mut Worksheet,start:&str,end:&str)->Result<usize,FormulaError>{
  let(r1,r2,c1,c2)=bounds(start,end)?;let rows=(r2-r1+1) as usize;let columns=(c2-c1+1) as usize;
- let mut changes=Vec::with_capacity(rows*columns);
+ let mut final_values=std::collections::BTreeMap::new();
+ for row in r1..=r2{for column in c1..=c2{final_values.insert(address(row,column),CellInput::Blank);}}
  for row in 0..rows{for column in 0..columns{
   let source=address(r1+row as u32,c1+column as u32);
   let destination=address(r1+column as u32,c1+row as u32);
-  changes.push((destination,sheet.input(&source)?));
+  final_values.insert(destination,sheet.input(&source)?);
  }}
- sheet.set_many(changes).map_err(|_|FormulaError::ResourceLimit)
+ sheet.set_many(final_values.into_iter().collect()).map_err(|_|FormulaError::ResourceLimit)
 }
 pub fn remove_duplicate_rows(sheet:&mut Worksheet,start:&str,end:&str)->Result<usize,FormulaError>{
  let(r1,r2,c1,c2)=bounds(start,end)?;let mut seen=HashSet::new();let mut duplicate_rows=Vec::new();

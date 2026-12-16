@@ -36,7 +36,7 @@ impl PivotTable{
    else if config.aggregation==PivotAggregation::Count&&!matches!(row.values[config.value_field],FilterValue::Blank){accumulators[r][c].count+=1;row_acc[r].count+=1;col_acc[c].count+=1;grand.count+=1;}
   }
   let cells=accumulators.into_iter().map(|row|row.into_iter().map(|cell|cell.finish(config.aggregation)).collect()).collect();
-  let row_totals=row_acc.into_iter().map(|cell|cell.finish(config.aggregation)).collect();let column_totals=col_acc.into_iter().map(|cell|cell.finish(config.aggregation)).collect();
+  let row_totals=if config.row_totals{row_acc.into_iter().map(|cell|cell.finish(config.aggregation)).collect()}else{Vec::new()};let column_totals=if config.column_totals{col_acc.into_iter().map(|cell|cell.finish(config.aggregation)).collect()}else{Vec::new()};
   Ok(Self{row_labels,column_labels,cells,row_totals,column_totals,grand_total:grand.finish(config.aggregation)})
  }
  pub fn value(&self,row:usize,column:usize)->Option<f64>{self.cells.get(row)?.get(column)?.value}
