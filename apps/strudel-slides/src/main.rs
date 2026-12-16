@@ -1,6 +1,8 @@
 pub mod app;
 pub mod presentation;
 pub mod spatial_index;
+pub mod svg_export;
+pub mod transitions;
 
 fn main() {
     app::launch().expect("StrudelSlides failed to start");
