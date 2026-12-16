@@ -150,6 +150,34 @@ impl FormulaExpr{
    "OR" if !values.is_empty()=>bool_number(values.iter().any(|value|*value!=0.0)),
    "XOR" if !values.is_empty()=>bool_number(values.iter().filter(|value|**value!=0.0).count()%2==1),
    "NOT" if values.len()==1=>bool_number(values[0]==0.0),
+   "IFERROR" if (2..=2).contains(&arguments.len())=>match arguments[0].evaluate_depth(resolver,depth+1){Ok(value)=>value,Err(_)=>arguments[1].evaluate_depth(resolver,depth+1)?},
+   "IFNA" if arguments.len()==2=>match arguments[0].evaluate_depth(resolver,depth+1){Ok(value)=>value,Err(FormulaAstError::UnknownFunction)=>arguments[1].evaluate_depth(resolver,depth+1)?,Err(error)=>return Err(error)},
+   "IFS" if arguments.len()>=2&&arguments.len()%2==0=>{
+    let mut result=0.0;let mut matched=false;
+    for pair in arguments.chunks_exact(2){if pair[0].evaluate_depth(resolver,depth+1)?!=0.0{result=pair[1].evaluate_depth(resolver,depth+1)?;matched=true;break;}}
+    if !matched{return Err(FormulaAstError::Value);}result
+   },
+   "CHOOSE" if values.len()>=2=>{
+    let index=values[0];if index.fract()!=0.0||index<1.0||index as usize>=values.len(){return Err(FormulaAstError::Value);}values[index as usize]
+   },
+   "INT" if values.len()==1=>values[0].floor(),
+   "TRUNC" if (1..=2).contains(&values.len())=>{let factor=10f64.powf(values.get(1).copied().unwrap_or(0.0).clamp(-12.0,12.0));(values[0]*factor).trunc()/factor},
+   "EVEN" if values.len()==1=>{let n=values[0].abs().ceil();let rounded=if (n as i64)%2==0{n}else{n+1.0};rounded.copysign(values[0])},
+   "ODD" if values.len()==1=>{let n=values[0].abs().ceil();let rounded=if (n as i64)%2==1{n}else{n+1.0};rounded.copysign(values[0])},
+   "CEILING" if (1..=2).contains(&values.len())=>{let significance=values.get(1).copied().unwrap_or(1.0);if significance==0.0{0.0}else{(values[0]/significance).ceil()*significance}},
+   "FLOOR" if (1..=2).contains(&values.len())=>{let significance=values.get(1).copied().unwrap_or(1.0);if significance==0.0{0.0}else{(values[0]/significance).floor()*significance}},
+   "FACT" if values.len()==1&&values[0]>=0.0&&values[0]<=170.0&&values[0].fract()==0.0=>{(1..=values[0] as u64).fold(1.0,|acc,n|acc*n as f64)},
+   "GCD" if !values.is_empty()&&values.iter().all(|v|v.is_finite()&&v.fract()==0.0)=>{values.iter().map(|v|v.abs() as u64).reduce(gcd).unwrap_or(0) as f64},
+   "LCM" if !values.is_empty()&&values.iter().all(|v|v.is_finite()&&v.fract()==0.0)=>{values.iter().map(|v|v.abs() as u64).reduce(|a,b|if a==0||b==0{0}else{a/gcd(a,b)*b}).unwrap_or(0) as f64},
+   "COMBIN" if values.len()==2&&values[0]>=0.0&&values[1]>=0.0&&values[0].fract()==0.0&&values[1].fract()==0.0&&values[1]<=values[0]&&values[0]<=170.0=>{let n=values[0] as u64;let k=(values[1] as u64).min(n-values[1] as u64);(1..=k).fold(1.0,|acc,i|acc*(n-k+i) as f64/i as f64)},
+   "PERMUT" if values.len()==2&&values[0]>=0.0&&values[1]>=0.0&&values[0].fract()==0.0&&values[1].fract()==0.0&&values[1]<=values[0]&&values[0]<=170.0=>{let n=values[0] as u64;let k=values[1] as u64;(0..k).fold(1.0,|acc,i|acc*(n-i) as f64)},
+   "DEGREES" if values.len()==1=>values[0].to_degrees(),
+   "RADIANS" if values.len()==1=>values[0].to_radians(),
+   "ASIN" if values.len()==1&&(-1.0..=1.0).contains(&values[0])=>values[0].asin(),
+   "ACOS" if values.len()==1&&(-1.0..=1.0).contains(&values[0])=>values[0].acos(),
+   "ATAN" if values.len()==1=>values[0].atan(),
+   "ATAN2" if values.len()==2=>values[0].atan2(values[1]),
+   "SINH" if values.len()==1=>values[0].sinh(),"COSH" if values.len()==1=>values[0].cosh(),"TANH" if values.len()==1=>values[0].tanh(),
    "PI" if values.is_empty()=>std::f64::consts::PI,
    "EXP" if values.len()==1=>values[0].exp(),"LN" if values.len()==1&&values[0]>0.0=>values[0].ln(),
    "LOG10" if values.len()==1&&values[0]>0.0=>values[0].log10(),
@@ -162,7 +190,8 @@ impl FormulaExpr{
  }
 }
 fn bool_number(value:bool)->f64{if value{1.0}else{0.0}}
-fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"IF"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
+fn gcd(mut a:u64,mut b:u64)->u64{while b!=0{let r=a%b;a=b;b=r;}a}
+fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
 #[cfg(test)]mod tests{
  use super::*;
  struct Resolver;impl FormulaResolver for Resolver{fn reference(&mut self,address:&str)->Result<f64,FormulaAstError>{match address{"A1"=>Ok(10.0),"B2"=>Ok(4.0),_=>Err(FormulaAstError::InvalidReference)}}fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{if start=="A1"&&end=="B2"{Ok(vec![10.0,4.0,2.0])}else{Err(FormulaAstError::InvalidReference)}}}
@@ -183,3 +212,5 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"IF"|"SUM"|"SUMSQ"|"AV
  #[test]fn rejects_invalid_cell_coordinates(){assert_eq!(FormulaExpr::parse("=XFE1").unwrap_err(),FormulaAstError::InvalidReference);}
  #[test]fn enforces_token_and_nesting_limits(){assert_eq!(FormulaExpr::parse(&format!("={}","1+".repeat(MAX_TOKENS))).unwrap_err(),FormulaAstError::TooManyTokens);assert_eq!(FormulaExpr::parse(&format!("={}1{}","(".repeat(MAX_NESTING+2),")".repeat(MAX_NESTING+2))).unwrap_err(),FormulaAstError::CalculationLimit);}
 }
+
+#[cfg(test)]mod extended_function_tests{use super::*;struct Empty;impl FormulaResolver for Empty{fn resolve(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Ok(vec![])}}fn eval(source:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(source)?.evaluate(&mut Empty)}#[test]fn integer_rounding_functions(){assert_eq!(eval("=INT(-1.2)").unwrap(),-2.0);assert_eq!(eval("=TRUNC(-1.29,1)").unwrap(),-1.2);assert_eq!(eval("=EVEN(3)").unwrap(),4.0);assert_eq!(eval("=ODD(4)").unwrap(),5.0);}#[test]fn ceiling_and_floor_respect_significance(){assert_eq!(eval("=CEILING(12.1,5)").unwrap(),15.0);assert_eq!(eval("=FLOOR(12.9,5)").unwrap(),10.0);}#[test]fn combinatorics_are_bounded_and_deterministic(){assert_eq!(eval("=FACT(5)").unwrap(),120.0);assert_eq!(eval("=COMBIN(5,2)").unwrap(),10.0);assert_eq!(eval("=PERMUT(5,2)").unwrap(),20.0);assert_eq!(eval("=GCD(18,24,30)").unwrap(),6.0);assert_eq!(eval("=LCM(3,4,5)").unwrap(),60.0);}#[test]fn angle_and_hyperbolic_functions_work(){assert!((eval("=SIN(RADIANS(30))").unwrap()-0.5).abs()<1e-10);assert!((eval("=DEGREES(PI())").unwrap()-180.0).abs()<1e-10);assert!((eval("=TANH(0)").unwrap()).abs()<1e-12);}#[test]fn conditional_functions_short_circuit(){assert_eq!(eval("=IFERROR(1/0,42)").unwrap(),42.0);assert_eq!(eval("=IFS(0,10,1,20)").unwrap(),20.0);assert_eq!(eval("=CHOOSE(2,10,20,30)").unwrap(),20.0);}#[test]fn known_functions_report_bad_arity(){assert_eq!(eval("=FACT(1,2)"),Err(FormulaAstError::InvalidArgumentCount));assert_eq!(eval("=GCD(1.2,2)"),Err(FormulaAstError::InvalidArgumentCount));}}
