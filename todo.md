@@ -405,3 +405,6 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Embed the original icons into Windows executable resources and all platform window/taskbar icons.
 - [ ] Create native macOS .app/.dmg and Linux AppImage/deb packages after platform builds are verified.
 - [ ] Perform visual QA at 100%, 125%, 150% and 200% scaling for all three apps.
+
+- [x] Apply one restrained Strudel orange accent and a consistent neutral light/dark surface system across Text, Sheets and Slides.
+- [ ] Add the exact original per-app artwork to window/taskbar/executable icons after source image files are reattached to the project.
