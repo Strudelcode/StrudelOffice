@@ -86,13 +86,13 @@ pub struct ParagraphBlock{
 }
 impl ParagraphBlock{
     pub fn validate(&self)->Result<(),PaginationError>{
-        if self.id==0||self.line_heights.is_empty()||self.line_heights.len()>MAX_LINES_PER_PARAGRAPH
+        if self.id==0||self.section_id==0||self.line_heights.is_empty()||self.line_heights.len()>MAX_LINES_PER_PARAGRAPH
             ||self.space_before<0.0||self.space_after<0.0
             ||!self.space_before.is_finite()||!self.space_after.is_finite()
             ||self.line_heights.iter().any(|height|!height.is_finite()||*height<=0.0){
             return Err(PaginationError::InvalidParagraph);
         }
-        if self.widow_lines>8||self.orphan_lines>8{return Err(PaginationError::InvalidParagraph);}
+        if self.widow_lines>8||self.orphan_lines>8||!self.total_height().is_finite(){return Err(PaginationError::InvalidParagraph);}
         Ok(())
     }
     pub fn total_height(&self)->f32{self.line_heights.iter().sum::<f32>()+self.space_before+self.space_after}
@@ -205,12 +205,12 @@ pub fn paginate(
                     SectionStart::NextPage=>new_page(&mut result,section,previous.page+1)?,
                     SectionStart::OddPage=>{
                         let next=previous.page+1;
-                        let target=if next%2==0{next+1}else{next};
+                        let target=if next%2==0{next}else{next+1};
                         new_page(&mut result,section,target)?;
                     },
                     SectionStart::EvenPage=>{
                         let next=previous.page+1;
-                        let target=if next%2==1{next+1}else{next};
+                        let target=if next%2==1{next}else{next+1};
                         new_page(&mut result,section,target)?;
                     },
                 }
@@ -222,6 +222,9 @@ pub fn paginate(
                 let page=result.pages.get_mut(page_index).ok_or(PaginationError::InvalidSection)?;
                 page.section_id=section.id;
                 page.geometry=section.geometry;
+                page.section_page_number=section.page_number_start;
+                page.display_number=number_label(section.page_number_start,section.page_number_style);
+                page.first_page_of_section=true;
             }
             cursor=Some(cursor_for_last_page(&result,section)?);
         }
@@ -294,7 +297,8 @@ fn new_page(result:&mut PaginationResult,section:&SectionSettings,index:usize)->
     while result.pages.len()<=index{
         if result.pages.len()>=MAX_PAGE_COUNT{return Err(PaginationError::TooManyPages);}
         let page_index=result.pages.len();
-        let page_number=section.page_number_start+page_index as u32;
+        let section_pages=result.pages.iter().filter(|page|page.section_id==section.id).count() as u32;
+        let page_number=section.page_number_start+section_pages;
         result.pages.push(PageLayout{
             index:page_index,section_id:section.id,section_page_number:page_number,
             display_number:number_label(page_number,section.page_number_style),
@@ -306,7 +310,7 @@ fn new_page(result:&mut PaginationResult,section:&SectionSettings,index:usize)->
 }
 fn cursor_for_last_page(result:&PaginationResult,section:&SectionSettings)->Result<Cursor,PaginationError>{
     let page=result.pages.last().ok_or(PaginationError::InvalidSection)?;
-    Ok(Cursor{page:page.index,column:0,y:section.geometry.margin_top,section_page:page.section_page_number})
+    Ok(Cursor{page:page.index,column:0,y:section.geometry.margin_top})
 }
 fn advance_column_or_page(result:&mut PaginationResult,section:&SectionSettings,cursor:&mut Cursor)->Result<(),PaginationError>{
     if cursor.column+1<section.geometry.columns{
@@ -378,7 +382,7 @@ mod tests{
         let first=section(1);let mut second=section(1);second.id=2;second.start_paragraph=1;second.start=SectionStart::OddPage;
         let mut next=paragraph(2,1,12.0);next.section_id=2;
         let result=paginate(&[paragraph(1,1,12.0),next],&[first,second]).unwrap();
-        assert_eq!(result.pages[1].index%2,0);
+        assert_eq!(result.pages.last().unwrap().index%2,0);
     }
     #[test]fn paragraph_to_page_index_is_available(){
         let result=paginate(&[paragraph(1,40,12.0)],&[section(1)]).unwrap();

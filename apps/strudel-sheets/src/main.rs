@@ -6,6 +6,7 @@ pub mod csv;
 pub mod formula_ast;
 pub mod named_ranges;
 pub mod pivot;
+pub mod solver;
 pub mod statistics;
 pub mod table;
 pub mod what_if;
