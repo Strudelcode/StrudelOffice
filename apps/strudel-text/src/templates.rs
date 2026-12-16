@@ -230,6 +230,12 @@ mod tests {
         let doc = TemplateCatalog::render(TemplateId::StudyNotes, &values).unwrap();
         assert!(doc.body.contains("Subject:** "));
     }
+    #[test] fn render_draft_populates_required_fields_with_editable_prompts() {
+        let document = TemplateCatalog::render_draft(TemplateId::BusinessLetter).unwrap();
+        assert!(document.body.contains("[Enter Sender]"));
+        assert!(document.body.contains("[Enter Recipient]"));
+        assert!(document.body.contains("[Enter Subject]"));
+    }
     #[test] fn output_limit_is_checked_before_document_creation() {
         let mut values = TemplateValues::new();
         values.insert("sender", "x".repeat(MAX_TEMPLATE_FIELD_BYTES)).unwrap();
