@@ -379,3 +379,10 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Execute all 1,000 deterministic matrix cases on the pinned Rust toolchain and retain the test output with the commit SHA.
 - [ ] Add fuzz/property testing for arbitrary UTF-8 templates, dependency graph mutation sequences and malformed presenter cues.
 - [ ] Replace synthetic resource conditions with platform telemetry behind a privacy-preserving, opt-in diagnostics boundary.
+
+
+## 2026-12-16 — Rich-text integrity hardening
+- [x] Make paragraph-style range updates transactional under the configured resource limit.
+- [x] Stage rich-text replacement and formatting metadata before committing, preventing partial edits on limit failures.
+- [x] Reject invalid serialized paragraph-style indexes.
+- [ ] Execute the new regression tests with the pinned Rust toolchain before marking runtime verification complete.
