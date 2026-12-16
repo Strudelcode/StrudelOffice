@@ -17,7 +17,13 @@ impl StyleCatalog{
   if self.styles.values().any(|existing|existing.id!=style.id&&existing.name.eq_ignore_ascii_case(name)){return Err(StyleError::DuplicateName)}
   if let Some(parent)=style.based_on{if !self.styles.contains_key(&parent){return Err(StyleError::MissingStyle)}if parent==style.id{return Err(StyleError::CircularInheritance)}}
   style.name=name.to_owned();if style.id==0{self.next_id=self.next_id.checked_add(1).ok_or(StyleError::ResourceLimit)?;style.id=self.next_id;}
-  let id=style.id;self.styles.insert(id,style);self.validate_chain(id)?;Ok(id)
+  let id=style.id;
+  let previous=self.styles.insert(id,style);
+  if let Err(error)=self.validate_chain(id){
+   if let Some(previous)=previous{self.styles.insert(id,previous);}else{self.styles.remove(&id);}
+   return Err(error);
+  }
+  Ok(id)
  }
  pub fn remove(&mut self,id:u32)->Result<TextStyle,StyleError>{let style=self.styles.get(&id).ok_or(StyleError::MissingStyle)?;if style.builtin{return Err(StyleError::BuiltinStyle)}if self.styles.values().any(|item|item.based_on==Some(id)){return Err(StyleError::InvalidValue)}self.styles.remove(&id).ok_or(StyleError::MissingStyle)}
  pub fn rename(&mut self,id:u32,name:&str)->Result<(),StyleError>{let name=name.trim();if name.is_empty(){return Err(StyleError::EmptyName)}if self.styles.values().any(|item|item.id!=id&&item.name.eq_ignore_ascii_case(name)){return Err(StyleError::DuplicateName)}let style=self.styles.get_mut(&id).ok_or(StyleError::MissingStyle)?;if style.builtin{return Err(StyleError::BuiltinStyle)}style.name=name.to_owned();Ok(())}

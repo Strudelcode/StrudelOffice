@@ -101,11 +101,9 @@ impl<'a> ScopedTimer<'a> {
         if !monitor.enabled || name.is_empty() || name.len() > MAX_METRIC_NAME_BYTES { return None; }
         Some(Self { monitor, name:name.to_owned(), started:Instant::now(), unit:MetricUnit::Microseconds })
     }
+    /// Returns elapsed time. The Drop implementation records exactly one sample.
     pub fn finish(self) -> Duration {
-        let elapsed = self.started.elapsed();
-        let micros = elapsed.as_micros().min(u64::MAX as u128) as u64;
-        self.monitor.record(&self.name,self.unit,micros);
-        elapsed
+        self.started.elapsed()
     }
 }
 
