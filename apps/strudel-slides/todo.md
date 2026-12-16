@@ -165,3 +165,10 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 ## 2026-12-15 — Alignment and grid authoring
 - [x] Add bounded 8 px grid snapping for selected objects with idempotent model behavior and undo checkpoint integration.
 - [ ] Add configurable grid spacing, guides and snap-to-guide behavior.
+
+
+## 2026-12-16 — Editable slide layouts
+- [x] Add nine deterministic slide layout presets with validated geometry and bounded text.
+- [x] Generate normal editable text objects rather than introducing a proprietary locked layout renderer.
+- [x] Preserve existing slide content by rejecting layout application on non-empty slides.
+- [ ] Add a visual layout gallery to the ribbon and support image placeholders with real media insertion.
