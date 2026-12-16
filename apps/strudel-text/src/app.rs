@@ -1,4 +1,5 @@
 use crate::document::{BodyFont, Document};
+use crate::templates::{TemplateCatalog, TemplateId};
 use office_ui::runtime::{AppSettings, Language, StartupReport, ThemeMode};
 use office_ui::recent::RecentFiles;
 use eframe::egui;
@@ -239,6 +240,9 @@ struct StrudelTextApp {
     recovery_pending: bool,
     last_recovery_failure: Option<f64>,
     show_recovery_dialog: bool,
+    show_template_gallery: bool,
+    template_search: String,
+    pending_template: Option<TemplateId>,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
 }
@@ -284,6 +288,9 @@ impl Default for StrudelTextApp {
             recovery_pending: false,
             last_recovery_failure: None,
             show_recovery_dialog: false,
+            show_template_gallery: false,
+            template_search: String::new(),
+            pending_template: None,
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
         }
@@ -688,6 +695,9 @@ impl StrudelTextApp {
             PendingAction::None => {}
         }
         self.pending_action = PendingAction::None;
+        if let Some(template) = self.pending_template.take() {
+            self.apply_template_now(template);
+        }
         if let Some(path) = self.pending_recent_path.take() {
             let labels = Labels::for_locale(self.locale);
             self.open_path(&path, &labels);
@@ -796,6 +806,11 @@ impl eframe::App for StrudelTextApp {
 
         egui::TopBottomPanel::top("strudeltext_ribbon").show(ctx, |ui| {
             ui.horizontal(|ui| {
+                if ui.button("Templates").clicked() {
+                    self.show_template_gallery = true;
+                    self.template_search.clear();
+                    self.show_file_menu = false;
+                }
                 if ui
                     .selectable_label(self.show_file_menu, labels.file)
                     .clicked()
@@ -1211,6 +1226,7 @@ impl eframe::App for StrudelTextApp {
                             self.show_discard_dialog = false;
                             self.pending_action = PendingAction::None;
                             self.pending_recent_path = None;
+                            self.pending_template = None;
                         }
                         if ui.button(labels.discard).clicked() {
                             let action = self.pending_action;
@@ -1219,6 +1235,45 @@ impl eframe::App for StrudelTextApp {
                         }
                     });
                 });
+        }
+
+        if self.show_template_gallery {
+            let mut selected_template: Option<TemplateId> = None;
+            egui::Window::new("Document templates")
+                .open(&mut self.show_template_gallery)
+                .default_width(560.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label(egui::RichText::new("Choose a starting point").strong().size(16.0));
+                    ui.label(egui::RichText::new("Templates open as ordinary editable documents. Replace the bracketed prompts with your own content.").weak().small());
+                    ui.add_space(6.0);
+                    ui.add_sized([ui.available_width(), 28.0], egui::TextEdit::singleline(&mut self.template_search).hint_text("Search templates…"));
+                    ui.separator();
+                    egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                        for template in TemplateCatalog::search(&self.template_search) {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(egui::RichText::new(template.name).strong());
+                                    ui.label(egui::RichText::new(template.description).small().weak());
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button("Use").clicked() { selected_template = Some(template.id); }
+                                });
+                            });
+                            ui.separator();
+                        }
+                    });
+                });
+            if let Some(template) = selected_template {
+                self.show_template_gallery = false;
+                if self.dirty {
+                    self.pending_action = PendingAction::New;
+                    self.pending_template = Some(template);
+                    self.show_discard_dialog = true;
+                } else {
+                    self.apply_template_now(template);
+                }
+            }
         }
 
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::H)) {
