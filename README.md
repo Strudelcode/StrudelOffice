@@ -24,7 +24,7 @@ The goal is deep, practical feature parity with familiar office workflows—not 
 
 ## Supported desktop platforms
 
-Windows, macOS and Linux are first-class build targets. Cross-platform CI checks and native-runner portable builds are available through GitHub Actions and are intentionally manual-triggered to avoid consuming Actions minutes on every commit. Installers, signing/notarization and real-device GUI validation remain in progress. See [platform build notes](docs/PLATTFORMEN.md) and the [German user handbook](HANDBUCH.md).
+Windows, macOS and Linux are first-class build targets. Cross-platform CI checks and native-runner portable builds are available through GitHub Actions and are intentionally manual-triggered to avoid consuming Actions minutes on every commit. Windows per-user install and ZIP packaging scripts are included; Windows packaging has not yet been executed on a real machine. Signing/notarization, native macOS/Linux installers and real-device GUI validation remain in progress. See [Windows installation](docs/INSTALLATION_WINDOWS.md), [platform build notes](docs/PLATTFORMEN.md) and the [German user handbook](HANDBUCH.md).
 
 ## Applications
 
@@ -49,10 +49,18 @@ Windows, macOS and Linux are first-class build targets. Cross-platform CI checks
 ## Current status
 
 - **StrudelText:** first Rust editor slice implemented: editable text, versioned local document prototype, open/save, TXT and Markdown import, TXT and HTML export, keyboard shortcuts, bounded undo/redo, recovery autosaves, recent documents, custom page setup, document cleanup tools and expanded writing statistics. Rich text, real pagination and Office file compatibility remain future work. See Analyse.md for exact limitations.
-- **StrudelSheets:** first interactive grid and workbook/formula prototype; broad spreadsheet compatibility remains future work.
-- **StrudelSlides:** first interactive slide canvas and presentation/object model; full presentation editing and PPTX compatibility remain future work.
+- **StrudelSheets:** interactive grid and workbook editor with formula evaluation, data tools, charts, validation, audits, statistics and scenario foundations; full workbook compatibility and some calculation-engine integrations remain future work.
+- **StrudelSlides:** interactive slide canvas and object editor with navigation, metadata, themes, undo/redo, quality checks and animation/presenter foundations; full media workflows and PPTX compatibility remain future work.
 
 Feature parity is a long-term objective. It must be measured by documented workflows and compatibility tests, never claimed merely because a toolbar button exists.
+
+## Windows install packages
+
+Create a release build and per-user Windows ZIP installer packages from PowerShell:
+
+    .\\scripts\\package-windows.ps1 -App all
+
+See [Windows installation](docs/INSTALLATION_WINDOWS.md) for per-app packages, install/uninstall steps and the current original-icon asset requirement. The packaging scripts are committed but not yet verified on a Windows machine.
 
 ## Build and test locally
 
