@@ -89,3 +89,9 @@
 - Fixed a malformed collection import in the dependency graph module.
 - Reduced invalidation result de-duplication from repeated vector scans to ordered-set membership.
 - Added regression cases for transactional rollback and dependency-before-dependent ordering. Tests are authored but not executed.
+
+
+## 2026-12-16 — Financial and formula function expansion
+- Added guarded financial functions PV, FV, PMT, NPER, NPV, IRR, SLN, SYD and DDB and connected them to the formula AST evaluator.
+- Expanded math/logical functions, including combinatorics, angle conversions, inverse/hyperbolic trigonometry, IFERROR, IFNA, IFS and CHOOSE.
+- Added regression coverage for common annuity, NPV, depreciation, IRR and invalid-input cases. Tests are authored but not executed.
