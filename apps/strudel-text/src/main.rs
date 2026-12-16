@@ -5,6 +5,7 @@ pub mod compare;
 pub mod editor;
 pub mod layout;
 pub mod outline;
+pub mod pagination;
 pub mod rich_text;
 pub mod review;
 pub mod references;

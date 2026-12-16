@@ -311,7 +311,7 @@ fn polygon(path:&mut VectorPath,points:&[Point])->Result<(),GeometryError>{
     path.close()
 }
 fn regular_polygon(path:&mut VectorPath,center:Point,radius:f32,points:u8,rotation:f32)->Result<(),GeometryError>{
-    if !(3..=MAX_POLYGON_POINTS as u8).contains(&points)||!radius.is_finite()||radius<=0.0{return Err(GeometryError::InvalidShape);}
+    if points<3||points as usize>MAX_POLYGON_POINTS||!radius.is_finite()||radius<=0.0{return Err(GeometryError::InvalidShape);}
     let vertices=(0..points).map(|index|{
         let angle=rotation+index as f32*std::f32::consts::TAU/points as f32;
         Point{x:center.x+angle.cos()*radius,y:center.y+angle.sin()*radius}
