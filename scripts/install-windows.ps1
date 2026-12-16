@@ -18,11 +18,17 @@ $StartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Strud
 $UninstallerSource = Join-Path $PackageRoot "uninstall-windows.ps1"
 if (-not (Test-Path -LiteralPath $PackageRoot -PathType Container)) { throw "Package directory does not exist: $PackageRoot" }
 if (-not (Test-Path -LiteralPath $UninstallerSource -PathType Leaf)) { throw "Package is incomplete: uninstall-windows.ps1 is missing." }
+# Validate every requested binary before changing the current installation.
+foreach ($Key in $Selected) {
+    $SourceExe = Join-Path $PackageRoot $Apps[$Key].Exe
+    if (-not (Test-Path -LiteralPath $SourceExe -PathType Leaf)) {
+        throw "Missing executable: $SourceExe. No files have been installed or replaced."
+    }
+}
 New-Item -ItemType Directory -Force -Path $InstallRoot, $StartMenu | Out-Null
 foreach ($Key in $Selected) {
     $Item = $Apps[$Key]
     $SourceExe = Join-Path $PackageRoot $Item.Exe
-    if (-not (Test-Path -LiteralPath $SourceExe -PathType Leaf)) { throw "Missing executable: $SourceExe. Build or extract the release package first." }
     $AppDirectory = Join-Path $InstallRoot $Item.Package
     New-Item -ItemType Directory -Force -Path $AppDirectory | Out-Null
     $DestinationExe = Join-Path $AppDirectory $Item.Exe
