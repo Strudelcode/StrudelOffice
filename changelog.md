@@ -199,3 +199,8 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Hardened sparse rich-text formatting against partial mutation when paragraph/style resource limits are exceeded.
 - Validated serialized paragraph indexes against the document's actual paragraph count.
 - Added regression coverage; tests remain authored but unexecuted.
+
+
+## 2026-12-16 — Dependency graph correctness
+- Fixed the dependency graph collection import and improved invalidation result construction to avoid quadratic membership checks.
+- Added rollback and ordering regression coverage; tests remain authored but unexecuted.
