@@ -10,6 +10,7 @@ pub mod recent;
 pub mod runtime;
 pub mod task_queue;
 pub mod workspace;
+pub mod design_system;
 
 use eframe::egui;
 use std::path::PathBuf;
