@@ -1,4 +1,5 @@
 pub mod accessibility;
+pub mod layout_engine;
 
 #[cfg(test)]
 mod speaker_notes_matrix;
