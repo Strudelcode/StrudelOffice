@@ -333,3 +333,17 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Connect StrudelSlides theme, quality and timeline engines to the live editor and presenter.
 - [ ] Add serialization migration tests for workflow metadata, scenario books, timelines and themes.
 - [ ] Execute all authored tests and workspace checks on a machine with Rust installed; no test is marked verified until it passes.
+
+## 2026-12-16 — Further editing, calculation and accessibility foundations
+- [x] Add an inherited paragraph/character style catalog with bounded hierarchy validation and resolved style snapshots to StrudelText.
+- [x] Add document navigation nodes for headings, bookmarks, figures, tables, comments and page breaks.
+- [x] Add navigation tree validation, parent/child traversal, offset lookup and edit-based offset rebasing.
+- [x] Add a cooperative priority queue for future incremental formula calculation, including coalescing, cancellation and bounded batches.
+- [x] Add dirty-region merging and explicit calculation time/cell/depth budgets.
+- [x] Add a bounded shared diagnostic event ring with severity/category filters and compact summaries.
+- [x] Add StrudelSlides accessibility tree primitives, explicit reading/focus order, keyboard focus traversal and alt-description audits.
+- [ ] Integrate style inheritance with actual paragraph/run formatting and ensure UI edits are undoable.
+- [ ] Connect navigation tree updates to all editor mutations, paste/import, undo and redo paths.
+- [ ] Connect the calculation scheduler to dependency invalidation and measure edit-to-visible-result latency.
+- [ ] Add accessible names and descriptions to every interactive canvas object and verify keyboard-only presentation editing.
+- [ ] Reconcile style and navigation models with document serialization/version migrations.

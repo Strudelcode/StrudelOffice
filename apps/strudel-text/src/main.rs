@@ -15,6 +15,7 @@ pub mod text_buffer;
 pub mod workflow;
 pub mod semantic;
 pub mod navigation_model;
+pub mod style_system;
 
 fn main() {
     app::launch().expect("StrudelText failed to start");

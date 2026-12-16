@@ -16,6 +16,7 @@ pub mod workbook;
 pub mod query_engine;
 pub mod scenario_engine;
 pub mod import_pipeline;
+pub mod calc_scheduler;
 
 fn main() {
     app::launch().expect("StrudelSheets failed to start");

@@ -168,3 +168,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added StrudelSlides quality diagnostics, rehearsal timing, layout presets, theme tokens and animation timeline tracks.
 - Added shared bounded performance instrumentation, rolling metrics, scoped timers and resource/frame budget helpers.
 - Regression tests are authored but have not been executed.
+
+## 2026-12-16 — Further editor and runtime foundations
+- Added StrudelText style inheritance, resolved paragraph/character styles and a validated navigation tree with offset rebasing.
+- Added a StrudelSheets cooperative priority calculation queue, dirty-region coalescing and calculation budgets.
+- Added shared bounded diagnostics with sequence numbers, severity/category queries and event summaries.
+- Added StrudelSlides accessibility reading order, focus traversal, descriptive-text audits and slide announcements.
+- Regression tests are authored but have not been executed.
