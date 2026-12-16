@@ -413,8 +413,8 @@ impl eframe::App for SlidesApp {
                                 ("Three cards", Preset::ThreeCards),
                                 ("Quote", Preset::Quote),
                                 ("Section divider", Preset::SectionDivider),
-                                ("Image left", Preset::ImageLeft),
-                                ("Image right", Preset::ImageRight),
+                                ("Split left", Preset::ImageLeft),
+                                ("Split right", Preset::ImageRight),
                                 ("Closing", Preset::Closing),
                             ] {
                                 if ui.selectable_label(false, label).clicked() { selected_layout = Some(preset); }
