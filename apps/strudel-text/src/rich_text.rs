@@ -46,7 +46,7 @@ impl RichTextDocument{
   if self.format_version!=RICH_TEXT_FORMAT_VERSION{return Err(RichTextError::UnsupportedVersion(self.format_version));}
   if self.body.len()>MAX_RICH_TEXT_BYTES||self.character_spans.len()>MAX_STYLE_SPANS||self.paragraph_spans.len()>MAX_PARAGRAPH_STYLES{return Err(RichTextError::ResourceLimit);}
   let mut previous=0usize;for span in &self.character_spans{if span.range.start>=span.range.end||span.range.start<previous||span.range.end>self.body.len()||!self.body.is_char_boundary(span.range.start)||!self.body.is_char_boundary(span.range.end){return Err(RichTextError::InvalidRange);}span.style.validate()?;previous=span.range.end;}
-  let mut previous_paragraph=None;for span in &self.paragraph_spans{if previous_paragraph.is_some_and(|index|index>=span.paragraph){return Err(RichTextError::InvalidRange);}span.style.validate()?;previous_paragraph=Some(span.paragraph);}
+  let mut previous_paragraph=None;let paragraph_count=self.paragraph_count();for span in &self.paragraph_spans{if span.paragraph>=paragraph_count||previous_paragraph.is_some_and(|index|index>=span.paragraph){return Err(RichTextError::InvalidRange);}span.style.validate()?;previous_paragraph=Some(span.paragraph);}
   Ok(())
  }
  fn check_range(&self,range:TextRange)->Result<(),RichTextError>{if range.start>range.end||range.end>self.body.len()||!self.body.is_char_boundary(range.start)||!self.body.is_char_boundary(range.end){Err(RichTextError::InvalidRange)}else{Ok(())}}
@@ -88,8 +88,7 @@ impl RichTextDocument{
  pub fn replace_range(&mut self,range:TextRange,replacement:&str)->Result<(),RichTextError>{
   self.check_range(range)?;let new_length=self.body.len().saturating_sub(range.len()).saturating_add(replacement.len());if new_length>MAX_RICH_TEXT_BYTES{return Err(RichTextError::ResourceLimit);}
   let inherited=self.character_style_at(range.start)?;let start_paragraph=self.paragraph_index_at(range.start)?;let end_paragraph=self.paragraph_index_at(range.end)?;
-  let removed_newlines=self.body[range.start..range.end].bytes().filter(|byte|*byte==b'\n').count() as isize;let inserted_newlines=replacement.bytes().filter(|byte|*byte==b'\n').count() as isize;let paragraph_delta=inserted_newlines-removed_newlines;
-  let mut spans=Vec::with_capacity(self.character_spans.len()+1);
+  let removed_newlines=self.body[range.start..range.end].bytes().filter(|byte|*byte==b'\n').count() as isize;let inserted_newlines=replacement.bytes().filter(|byte|*byte==b'\n').count() as isize;let mut spans=Vec::with_capacity(self.character_spans.len()+1);
   for span in &self.character_spans{
    if span.range.end<=range.start{spans.push(span.clone());}
    else if span.range.start>=range.end{let mut shifted=span.clone();shifted.range.start=shift(shifted.range.start,range.len(),replacement.len());shifted.range.end=shift(shifted.range.end,range.len(),replacement.len());spans.push(shifted);}
@@ -147,6 +146,11 @@ fn merge_spans(spans:Vec<StyleSpan>)->Vec<StyleSpan>{let mut merged:Vec<StyleSpa
   assert_eq!(changed,3);
   assert_eq!(d.paragraph_spans.len(),3);
   assert!(d.paragraph_spans.iter().all(|span|span.style.alignment==ParagraphAlignment::Right));
+ }
+ #[test]fn rejects_paragraph_styles_outside_document(){
+  let mut d=RichTextDocument::new("one\ntwo").unwrap();
+  d.paragraph_spans.push(ParagraphSpan{paragraph:2,style:ParagraphStyle::default()});
+  assert_eq!(d.validate(),Err(RichTextError::InvalidRange));
  }
  #[test]fn round_trip_serializes_sparse_spans(){let mut d=RichTextDocument::new("hello").unwrap();d.apply_character_style(TextRange::new(0,5).unwrap(),bold()).unwrap();let json=serde_json::to_vec(&d).unwrap();let restored:RichTextDocument=serde_json::from_slice(&json).unwrap();assert_eq!(restored,d);}
 }
