@@ -21,6 +21,7 @@ pub mod dependency_graph;
 
 #[cfg(test)]
 mod dependency_graph_matrix;
+#[cfg(test)]
 mod regression_tests;
 
 fn main() {

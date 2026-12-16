@@ -20,6 +20,7 @@ pub mod merge_fields;
 
 #[cfg(test)]
 mod merge_fields_matrix;
+#[cfg(test)]
 mod regression_tests;
 
 fn main() {
