@@ -88,11 +88,12 @@ pub fn product_identity(ui: &mut egui::Ui, product: Product, file_name: &str, di
 
 /// A compact, consistently padded toolbar group with a small caption.
 pub fn toolbar_group<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let result = ui.vertical(|ui| {
-        ui.horizontal(|ui| add_contents(ui));
+    let mut result = None;
+    ui.vertical(|ui| {
+        result = Some(ui.horizontal(|ui| add_contents(ui)).inner);
         ui.label(egui::RichText::new(title).size(10.0).weak());
     });
-    result.inner
+    result.expect("toolbar group always executes its contents")
 }
 
 /// Draw a section title with an optional muted explanation.
