@@ -1,4 +1,5 @@
 pub mod app;
+pub mod audit;
 pub mod chart;
 pub mod conditional_formatting;
 pub mod data_tools;

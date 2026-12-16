@@ -5,6 +5,7 @@ pub mod files;
 pub mod memory;
 pub mod recent;
 pub mod runtime;
+pub mod task_queue;
 pub mod workspace;
 
 use eframe::egui;

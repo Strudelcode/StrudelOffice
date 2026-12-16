@@ -87,9 +87,9 @@ impl SlideSectionManager{
     }
     pub fn assign_slide(&mut self,section_id:u64,slide_id:u64,presentation:&Presentation)->Result<(),NavigationError>{
         if !presentation.slides.iter().any(|slide|slide.id==slide_id){return Err(NavigationError::MissingSlide);}
-        let target=self.sections.iter_mut().find(|section|section.id==section_id).ok_or(NavigationError::MissingSection)?;
+        let target_index=self.sections.iter().position(|section|section.id==section_id).ok_or(NavigationError::MissingSection)?;
         for section in &mut self.sections{section.slide_ids.retain(|id|*id!=slide_id);}
-        target.slide_ids.push(slide_id);
+        self.sections[target_index].slide_ids.push(slide_id);
         Ok(())
     }
     pub fn remove_slide(&mut self,slide_id:u64){
