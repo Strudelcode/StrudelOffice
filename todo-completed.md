@@ -54,3 +54,12 @@
 - [x] Validate installer script syntax through the PowerShell parser before packaging.
 - [x] Correct outdated StrudelSheets and StrudelSlides product status documentation.
 - Verification remains pending: scripts and release binaries have not yet been executed on a Windows machine. Exact original application icons are not present in the repository branch and remain a blocker for branded executable/window icons.
+
+
+## 2026-12-16 — Interactive editor galleries and shared product design
+- [x] Add a shared StrudelOffice design system and use it in all three app title bars.
+- [x] Add the searchable StrudelText template gallery with 15 editable starter templates and unsaved-change protection.
+- [x] Add nine StrudelSlides layout presets to the ribbon; apply only to empty slides and generate editable objects.
+- [x] Add financial spreadsheet functions and guarded math/logical functions to the formula evaluator.
+- [x] Add regression coverage for template rendering, layout bounds, financial calculations and formula edge cases.
+- Verification remains pending: Rust tests/build and Windows GUI interaction have not been run in this environment.
