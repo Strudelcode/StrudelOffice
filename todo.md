@@ -393,3 +393,15 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Avoid repeated linear membership scans while constructing transitive invalidation order.
 - [x] Cover failed replacement rollback and multi-root ordering/uniqueness.
 - [ ] Verify all affected modules by running the pinned workspace test suite.
+
+
+## 2026-12-16 — Windows install and product presentation
+- [x] Add a per-user Windows installer with Start Menu shortcuts, optional desktop shortcuts and Windows uninstall registration.
+- [x] Add a matching uninstaller that preserves user documents, settings and recovery data.
+- [x] Add release ZIP packaging for individual applications or the complete suite, including SHA-256 checksums.
+- [x] Correct stale app READMEs that incorrectly described StrudelSheets and StrudelSlides as empty shells.
+- [ ] Run release build, package, install, launch, upgrade and uninstall tests on Windows 10/11.
+- [ ] Add the exact original StrudelText, StrudelSheets and StrudelSlides icon assets supplied by the owner; do not reconstruct substitutes.
+- [ ] Embed the original icons into Windows executable resources and all platform window/taskbar icons.
+- [ ] Create native macOS .app/.dmg and Linux AppImage/deb packages after platform builds are verified.
+- [ ] Perform visual QA at 100%, 125%, 150% and 200% scaling for all three apps.
