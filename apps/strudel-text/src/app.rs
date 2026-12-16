@@ -761,17 +761,12 @@ impl eframe::App for StrudelTextApp {
 
         egui::TopBottomPanel::top("strudeltext_title").show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(
-                    egui::RichText::new("StrudelText")
-                        .strong()
-                        .size(18.0)
-                        .color(accent),
+                office_ui::design_system::product_identity(
+                    ui,
+                    office_ui::design_system::Product::Text,
+                    &file_name,
+                    self.dirty,
                 );
-                ui.separator();
-                ui.label(egui::RichText::new(file_name).size(13.0));
-                if self.dirty {
-                    ui.label(egui::RichText::new("●").color(accent));
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("strudeltext_theme")
                         .selected_text(match self.settings.theme {
