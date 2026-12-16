@@ -1,4 +1,5 @@
 pub mod app;
+pub mod connectors;
 pub mod presentation;
 pub mod spatial_index;
 pub mod svg_export;
