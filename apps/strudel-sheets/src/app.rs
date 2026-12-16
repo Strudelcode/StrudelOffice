@@ -56,6 +56,22 @@ pub struct SheetsApp {
     data_fill_mode: crate::data_tools::FillMode,
     data_hits: Vec<crate::data_tools::SearchHit>,
     data_status: String,
+    table_open: bool,
+    table_first_row: u32,
+    table_last_row: u32,
+    table_first_column: u32,
+    table_last_column: u32,
+    table_has_header: bool,
+    table_filter_column: usize,
+    table_filter_text: String,
+    table_sort_column: usize,
+    table_sort_descending: bool,
+    table_snapshot: Option<crate::table::TableSnapshot>,
+    table_view: Option<crate::table::TableView>,
+    table_status: String,
+    audit_open: bool,
+    audit_options: crate::audit::AuditOptions,
+    audit_report: Option<crate::audit::AuditReport>,
 }
 
 impl SheetsApp {
@@ -107,10 +123,91 @@ impl SheetsApp {
             data_fill_mode: crate::data_tools::FillMode::Copy,
             data_hits: Vec::new(),
             data_status: "Choose a bounded operation.".into(),
+            table_open: false,
+            table_first_row: 1,
+            table_last_row: 40,
+            table_first_column: 1,
+            table_last_column: 3,
+            table_has_header: true,
+            table_filter_column: 0,
+            table_filter_text: String::new(),
+            table_sort_column: 0,
+            table_sort_descending: false,
+            table_snapshot: None,
+            table_view: None,
+            table_status: "Choose a range and build a table view.".into(),
+            audit_open: false,
+            audit_options: crate::audit::AuditOptions::default(),
+            audit_report: None,
         }
     }
 
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
+
+
+    fn build_table_view(&mut self) {
+        use crate::table::{Comparison, FilterJoin, FilterValue, FilterTerm, SortDirection, SortRule, SortType, TableFilter, TableRange, TableSnapshot};
+        let range = TableRange {
+            first_row: self.table_first_row,
+            last_row: self.table_last_row,
+            first_column: self.table_first_column,
+            last_column: self.table_last_column,
+            header_row: self.table_has_header.then_some(self.table_first_row),
+        };
+        let result = TableSnapshot::from_worksheet(self.workbook.active_sheet(), &range)
+            .and_then(|mut snapshot| {
+                if !snapshot.headers.is_empty() {
+                    let sort_column = self.table_sort_column.min(snapshot.headers.len() - 1);
+                    snapshot.sort(&[SortRule {
+                        column: sort_column,
+                        direction: if self.table_sort_descending { SortDirection::Descending } else { SortDirection::Ascending },
+                        kind: SortType::Automatic,
+                    }])?;
+                }
+                let filter = if self.table_filter_text.trim().is_empty() {
+                    TableFilter::default()
+                } else {
+                    if self.table_filter_column >= snapshot.headers.len() {
+                        return Err(crate::table::TableError::InvalidFilter);
+                    }
+                    TableFilter {
+                        terms: vec![FilterTerm {
+                            column: self.table_filter_column,
+                            comparison: Comparison::Contains,
+                            value: FilterValue::Text(self.table_filter_text.clone()),
+                            case_sensitive: false,
+                        }],
+                        join: FilterJoin::All,
+                    }
+                };
+                let mut view = snapshot.apply_filter(&filter)?;
+                view.set_page_size(25).map_err(|_| crate::table::TableError::ResourceLimit)?;
+                Ok((snapshot, view))
+            });
+        match result {
+            Ok((snapshot, view)) => {
+                self.table_status = format!(
+                    "{} rows · {} columns · {} visible rows · {} pages",
+                    snapshot.rows.len(), snapshot.headers.len(), view.visible_rows.len(), view.total_pages,
+                );
+                self.table_snapshot = Some(snapshot);
+                self.table_view = Some(view);
+            }
+            Err(error) => {
+                self.table_snapshot = None;
+                self.table_view = None;
+                self.table_status = format!("Could not build table: {error}");
+            }
+        }
+    }
+
+    fn run_worksheet_audit(&mut self) {
+        self.audit_report = Some(crate::audit::audit_worksheet(
+            self.workbook.active_sheet(), self.audit_options,
+        ));
+    }
+
+
 
 
     fn snapshot_range(&self, start: &str, end: &str) -> Result<Vec<(String, CellInput)>, String> {
@@ -573,6 +670,8 @@ impl eframe::App for SheetsApp {
                 if ui.button("Export CSV").clicked() { self.export_csv(); }
                 if ui.button("Chart builder").clicked() { self.chart_open = true; }
                 if ui.button("Data tools").clicked() { self.data_tools_open = true; }
+                if ui.button("Table view").clicked() { self.table_open = true; self.build_table_view(); }
+                if ui.button("Audit").clicked() { self.audit_open = true; }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
@@ -954,6 +1053,127 @@ impl eframe::App for SheetsApp {
             self.data_tools_open = data_tools_open;
         }
 
+
+        if self.table_open {
+            let mut table_open = self.table_open;
+            egui::Window::new("Table view")
+                .open(&mut table_open)
+                .default_width(900.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label("A bounded, read-only view over the active worksheet. Sorting and filtering never rewrite source cells.");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.table_first_row).range(1..=1_000_000).prefix("First row "));
+                        ui.add(egui::DragValue::new(&mut self.table_last_row).range(1..=1_000_000).prefix("Last row "));
+                        ui.add(egui::DragValue::new(&mut self.table_first_column).range(1..=16_384).prefix("First column "));
+                        ui.add(egui::DragValue::new(&mut self.table_last_column).range(1..=16_384).prefix("Last column "));
+                        ui.checkbox(&mut self.table_has_header, "Header row");
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.table_sort_column).range(0..=255).prefix("Sort column index "));
+                        ui.checkbox(&mut self.table_sort_descending, "Descending");
+                        ui.add(egui::DragValue::new(&mut self.table_filter_column).range(0..=255).prefix("Filter column index "));
+                        ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.table_filter_text).hint_text("Contains…"));
+                        if ui.button("Apply").clicked() { self.build_table_view(); }
+                        if ui.button("Clear filter").clicked() { self.table_filter_text.clear(); self.build_table_view(); }
+                    });
+                    ui.label(egui::RichText::new(&self.table_status).weak());
+                    if let (Some(snapshot), Some(view)) = (&self.table_snapshot, &mut self.table_view) {
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(view.page > 0, egui::Button::new("Previous")).clicked() { view.previous_page(); }
+                            ui.label(format!("Page {} of {}", view.page + 1, view.total_pages.max(1)));
+                            if ui.add_enabled(view.page + 1 < view.total_pages, egui::Button::new("Next")).clicked() { view.next_page(); }
+                        });
+                        egui::ScrollArea::both().max_height(420.0).show(ui, |ui| {
+                            egui::Grid::new("analysis_table_grid").striped(true).show(ui, |ui| {
+                                for header in &snapshot.headers {
+                                    ui.label(egui::RichText::new(header).strong());
+                                }
+                                ui.end_row();
+                                for row_index in view.current_rows() {
+                                    if let Some(row) = snapshot.rows.get(*row_index) {
+                                        for value in &row.values {
+                                            let display = match value {
+                                                crate::table::FilterValue::Blank => String::new(),
+                                                crate::table::FilterValue::Number(number) => format_number(*number),
+                                                crate::table::FilterValue::Text(text) => text.clone(),
+                                            };
+                                            ui.label(display);
+                                        }
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        });
+                    }
+                });
+            self.table_open = table_open;
+        }
+
+
+        if self.audit_open {
+            let mut audit_open = self.audit_open;
+            egui::Window::new("Workbook audit")
+                .open(&mut audit_open)
+                .default_width(760.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label("Inspect formulas and worksheet structure without changing workbook data.");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut self.audit_options.check_formula_errors, "Formula errors");
+                        ui.checkbox(&mut self.audit_options.check_inconsistent_formulas, "Inconsistent formulas");
+                        ui.checkbox(&mut self.audit_options.check_duplicate_values, "Duplicate text");
+                        ui.checkbox(&mut self.audit_options.check_blank_gaps, "Blank row gaps");
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut self.audit_options.check_external_references, "External references");
+                        ui.checkbox(&mut self.audit_options.check_volatile_functions, "Volatile functions");
+                        ui.checkbox(&mut self.audit_options.check_large_formulas, "Large formulas");
+                        if ui.button("Run audit").clicked() { self.run_worksheet_audit(); }
+                    });
+                    if let Some(report) = &self.audit_report {
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{} cells checked", report.cells_checked));
+                            ui.label(format!("{} formulas", report.formulas_checked));
+                            ui.label(format!("{} errors", report.errors()));
+                            ui.label(format!("{} warnings", report.warnings()));
+                        });
+                        egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
+                            for issue in report.issues.iter().take(500) {
+                                let color = match issue.severity {
+                                    crate::audit::AuditSeverity::Error => egui::Color32::from_rgb(210, 65, 65),
+                                    crate::audit::AuditSeverity::Warning => egui::Color32::from_rgb(190, 130, 35),
+                                    crate::audit::AuditSeverity::Info => ui.visuals().text_color(),
+                                };
+                                ui.group(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(&issue.code).strong().color(color));
+                                        if let Some(address) = &issue.address {
+                                            if ui.link(address).clicked() {
+                                                if let Some((row, column)) = parse_cell_address(address) {
+                                                    self.selected_cell = (row, column);
+                                                    self.formula_edit = self.input_text(row, column);
+                                                    self.name_box = address.clone();
+                                                }
+                                            }
+                                        }
+                                    });
+                                    ui.label(&issue.message);
+                                    ui.label(egui::RichText::new(&issue.recommendation).weak().small());
+                                });
+                            }
+                            if report.issues.len() > 500 {
+                                ui.label(format!("Showing the first 500 of {} issues.", report.issues.len()));
+                            }
+                        });
+                    } else {
+                        ui.label("Run the audit to inspect this worksheet.");
+                    }
+                });
+            self.audit_open = audit_open;
+        }
+
         let selected_address = self.address();
         if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
             self.formula_edit_address = selected_address.clone();
@@ -1227,6 +1447,40 @@ mod tests {
         let action = DataToolAction::SplitColumns;
         assert_eq!(action, action);
         assert_ne!(action, DataToolAction::Find);
+    }
+
+    #[test]
+    fn table_range_and_filter_pipeline_keeps_source_rows_read_only() {
+        let mut sheet = crate::workbook::Worksheet::new("Sales");
+        for (row, region, value) in [(1, "Region", 0.0), (2, "North", 10.0), (3, "South", 20.0), (4, "North", 30.0)] {
+            sheet.set(&format!("A{row}"), CellInput::Text(region.into())).unwrap();
+            if row > 1 { sheet.set(&format!("B{row}"), CellInput::Number(value)).unwrap(); }
+        }
+        let before = sheet.input("B2").unwrap();
+        let range = crate::table::TableRange { first_row: 1, last_row: 4, first_column: 1, last_column: 2, header_row: Some(1) };
+        let snapshot = crate::table::TableSnapshot::from_worksheet(&sheet, &range).unwrap();
+        let filter = crate::table::TableFilter {
+            terms: vec![crate::table::FilterTerm {
+                column: 0,
+                comparison: crate::table::Comparison::Contains,
+                value: crate::table::FilterValue::Text("north".into()),
+                case_sensitive: false,
+            }],
+            join: crate::table::FilterJoin::All,
+        };
+        let view = snapshot.apply_filter(&filter).unwrap();
+        assert_eq!(view.visible_rows.len(), 2);
+        assert_eq!(sheet.input("B2").unwrap(), before);
+    }
+
+    #[test]
+    fn audit_reports_formula_errors_without_mutating_cells() {
+        let mut sheet = crate::workbook::Worksheet::new("Audit");
+        sheet.set("A1", CellInput::Formula("=1/0".into())).unwrap();
+        let before = sheet.input("A1").unwrap();
+        let report = crate::audit::audit_worksheet(&sheet, crate::audit::AuditOptions::default());
+        assert!(report.has_errors());
+        assert_eq!(sheet.input("A1").unwrap(), before);
     }
 
 }

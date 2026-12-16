@@ -1,4 +1,7 @@
 ## 2026-12-16
+- Added a paginated, read-only table view with filtering and sorting to StrudelSheets.
+- Added interactive worksheet auditing with issue severity, recommendations and cell navigation.
+## 2026-12-16
 - Integrated the StrudelSheets data-tools module into the desktop UI, including search result navigation and bounded undoable batch mutations.
 ## 2026-12-16
 - Added StrudelSheets chart, table-view and validation foundations with bounded input models and regression tests.

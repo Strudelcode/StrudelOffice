@@ -186,3 +186,10 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Keep mutating operations bounded to 10,000 undo-snapshot cells and record actual changed cells in the existing undo/redo history.
 - [x] Add search-result navigation to the matching worksheet cell.
 - [ ] Add persistent table/filter definitions, multi-column sort controls and full clipboard-aware range selection.
+
+
+## 2026-12-16 — Table and audit workflows
+- [x] Add an interactive read-only table view with bounded ranges, filtering, stable sorting and pagination.
+- [x] Add a worksheet audit window for formula errors, inconsistent patterns, duplicates, blank gaps, external references, volatile functions and oversized formulas.
+- [x] Allow audit issues with cell addresses to navigate directly to the affected cell.
+- [ ] Persist table definitions and cell validation rules as versioned workbook metadata.
