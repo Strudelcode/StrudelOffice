@@ -200,3 +200,10 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Enforce active rules for direct edits and TSV paste before workbook mutation.
 - [x] Bound session-only validation definitions to 10,000 cells and validate rule definitions before applying them.
 - [ ] Persist validation rules in the versioned workbook schema and enforce them in imports, fill operations and scenario changes.
+
+
+## 2026-12-16 — Dependency graph correctness
+- [x] Repair the dependency graph module's malformed collection import.
+- [x] Replace repeated linear membership scans in transitive invalidation ordering with a bounded ordered set.
+- [x] Add rollback coverage for failed dependency replacement and ordering/uniqueness coverage for multi-root invalidation.
+- [ ] Execute the dependency graph suite and stress matrix with the pinned Rust toolchain; integration with workbook mutation remains open.
