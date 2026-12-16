@@ -145,3 +145,10 @@ A task is complete only when it works in the running app, persists through save/
 - [x] Stage replacement text and formatting spans before mutating the document; reject style-span or paragraph-span overflow without partial edits.
 - [x] Reject serialized paragraph styles whose paragraph index is outside the document.
 - [ ] Connect the sparse rich-text model to the live editor and native document serialization; this hardening does not complete UI integration.
+
+
+## 2026-12-16 — Document starter templates
+- [x] Add a bounded catalog of 15 editable business, academic, planning and personal document templates.
+- [x] Add template search/category filters and required/optional field validation.
+- [x] Render templates into the existing native Document model with output and input limits.
+- [ ] Add a localized template gallery and field-entry dialog to the live editor; wire template application through unsaved-change protection and undo history.
