@@ -207,3 +207,10 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Replace repeated linear membership scans in transitive invalidation ordering with a bounded ordered set.
 - [x] Add rollback coverage for failed dependency replacement and ordering/uniqueness coverage for multi-root invalidation.
 - [ ] Execute the dependency graph suite and stress matrix with the pinned Rust toolchain; integration with workbook mutation remains open.
+
+
+## 2026-12-16 — Financial formula functions
+- [x] Add bounded PV, FV, PMT and NPER annuity calculations.
+- [x] Add NPV, IRR, SLN, SYD and DDB investment/depreciation functions.
+- [x] Expand math and logical functions with guarded rounding, combinatorics, trigonometry, IFERROR, IFNA, IFS and CHOOSE.
+- [ ] Add financial function help/autocomplete to the formula editor and verify formulas against an external spreadsheet compatibility corpus.
