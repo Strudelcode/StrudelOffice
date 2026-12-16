@@ -321,10 +321,12 @@ impl eframe::App for SlidesApp {
 
         egui::TopBottomPanel::top("slides_title").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("StrudelSlides").strong().size(18.0).color(accent));
-                ui.separator();
-                ui.label(title);
-                if self.dirty { ui.label(egui::RichText::new("●").color(accent)); }
+                office_ui::design_system::product_identity(
+                    ui,
+                    office_ui::design_system::Product::Slides,
+                    title,
+                    self.dirty,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("slides_language")
                         .selected_text(match self.locale {
