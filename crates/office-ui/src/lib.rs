@@ -286,8 +286,11 @@ pub struct OfficeShell {
 
 impl OfficeShell {
     pub fn new(creation_context: &eframe::CreationContext<'_>, kind: AppKind, report: StartupReport) -> Self {
-        apply_theme(&creation_context.egui_ctx, kind);
+        // Apply the persisted light/dark mode first. `apply_theme` then layers
+        // the suite palette on top while preserving the selected mode. Reversing
+        // this order resets the custom palette to egui defaults at every launch.
         apply_theme_mode(&creation_context.egui_ctx, report.settings.theme);
+        apply_theme(&creation_context.egui_ctx, kind);
         let locale = match report.settings.language {
             Language::English => Locale::English,
             Language::German => Locale::German,
