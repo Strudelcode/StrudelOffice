@@ -408,3 +408,13 @@ A feature is not complete until it has representative small, medium and large fi
 
 - [x] Apply one restrained Strudel orange accent and a consistent neutral light/dark surface system across Text, Sheets and Slides.
 - [ ] Add the exact original per-app artwork to window/taskbar/executable icons after source image files are reattached to the project.
+
+
+## 2026-12-16 — Product-focused application work
+- [x] Add a shared StrudelOffice design system with product identity, surfaces, semantic status, spacing density, reusable toolbar/panel helpers and responsive inspector sizing.
+- [x] Use the shared product identity component in all three app title bars.
+- [x] Add the StrudelText starter-template catalog and safe document renderer.
+- [x] Add additional spreadsheet financial/math/logical formula functions.
+- [x] Add editable StrudelSlides layout presets.
+- [ ] Integrate template and slide-layout galleries into the live UI and connect every action to undo/redo.
+- [ ] Run cargo fmt, cargo test --workspace and release builds when a Rust toolchain is available; none of these changes has been compiled in this environment.
