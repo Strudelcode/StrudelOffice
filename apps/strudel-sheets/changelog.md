@@ -83,3 +83,9 @@
 - Added deterministic precedent/dependent indexes, cycle detection, transactional edge replacement and bounded transitive invalidation.
 - Added 250 stress cases for multi-level dependency propagation and reverse-edge consistency.
 - The graph remains a model foundation until workbook formula edits and sheet lifecycle events are connected.
+
+
+## 2026-12-16 — Dependency graph correctness
+- Fixed a malformed collection import in the dependency graph module.
+- Reduced invalidation result de-duplication from repeated vector scans to ordered-set membership.
+- Added regression cases for transactional rollback and dependency-before-dependent ordering. Tests are authored but not executed.
