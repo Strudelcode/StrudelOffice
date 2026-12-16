@@ -1,5 +1,4 @@
 pub mod accessibility;
-pub mod autosave;
 pub mod app;
 pub mod document;
 pub mod compare;
@@ -8,6 +7,8 @@ pub mod layout;
 pub mod outline;
 pub mod rich_text;
 pub mod review;
+pub mod references;
+pub mod spellcheck;
 pub mod text_buffer;
 
 fn main() {
