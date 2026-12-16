@@ -63,3 +63,9 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added bounded merge-field rendering with configurable missing-field handling, Unicode case filters, title formatting and HTML escaping.
 - Added deterministic stress coverage for 250 merge rendering inputs.
 - The engine is not yet connected to a document insertion UI or persisted merge-data source.
+
+
+## 2026-12-16 — Rich-text integrity
+- Made paragraph-style range updates transactional under configured span limits.
+- Staged text replacement and formatting metadata before committing edits, preventing partially mutated documents on resource-limit errors.
+- Added validation for paragraph-style indexes outside the document. Regression tests are authored but not executed.
