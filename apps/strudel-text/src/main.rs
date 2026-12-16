@@ -19,6 +19,7 @@ pub mod style_system;
 pub mod merge_fields;
 
 #[cfg(test)]
+mod merge_fields_matrix;
 mod regression_tests;
 
 fn main() {

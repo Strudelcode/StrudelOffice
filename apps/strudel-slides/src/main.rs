@@ -1,6 +1,7 @@
 pub mod accessibility;
 
 #[cfg(test)]
+mod speaker_notes_matrix;
 mod regression_tests;
 pub mod app;
 pub mod geometry;

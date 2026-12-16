@@ -421,6 +421,7 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
 
 
 #[cfg(test)]
+mod resource_governor_matrix;
 mod tests {
     use super::*;
 

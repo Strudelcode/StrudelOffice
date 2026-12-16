@@ -20,6 +20,7 @@ pub mod calc_scheduler;
 pub mod dependency_graph;
 
 #[cfg(test)]
+mod dependency_graph_matrix;
 mod regression_tests;
 
 fn main() {
