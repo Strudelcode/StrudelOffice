@@ -1,5 +1,5 @@
 //! Incremental formula dependency graph for StrudelSheets.
-use std::collections::{BTreeMap,BTreeSet,VecDeque>;
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
 #[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Hash)]pub struct CellRef{pub sheet:u32,pub row:u32,pub column:u32}
 impl CellRef{pub const fn new(sheet:u32,row:u32,column:u32)->Self{Self{sheet,row,column}}}
 #[derive(Debug,Clone,PartialEq,Eq)]pub enum GraphError{Cycle(Vec<CellRef>),TooManyDependents{limit:usize}}
@@ -26,7 +26,10 @@ impl DependencyGraph{
  }
  pub fn affected_cells(&self,changed:&[CellRef],limit:usize)->Result<Vec<CellRef>,GraphError>{
   let mut seen=BTreeSet::new();let mut queue=VecDeque::from(changed.to_vec());while let Some(c)=queue.pop_front(){if !seen.insert(c){continue;}if seen.len()>limit{return Err(GraphError::TooManyDependents{limit});}if let Some(children)=self.dependents.get(&c){queue.extend(children.iter().copied());}}
-  let mut out:Vec<_>=changed.iter().copied().filter(|c|seen.contains(c)).collect();out.sort();out.dedup();for c in self.topological_order()?{if seen.contains(&c)&&!out.contains(&c){out.push(c);}}Ok(out)
+  let mut out:Vec<_>=changed.iter().copied().filter(|c|seen.contains(c)).collect();out.sort();out.dedup();
+  let mut emitted:BTreeSet<_>=out.iter().copied().collect();
+  for c in self.topological_order()?{if seen.contains(&c)&&emitted.insert(c){out.push(c);}}
+  Ok(out)
  }
  pub fn validate_reverse_edges(&self)->bool{self.dependencies.iter().all(|(f,ds)|ds.iter().all(|d|self.dependents.get(d).is_some_and(|s|s.contains(f))))&&self.dependents.iter().all(|(d,fs)|fs.iter().all(|f|self.dependencies.get(f).is_some_and(|s|s.contains(d))))}
 }
@@ -36,4 +39,18 @@ impl DependencyGraph{
 #[test]fn transitive_invalidation(){let mut g=DependencyGraph::default();g.set_dependencies(c(2),[c(1)]).unwrap();g.set_dependencies(c(3),[c(2)]).unwrap();let a=g.affected_cells(&[c(1)],10).unwrap();assert!(a.contains(&c(1))&&a.contains(&c(2))&&a.contains(&c(3)));}
 #[test]fn bounded_invalidation(){let mut g=DependencyGraph::default();g.set_dependencies(c(2),[c(1)]).unwrap();assert_eq!(g.affected_cells(&[c(1)],1),Err(GraphError::TooManyDependents{limit:1}));}
 #[test]fn remove_edges(){let mut g=DependencyGraph::default();g.set_dependencies(c(2),[c(1)]).unwrap();g.remove_formula(c(2));assert_eq!(g.dependents_of(c(1)).count(),0);assert!(g.validate_reverse_edges());}
+#[test]fn failed_dependency_replacement_restores_previous_edges(){
+ let mut g=DependencyGraph::default();g.set_dependencies(c(3),[c(1)]).unwrap();g.set_dependencies(c(1),[c(2)]).unwrap();
+ let before=g.clone();assert!(matches!(g.set_dependencies(c(1),[c(3)]),Err(GraphError::Cycle(_))));
+ assert_eq!(g,before);assert!(g.validate_reverse_edges());
+}
+#[test]fn affected_cells_are_unique_and_dependencies_precede_dependents(){
+ let mut g=DependencyGraph::default();g.set_dependencies(c(3),[c(1),c(2)]).unwrap();g.set_dependencies(c(4),[c(3)]).unwrap();
+ let result=g.affected_cells(&[c(2),c(1),c(1)],10).unwrap();
+ assert_eq!(result.iter().filter(|cell|**cell==c(1)).count(),1);
+ assert_eq!(result.iter().filter(|cell|**cell==c(2)).count(),1);
+ assert!(result.iter().position(|cell|*cell==c(1)).unwrap()<result.iter().position(|cell|*cell==c(3)).unwrap());
+ assert!(result.iter().position(|cell|*cell==c(2)).unwrap()<result.iter().position(|cell|*cell==c(3)).unwrap());
+ assert!(result.iter().position(|cell|*cell==c(3)).unwrap()<result.iter().position(|cell|*cell==c(4)).unwrap());
+}
 }
