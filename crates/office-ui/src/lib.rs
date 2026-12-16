@@ -107,6 +107,80 @@ pub fn apply_theme(context: &egui::Context, kind: AppKind) {
 }
 
 #[derive(Clone, Copy)]
+/// Builds a small, crisp product icon without shipping three copies of a
+/// raster asset. The silhouettes remain recognizable at Windows taskbar sizes.
+fn product_icon(kind: AppKind) -> egui::IconData {
+    const SIZE: usize = 64;
+    let mut rgba = vec![0_u8; SIZE * SIZE * 4];
+    let orange = [238_u8, 105, 35, 255];
+    let white = [255_u8, 255, 255, 255];
+    let mut paint = |x: usize, y: usize, color: [u8; 4]| {
+        let offset = (y * SIZE + x) * 4;
+        rgba[offset..offset + 4].copy_from_slice(&color);
+    };
+    // Rounded orange tile, with a transparent outside corner.
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let dx = if x < 12 { 12.0 - x as f32 } else if x >= 52 { x as f32 - 51.0 } else { 0.0 };
+            let dy = if y < 12 { 12.0 - y as f32 } else if y >= 52 { y as f32 - 51.0 } else { 0.0 };
+            if dx * dx + dy * dy <= 144.0 || (dx == 0.0 || dy == 0.0) {
+                paint(x, y, orange);
+            }
+        }
+    }
+    // Draw the three product-specific white glyphs using bounded line strokes.
+    let mut line = |x0: f32, y0: f32, x1: f32, y1: f32, width: f32| {
+        let min_x = (x0.min(x1) - width - 1.0).floor().max(0.0) as usize;
+        let max_x = (x0.max(x1) + width + 1.0).ceil().min(63.0) as usize;
+        let min_y = (y0.min(y1) - width - 1.0).floor().max(0.0) as usize;
+        let max_y = (y0.max(y1) + width + 1.0).ceil().min(63.0) as usize;
+        let vx = x1 - x0;
+        let vy = y1 - y0;
+        let length_sq = vx * vx + vy * vy;
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let px = x as f32 - x0;
+                let py = y as f32 - y0;
+                let t = if length_sq == 0.0 { 0.0 } else { ((px * vx + py * vy) / length_sq).clamp(0.0, 1.0) };
+                let dx = x0 + t * vx - x as f32;
+                let dy = y0 + t * vy - y as f32;
+                if dx * dx + dy * dy <= width * width { paint(x, y, white); }
+            }
+        }
+    };
+    match kind {
+        AppKind::Text => {
+            line(21.0, 14.0, 43.0, 14.0, 2.8);
+            line(21.0, 14.0, 21.0, 50.0, 2.8);
+            line(43.0, 14.0, 43.0, 50.0, 2.8);
+            line(21.0, 50.0, 43.0, 50.0, 2.8);
+            line(27.0, 25.0, 38.0, 25.0, 2.0);
+            line(27.0, 33.0, 38.0, 33.0, 2.0);
+            line(27.0, 41.0, 35.0, 41.0, 2.0);
+        }
+        AppKind::Sheets => {
+            line(16.0, 17.0, 48.0, 17.0, 2.8);
+            line(16.0, 17.0, 16.0, 47.0, 2.8);
+            line(48.0, 17.0, 48.0, 47.0, 2.8);
+            line(16.0, 47.0, 48.0, 47.0, 2.8);
+            line(16.0, 27.0, 48.0, 27.0, 2.0);
+            line(16.0, 37.0, 48.0, 37.0, 2.0);
+            line(27.0, 17.0, 27.0, 47.0, 2.0);
+            line(38.0, 17.0, 38.0, 47.0, 2.0);
+        }
+        AppKind::Slides => {
+            line(14.0, 16.0, 50.0, 16.0, 2.8);
+            line(14.0, 16.0, 14.0, 42.0, 2.8);
+            line(50.0, 16.0, 50.0, 42.0, 2.8);
+            line(14.0, 42.0, 50.0, 42.0, 2.8);
+            line(32.0, 42.0, 32.0, 50.0, 2.8);
+            line(23.0, 50.0, 41.0, 50.0, 2.8);
+            line(23.0, 29.0, 41.0, 29.0, 2.0);
+        }
+    }
+    egui::IconData { rgba, width: SIZE as u32, height: SIZE as u32 }
+}
+
 pub enum AppKind {
     Text,
     Sheets,
@@ -459,6 +533,7 @@ pub fn launch(kind: AppKind) -> eframe::Result<()> {
     eprintln!("[{title}] data: {}", report.paths.data.display());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(std::sync::Arc::new(product_icon(kind)))
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
