@@ -191,7 +191,7 @@ impl FormulaExpr{
 }
 fn bool_number(value:bool)->f64{if value{1.0}else{0.0}}
 fn gcd(mut a:u64,mut b:u64)->u64{while b!=0{let r=a%b;a=b;b=r;}a}
-fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
+fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
 #[cfg(test)]mod tests{
  use super::*;
  struct Resolver;impl FormulaResolver for Resolver{fn reference(&mut self,address:&str)->Result<f64,FormulaAstError>{match address{"A1"=>Ok(10.0),"B2"=>Ok(4.0),_=>Err(FormulaAstError::InvalidReference)}}fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{if start=="A1"&&end=="B2"{Ok(vec![10.0,4.0,2.0])}else{Err(FormulaAstError::InvalidReference)}}}
