@@ -175,3 +175,9 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added shared bounded diagnostics with sequence numbers, severity/category queries and event summaries.
 - Added StrudelSlides accessibility reading order, focus traversal, descriptive-text audits and slide announcements.
 - Regression tests are authored but have not been executed.
+
+## 2026-12-16 — Regression coverage and engineering matrices
+- Added cross-module regression suites for StrudelText, StrudelSheets and StrudelSlides model engines.
+- Added a repeatable QA scenario matrix covering the full desktop suite and platform lifecycle.
+- Added explicit performance acceptance targets, file-format interoperability contracts and accessibility/localization release checks.
+- All new tests remain authored but unexecuted pending a local Rust toolchain.

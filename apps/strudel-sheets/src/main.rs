@@ -18,6 +18,9 @@ pub mod scenario_engine;
 pub mod import_pipeline;
 pub mod calc_scheduler;
 
+#[cfg(test)]
+mod regression_tests;
+
 fn main() {
     app::launch().expect("StrudelSheets failed to start");
 }

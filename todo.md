@@ -347,3 +347,15 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Connect the calculation scheduler to dependency invalidation and measure edit-to-visible-result latency.
 - [ ] Add accessible names and descriptions to every interactive canvas object and verify keyboard-only presentation editing.
 - [ ] Reconcile style and navigation models with document serialization/version migrations.
+
+## 2026-12-16 — Regression coverage and release matrices
+- [x] Add cross-module StrudelText regression coverage for workflow state, anchored comments, task transitions, semantic outlines, navigation and style inheritance.
+- [x] Add cross-module StrudelSheets regression coverage for query projection/sorting, aggregates, import parsing, scenarios, scheduler priority and dirty-region merging.
+- [x] Add cross-module StrudelSlides regression coverage for animation timelines, accessibility focus order, quality diagnostics, rehearsal timing and themes.
+- [x] Add a repeatable QA scenario matrix spanning startup, editing, workbooks, presentations, storage, localization and packaging.
+- [x] Add a performance acceptance plan that separates measurable targets from verified measurements.
+- [x] Add a file-format interoperability plan for text, spreadsheet, presentation, PDF and native formats.
+- [x] Add accessibility and localization acceptance matrices for keyboard navigation, screen readers, contrast, document semantics and EN/DE/IT.
+- [ ] Execute the new regression suites locally with the pinned Rust toolchain and repair every compile/test failure.
+- [ ] Turn the highest-risk QA matrix scenarios into automated tests before adding broad format compatibility claims.
+- [ ] Record real memory/latency baselines on a low-memory laptop and tune budgets from measurements rather than assumptions.

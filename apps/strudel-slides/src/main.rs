@@ -1,4 +1,7 @@
 pub mod accessibility;
+
+#[cfg(test)]
+mod regression_tests;
 pub mod app;
 pub mod geometry;
 pub mod connectors;

@@ -17,6 +17,9 @@ pub mod semantic;
 pub mod navigation_model;
 pub mod style_system;
 
+#[cfg(test)]
+mod regression_tests;
+
 fn main() {
     app::launch().expect("StrudelText failed to start");
 }
