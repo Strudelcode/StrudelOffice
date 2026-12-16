@@ -17,6 +17,7 @@ pub mod query_engine;
 pub mod scenario_engine;
 pub mod import_pipeline;
 pub mod calc_scheduler;
+pub mod dependency_graph;
 
 #[cfg(test)]
 mod regression_tests;

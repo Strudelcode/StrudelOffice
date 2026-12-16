@@ -14,6 +14,7 @@ pub mod svg_export;
 pub mod transitions;
 pub mod quality;
 pub mod timeline;
+pub mod speaker_notes;
 pub mod theme_engine;
 
 fn main() {

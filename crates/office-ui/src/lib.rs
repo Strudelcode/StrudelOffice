@@ -4,6 +4,7 @@ pub mod commands;
 pub mod files;
 pub mod memory;
 pub mod performance;
+pub mod resource_governor;
 pub mod diagnostics;
 pub mod recent;
 pub mod runtime;

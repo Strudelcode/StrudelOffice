@@ -359,3 +359,14 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Execute the new regression suites locally with the pinned Rust toolchain and repair every compile/test failure.
 - [ ] Turn the highest-risk QA matrix scenarios into automated tests before adding broad format compatibility claims.
 - [ ] Record real memory/latency baselines on a low-memory laptop and tune budgets from measurements rather than assumptions.
+
+## 2026-12-16 — Merge, dependency and presenter foundations
+- [x] Add bounded StrudelText merge-field rendering with explicit missing-field policies, filters, HTML escaping and output/token budgets.
+- [x] Add a StrudelSheets dependency graph with reverse edges, cycle detection, transactional formula-edge replacement and bounded transitive invalidation.
+- [x] Add StrudelSlides structured speaker notes, rehearsal cues, pauses, speech-time estimates and a deterministic rehearsal clock.
+- [x] Add a shared activity/pressure-aware work-budget policy that preserves input feedback and autosave under critical pressure.
+- [ ] Integrate merge-field rendering with a user-confirmed preview and undoable document insertion.
+- [ ] Connect dependency graph updates to formula parsing, workbook edits, sheet deletion and cross-sheet reference changes.
+- [ ] Synchronize speaker notes with slide selection, presenter mode, accessibility announcements and native serialization.
+- [ ] Feed measured OS memory/CPU/thermal signals into the shared governor; current policy accepts explicit conditions only.
+- [ ] Add property-based and fuzz tests for malformed templates, large dependency graphs and note marker parsing.

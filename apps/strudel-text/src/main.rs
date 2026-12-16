@@ -16,6 +16,7 @@ pub mod workflow;
 pub mod semantic;
 pub mod navigation_model;
 pub mod style_system;
+pub mod merge_fields;
 
 #[cfg(test)]
 mod regression_tests;

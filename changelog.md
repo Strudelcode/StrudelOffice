@@ -181,3 +181,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added a repeatable QA scenario matrix covering the full desktop suite and platform lifecycle.
 - Added explicit performance acceptance targets, file-format interoperability contracts and accessibility/localization release checks.
 - All new tests remain authored but unexecuted pending a local Rust toolchain.
+
+## 2026-12-16 — Merge, dependency and presenter foundations
+- Added bounded merge-field rendering and safe text filters for StrudelText.
+- Added deterministic formula dependency graph, cycle rollback and transitive invalidation for StrudelSheets.
+- Added structured speaker notes and rehearsal cue timing for StrudelSlides.
+- Added a shared deterministic resource governor for activity, pressure, battery and thermal conditions.
+- Exported all four modules from their owning crates. Runtime integration and execution tests remain pending.
