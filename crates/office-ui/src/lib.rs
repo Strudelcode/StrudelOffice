@@ -1,8 +1,10 @@
 pub mod cache;
+pub mod commands;
 pub mod files;
 pub mod memory;
 pub mod recent;
 pub mod runtime;
+pub mod workspace;
 
 use eframe::egui;
 use std::path::PathBuf;
