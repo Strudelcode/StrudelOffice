@@ -28,6 +28,13 @@ $Uninstaller = Join-Path $PSScriptRoot "uninstall-windows.ps1"
 $Installer = Join-Path $PSScriptRoot "install-windows.ps1"
 foreach ($Path in @($Uninstaller, $Installer)) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Packaging script dependency missing: $Path" }
+    $Tokens = $null
+    $ParseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$Tokens, [ref]$ParseErrors) | Out-Null
+    if ($ParseErrors.Count -gt 0) {
+        $Details = ($ParseErrors | ForEach-Object { $_.Message }) -join "; "
+        throw "PowerShell syntax validation failed for $Path : $Details"
+    }
 }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $StageNames = if ($App -eq "all") { @("StrudelOffice") } else { @($AppMap[$App].Package) }
