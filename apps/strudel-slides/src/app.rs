@@ -398,6 +398,59 @@ impl eframe::App for SlidesApp {
                         Err(error) => self.status = error.to_string(),
                     }
                 }
+                let layout_available = self.presentation.slides.get(self.presentation.active_slide)
+                    .is_some_and(|slide| slide.objects.is_empty());
+                let mut selected_layout = None;
+                ui.add_enabled_ui(layout_available, |ui| {
+                    egui::ComboBox::from_id_salt("slide_layout_presets")
+                        .selected_text("Layouts")
+                        .show_ui(ui, |ui| {
+                            use crate::layout_engine::LayoutPreset as Preset;
+                            for (label, preset) in [
+                                ("Title", Preset::Title),
+                                ("Title and body", Preset::TitleAndBody),
+                                ("Two columns", Preset::TwoColumns),
+                                ("Three cards", Preset::ThreeCards),
+                                ("Quote", Preset::Quote),
+                                ("Section divider", Preset::SectionDivider),
+                                ("Image left", Preset::ImageLeft),
+                                ("Image right", Preset::ImageRight),
+                                ("Closing", Preset::Closing),
+                            ] {
+                                if ui.selectable_label(false, label).clicked() { selected_layout = Some(preset); }
+                            }
+                        });
+                });
+                if let Some(preset) = selected_layout {
+                    self.checkpoint();
+                    let page = self.presentation.page_size;
+                    let content = crate::layout_engine::LayoutContent {
+                        title: "Add a title".into(),
+                        subtitle: "Add a subtitle".into(),
+                        body: "Add your content here".into(),
+                        secondary: "Add supporting content".into(),
+                        tertiary: "Add a third point".into(),
+                        quote: "Add a quote".into(),
+                        attribution: "Add attribution".into(),
+                        footer: String::new(),
+                    };
+                    let result = crate::layout_engine::apply(
+                        &mut self.presentation.slides[self.presentation.active_slide],
+                        page,
+                        preset,
+                        &content,
+                    );
+                    match result {
+                        Ok(count) => {
+                            self.dirty = true;
+                            self.spatial_index_dirty = true;
+                            self.selected_object = None;
+                            self.selected_objects.clear();
+                            self.status = format!("Applied slide layout with {count} editable objects");
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
                 if ui.button("Duplicate slide").clicked() {
                     self.checkpoint();
                     match self.presentation.duplicate_slide(self.presentation.active_slide) {
