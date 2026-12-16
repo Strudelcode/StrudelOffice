@@ -40,9 +40,20 @@ fn word_right(text:&str,offset:usize)->usize{
  cursor
 }
 fn fold_with_map(source:&str)->(String,Vec<usize>){
- let mut folded=String::new();let mut map=vec![0usize];
- for(index,character)in source.char_indices(){let end=index+character.len_utf8();for lower in character.to_lowercase(){let encoded=lower.to_string();for(byte_index,byte)in encoded.bytes().enumerate(){folded.push(byte as char);map.push(if byte_index+1==encoded.len(){end}else{index});}}}
- if map.len()!=folded.len()+1{map.resize(folded.len()+1,source.len());}if let Some(last)=map.last_mut(){*last=source.len();}(folded,map)
+ let mut folded=String::new();
+ let mut map=vec![0usize];
+ for(index,character)in source.char_indices(){
+  let original_end=index+character.len_utf8();
+  for lower in character.to_lowercase(){
+   let encoded=lower.to_string();
+   folded.push_str(&encoded);
+   for(byte_index,_)in encoded.bytes().enumerate(){
+    map.push(if byte_index+1==encoded.len(){original_end}else{index});
+   }
+  }
+ }
+ if let Some(last)=map.last_mut(){*last=source.len();}
+ (folded,map)
 }
 impl EditorState{
  pub fn clamp_to_buffer(&mut self,buffer:&TextBuffer)->Result<(),EditorError>{

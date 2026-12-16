@@ -148,6 +148,7 @@ fn compare_values(a:&FilterValue,b:&FilterValue,kind:SortType)->Ordering{
         (SortType::Numeric,FilterValue::Number(x),FilterValue::Number(y))=>x.total_cmp(y),
         (SortType::Numeric,FilterValue::Number(_),FilterValue::Text(_))=>Ordering::Less,
         (SortType::Numeric,FilterValue::Text(_),FilterValue::Number(_))=>Ordering::Greater,
+        (SortType::Numeric,FilterValue::Text(x),FilterValue::Text(y))=>x.to_lowercase().cmp(&y.to_lowercase()),
         (SortType::Text,_,_)=>display_value(a).to_lowercase().cmp(&display_value(b).to_lowercase()),
         (SortType::Automatic,FilterValue::Number(x),FilterValue::Number(y))=>x.total_cmp(y),
         (SortType::Automatic,FilterValue::Text(x),FilterValue::Text(y))=>x.to_lowercase().cmp(&y.to_lowercase()),
