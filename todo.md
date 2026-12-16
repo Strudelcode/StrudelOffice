@@ -418,3 +418,9 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Add editable StrudelSlides layout presets.
 - [ ] Integrate template and slide-layout galleries into the live UI and connect every action to undo/redo.
 - [ ] Run cargo fmt, cargo test --workspace and release builds when a Rust toolchain is available; none of these changes has been compiled in this environment.
+
+- [x] Integrate the StrudelText template gallery into the ribbon with searchable templates and discard protection.
+- [x] Integrate the StrudelSlides layout preset picker into the ribbon; prevent applying presets over existing objects.
+- [ ] Localize template gallery and layout picker labels into German and Italian.
+- [ ] Add actual image placeholders/media insertion to split slide layouts and thumbnail previews to the layout gallery.
+- [ ] Run keyboard-only and screen-reader accessibility checks on all three editor galleries.
