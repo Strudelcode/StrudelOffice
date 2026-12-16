@@ -171,3 +171,11 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [ ] Add short-circuit evaluation for IF/AND/OR so unused branches do not trigger errors or unnecessary recalculation.
 - [ ] Add string/date formula values and locale-aware separators as a separate typed formula-engine milestone.
 - [ ] Run formula regression tests and fuzz malformed expressions on a local Rust toolchain.
+
+
+## 2026-12-16 — Spreadsheet analysis foundations
+- [x] Add a bounded chart-data model for column, bar, line, area, scatter and pie charts.
+- [x] Add automatic linear/logarithmic axis tick calculation, reusable scene primitives, egui painting and safe SVG output.
+- [x] Add immutable table snapshots with multi-column stable sorting, filter expressions, unique-value extraction, summaries and bounded paging.
+- [x] Add reusable validation rules for whole numbers, decimals, text length, list membership, literal text patterns and date serial ranges.
+- [ ] Persist chart objects, table definitions and cell validation metadata in workbook format v2 and expose them in the ribbon UI.

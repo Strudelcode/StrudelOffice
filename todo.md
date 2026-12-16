@@ -290,3 +290,10 @@ A feature is not complete until it has representative small, medium and large fi
 
 ## 2026-12-15 — Slide alignment tools
 - [x] Add 8 px grid snapping for multi-selected slide objects with validation and undo support.
+
+
+## 2026-12-16 — Spreadsheet analysis foundations
+- [x] Implement chart scene/data primitives and deterministic axis generation, including SVG export.
+- [x] Implement bounded table filtering, stable multi-key sorting, summary statistics and pagination.
+- [x] Implement reusable cell validation rules with explicit blank handling and bounded list/pattern definitions.
+- [ ] Integrate chart/table/validation definitions into persisted workbook metadata and interactive ribbon workflows.

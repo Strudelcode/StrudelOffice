@@ -1,3 +1,6 @@
+## 2026-12-16
+- Added StrudelSheets chart, table-view and validation foundations with bounded input models and regression tests.
+
 ## 2026-12-15
 - Added StrudelSlides 8 px snap-to-grid action for selected objects.
 - Extended the StrudelText piece-table engine with UTF-8-safe character navigation and line-range primitives.
