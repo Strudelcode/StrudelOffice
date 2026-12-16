@@ -181,7 +181,7 @@ mod tests{
     #[test]fn hides_panels_without_mutating_the_layout_tree(){
         let mut layout=WorkspaceLayout::default();layout.set_visible(PanelId::Inspector,false);
         assert!(!layout.compute_rectangles(WorkspaceRect{x:0.0,y:0.0,width:1000.0,height:800.0}).unwrap().contains_key(&PanelId::Inspector));
-        assert!(layout.visible_panels().contains(&PanelId::Inspector));
+        assert!(!layout.visible_panels().contains(&PanelId::Inspector));
     }
     #[test]fn validates_panel_preferred_sizes(){
         let mut layout=WorkspaceLayout::default();assert_eq!(layout.set_preferred_size(PanelId::Inspector,10.0),Err(WorkspaceError::InvalidPreference));
