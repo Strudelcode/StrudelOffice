@@ -213,3 +213,9 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Windows packaging is authored but not yet executed or verified on a Windows machine. Original application icon assets are still missing from the branch and have not been replaced with reconstructed artwork.
 
 - Refined the shared desktop visual system with a consistent Strudel orange accent, neutral light/dark surfaces, quieter borders and more consistent control spacing across all three applications.
+
+
+## 2026-12-16 — Product design and editor foundations
+- Added a shared StrudelOffice visual system and integrated consistent product identity into the three application title bars.
+- Added the StrudelText template catalog, a larger StrudelSheets formula library including financial functions, and editable StrudelSlides layout presets.
+- Tests were added alongside the new engines but have not been executed. Interactive galleries and final packaging verification remain open.
