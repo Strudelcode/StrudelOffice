@@ -18,3 +18,7 @@ This is not yet a full Word replacement. Per-run formatting, stable cursor/selec
     cargo test -p strudel-text
 
 Read Analyse.md for the full target experience, format strategy and architecture. The suite-wide German user guide is ../../HANDBUCH.md. Track work in todo.md and todo-completed.md; see changelog.md.
+
+
+## Document template gallery
+The editor now includes a searchable template gallery. Choose **Templates** in the ribbon to start from a business letter, meeting minutes, project proposal/plan, status report, research paper, study notes, CV, cover letter, invoice, agenda, book chapter, event plan or weekly review. Required values begin as bracketed prompts so the result remains directly editable; selecting a template while a document has unsaved changes uses the normal discard confirmation.
