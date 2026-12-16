@@ -1,4 +1,5 @@
 use crate::workbook::{CellFormat, CellInput, CellValue, FormulaError, NumberFormat, Workbook};
+use crate::chart::{ChartData, ChartKind, ChartRange, ChartScene, ChartStyle};
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -31,6 +32,17 @@ pub struct SheetsApp {
     recent: office_ui::recent::RecentFiles,
     undo: Vec<CellEdit>,
     redo: Vec<CellEdit>,
+    chart_open: bool,
+    chart_title: String,
+    chart_first_row: u32,
+    chart_last_row: u32,
+    chart_category_column: u32,
+    chart_value_column: u32,
+    chart_has_header: bool,
+    chart_kind: ChartKind,
+    chart_scene: Option<ChartScene>,
+    chart_data: Option<ChartData>,
+    chart_status: String,
 }
 
 impl SheetsApp {
@@ -58,6 +70,17 @@ impl SheetsApp {
             recent,
             undo: Vec::new(),
             redo: Vec::new(),
+            chart_open: false,
+            chart_title: "Chart".into(),
+            chart_first_row: 1,
+            chart_last_row: 40,
+            chart_category_column: 1,
+            chart_value_column: 2,
+            chart_has_header: true,
+            chart_kind: ChartKind::Column,
+            chart_scene: None,
+            chart_data: None,
+            chart_status: "Choose a range and generate a chart.".into(),
         }
     }
 
@@ -383,6 +406,7 @@ impl eframe::App for SheetsApp {
                     });
                 if ui.button("Import CSV").clicked() { self.import_csv(); }
                 if ui.button("Export CSV").clicked() { self.export_csv(); }
+                if ui.button("Chart builder").clicked() { self.chart_open = true; }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
@@ -558,6 +582,111 @@ impl eframe::App for SheetsApp {
             });
         });
 
+
+
+        if self.chart_open {
+            let mut chart_open = self.chart_open;
+            egui::Window::new("Chart builder")
+                .open(&mut chart_open)
+                .default_width(820.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label("Create a chart from the active worksheet. Source cells remain unchanged.");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Title");
+                        ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.chart_title));
+                        ui.label("Type");
+                        egui::ComboBox::from_id_salt("chart_kind")
+                            .selected_text(match self.chart_kind {
+                                ChartKind::Column => "Column",
+                                ChartKind::Bar => "Bar",
+                                ChartKind::Line => "Line",
+                                ChartKind::Area => "Area",
+                                ChartKind::Scatter => "Scatter",
+                                ChartKind::Pie => "Pie",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Column, "Column");
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Bar, "Bar");
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Line, "Line");
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Area, "Area");
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Scatter, "Scatter");
+                                ui.selectable_value(&mut self.chart_kind, ChartKind::Pie, "Pie");
+                            });
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.chart_first_row).range(1..=1_000_000).prefix("First row "));
+                        ui.add(egui::DragValue::new(&mut self.chart_last_row).range(1..=1_000_000).prefix("Last row "));
+                        ui.add(egui::DragValue::new(&mut self.chart_category_column).range(1..=16_384).prefix("Category column "));
+                        ui.add(egui::DragValue::new(&mut self.chart_value_column).range(1..=16_384).prefix("Value column "));
+                        ui.checkbox(&mut self.chart_has_header, "First row contains headers");
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Generate chart").clicked() {
+                            let range = ChartRange {
+                                category_column: self.chart_category_column,
+                                value_columns: vec![self.chart_value_column],
+                                first_row: self.chart_first_row,
+                                last_row: self.chart_last_row,
+                                header_row: self.chart_has_header.then_some(self.chart_first_row),
+                                x_value_column: None,
+                            };
+                            let result = ChartData::from_worksheet(
+                                self.workbook.active_sheet(),
+                                &range,
+                                self.chart_kind,
+                                self.chart_title.clone(),
+                            ).and_then(|data| {
+                                ChartScene::build(&data, ChartStyle::default())
+                                    .map(|scene| (data, scene))
+                            });
+                            match result {
+                                Ok((data, scene)) => {
+                                    self.chart_data = Some(data);
+                                    self.chart_scene = Some(scene);
+                                    self.chart_status = "Chart generated from the current worksheet values.".into();
+                                }
+                                Err(error) => {
+                                    self.chart_scene = None;
+                                    self.chart_data = None;
+                                    self.chart_status = format!("Could not generate chart: {error}");
+                                }
+                            }
+                        }
+                        if ui.button("Clear chart").clicked() {
+                            self.chart_data = None;
+                            self.chart_scene = None;
+                            self.chart_status = "Chart cleared.".into();
+                        }
+                    });
+                    ui.label(egui::RichText::new(&self.chart_status).weak());
+                    if let Some(data) = &self.chart_data {
+                        ui.separator();
+                        for series in &data.series {
+                            let values = series.points.iter().map(|point| point.y).collect::<Vec<_>>();
+                            if let Ok(stats) = crate::statistics::analyze(&values) {
+                                ui.label(format!(
+                                    "{} · {} points · mean {} · median {} · min {} · max {} · σ {}",
+                                    series.name, stats.count, format_number(stats.mean),
+                                    format_number(stats.median), format_number(stats.minimum),
+                                    format_number(stats.maximum), format_number(stats.standard_deviation),
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(scene) = &self.chart_scene {
+                        ui.separator();
+                        egui::ScrollArea::both().max_height(520.0).show(ui, |ui| {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(scene.width, scene.height),
+                                egui::Sense::hover(),
+                            );
+                            scene.paint(ui.painter(), rect.min);
+                        });
+                    }
+                });
+            self.chart_open = chart_open;
+        }
 
         let selected_address = self.address();
         if self.formula_edit_address != selected_address || self.formula_edit_sheet != self.workbook.active_sheet {
@@ -738,4 +867,53 @@ mod tests {
         assert_eq!(parse_tsv("single"), vec![vec!["single".to_owned()]]);
         assert!(parse_tsv("").is_empty());
     }
+    #[test]
+    fn chart_range_defaults_to_a_valid_bounded_worksheet_selection() {
+        let range = ChartRange {
+            category_column: 1,
+            value_columns: vec![2],
+            first_row: 1,
+            last_row: 40,
+            header_row: Some(1),
+            x_value_column: None,
+        };
+        assert_eq!(range.validate(), Ok(()));
+        assert_eq!(range.row_count(), 39);
+    }
+
+    #[test]
+    fn chart_builder_rejects_reversed_or_out_of_bounds_ranges() {
+        let reversed = ChartRange {
+            category_column: 1, value_columns: vec![2], first_row: 40,
+            last_row: 1, header_row: None, x_value_column: None,
+        };
+        assert!(reversed.validate().is_err());
+        let invalid_column = ChartRange {
+            category_column: 16_385, value_columns: vec![2], first_row: 1,
+            last_row: 10, header_row: None, x_value_column: None,
+        };
+        assert!(invalid_column.validate().is_err());
+    }
+
+    #[test]
+    fn generated_chart_data_can_be_analyzed_without_mutating_the_sheet() {
+        let mut sheet = crate::workbook::Worksheet::new("Sales");
+        for (row, label, value) in [(1, "Month", 0.0), (2, "Jan", 10.0), (3, "Feb", 20.0), (4, "Mar", 30.0)] {
+            sheet.set(&format!("A{row}"), CellInput::Text(label.into())).unwrap();
+            if row > 1 { sheet.set(&format!("B{row}"), CellInput::Number(value)).unwrap(); }
+        }
+        let before = sheet.input("B3").unwrap();
+        let data = ChartData::from_worksheet(
+            &sheet,
+            &ChartRange { category_column: 1, value_columns: vec![2], first_row: 1, last_row: 4, header_row: Some(1), x_value_column: None },
+            ChartKind::Line,
+            "Sales trend",
+        ).unwrap();
+        assert_eq!(data.point_count(), 3);
+        assert_eq!(sheet.input("B3").unwrap(), before);
+        let values = data.series[0].points.iter().map(|point| point.y).collect::<Vec<_>>();
+        let stats = crate::statistics::analyze(&values).unwrap();
+        assert_eq!(stats.mean, 20.0);
+    }
+
 }
