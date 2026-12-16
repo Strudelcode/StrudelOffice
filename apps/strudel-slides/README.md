@@ -14,3 +14,7 @@ This is an early but interactive presentation editor, not a finished PowerPoint 
     cargo test -p strudel-slides
 
 Read Analyse.md for the full target experience and architecture. The suite-wide German handbook is ../../HANDBUCH.md. Maintain todo.md, todo-completed.md and changelog.md.
+
+
+## Slide layout presets
+The ribbon's **Layouts** picker offers title, title/body, two-column, three-card, quote, section divider, split-left, split-right and closing layouts. Presets create ordinary editable text objects on an empty slide. They never overwrite existing slide objects. Real image placeholders/media insertion and a thumbnail-based layout gallery remain future work.
