@@ -201,7 +201,7 @@ mod tests {
         let content = LayoutContent { title: "Quarterly review".into(), subtitle: "Results".into(), body: "Revenue grew.".into(), ..Default::default() };
         assert_eq!(apply(&mut slide, page(), LayoutPreset::TitleAndBody, &content).unwrap(), 3);
         assert_eq!(slide.objects.len(), 3);
-        assert!(matches!(slide.objects[0].object, SlideObject::TextBox { .. }));
+        assert!(matches!(&slide.objects[0].object, SlideObject::TextBox { .. }));
     }
     #[test] fn existing_content_is_never_overwritten() {
         let mut slide = Slide::blank(1);
