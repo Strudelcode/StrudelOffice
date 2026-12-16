@@ -370,3 +370,12 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Synchronize speaker notes with slide selection, presenter mode, accessibility announcements and native serialization.
 - [ ] Feed measured OS memory/CPU/thermal signals into the shared governor; current policy accepts explicit conditions only.
 - [ ] Add property-based and fuzz tests for malformed templates, large dependency graphs and note marker parsing.
+
+## 2026-12-16 — Deterministic stress regression matrices
+- [x] Add 250 merge-field rendering cases covering Unicode values, filtering and output accounting.
+- [x] Add 250 formula-dependency cases covering transitive invalidation and reverse-edge consistency.
+- [x] Add 250 speaker-note cases covering cue parsing, pause durations and speech estimates.
+- [x] Add 250 critical-pressure resource-policy cases covering guaranteed input responsiveness and bounded work.
+- [ ] Execute all 1,000 deterministic matrix cases on the pinned Rust toolchain and retain the test output with the commit SHA.
+- [ ] Add fuzz/property testing for arbitrary UTF-8 templates, dependency graph mutation sequences and malformed presenter cues.
+- [ ] Replace synthetic resource conditions with platform telemetry behind a privacy-preserving, opt-in diagnostics boundary.

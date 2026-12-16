@@ -62,3 +62,9 @@
 - The active slide renderer now skips objects outside both the slide canvas and the current UI clip rectangle before hit testing/painting.
 - Image placeholders now borrow their alt-text instead of allocating a formatted label on every frame.
 - Spatial indexing is still required to avoid scanning every active-slide object; no large-slide performance claim is made.
+
+## 2026-12-16 — Presenter notes and rehearsal cues
+- Added structured note paragraphs, explicit pause markers, presenter cues and estimated speaking duration.
+- Added a deterministic rehearsal clock that advances only while running.
+- Added 250 note parsing and timing regression cases.
+- The new cue model still needs integration with presenter mode, slide navigation and native serialization.

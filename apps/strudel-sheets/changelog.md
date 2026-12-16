@@ -78,3 +78,8 @@
 
 - Added a 1 MiB per-cell text ceiling and a 16 MiB aggregate text/formula budget per workbook. CSV sheet replacement is checked against workbook-wide cell, metadata and text budgets before replacing the active worksheet.
 - Bounded worksheet names to 255 bytes, workbook names to 4 KiB, and row/column dimension/visibility metadata to 100,000 entries per sheet and 250,000 across the workbook. UI dimension and hide/show changes use the guarded workbook API.
+
+## 2026-12-16 — Formula dependency graph
+- Added deterministic precedent/dependent indexes, cycle detection, transactional edge replacement and bounded transitive invalidation.
+- Added 250 stress cases for multi-level dependency propagation and reverse-edge consistency.
+- The graph remains a model foundation until workbook formula edits and sheet lifecycle events are connected.

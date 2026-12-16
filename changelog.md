@@ -188,3 +188,8 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added structured speaker notes and rehearsal cue timing for StrudelSlides.
 - Added a shared deterministic resource governor for activity, pressure, battery and thermal conditions.
 - Exported all four modules from their owning crates. Runtime integration and execution tests remain pending.
+
+## 2026-12-16 — Deterministic stress regression matrices
+- Added 1,000 deterministic test cases across merge rendering, formula dependency invalidation, presenter note parsing and critical-pressure work budgeting.
+- Kept the matrix modules behind test configuration so they do not increase normal application startup or runtime memory.
+- Tests are authored but not executed; no passing-build claim is made.

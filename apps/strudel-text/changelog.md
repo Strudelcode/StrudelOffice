@@ -58,3 +58,8 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Failed recovery writes back off for 10 seconds; undo and redo also schedule a recovery snapshot.
 - Removed the continuous 150 ms repaint loop caused by the persistent dirty flag. Repaints are requested only while history, statistics or recovery work is pending.
 - Added regression coverage for one-write-per-edit-burst and failed-write backoff. Tests are authored, not executed.
+
+## 2026-12-16 — Merge-field engine
+- Added bounded merge-field rendering with configurable missing-field handling, Unicode case filters, title formatting and HTML escaping.
+- Added deterministic stress coverage for 250 merge rendering inputs.
+- The engine is not yet connected to a document insertion UI or persisted merge-data source.
