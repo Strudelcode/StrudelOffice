@@ -43,6 +43,10 @@ pub fn edate(serial:f64,months:i32)->Result<f64,DateTimeError>{date_to_serial(Da
 pub fn eomonth(serial:f64,months:i32)->Result<f64,DateTimeError>{let d=DateTime::from_serial(serial)?.date.add_months(months)?;date_to_serial(Date::new(d.year,d.month,days_in_month(d.year,d.month))?)}
 pub fn networkdays(start:Date,end:Date,holidays:&[Date])->i64{let direction=if end>=start{1i64}else{-1i64};let(first,last)=if direction>0{(start,end)}else{(end,start)};let span=days_from_civil(last.year,last.month,last.day)-days_from_civil(first.year,first.month,first.day)+1;let full_weeks=span/7;let mut count=full_weeks*5;let remainder=span%7;for offset in 0..remainder{let weekday=(first.weekday()as i64+offset)%7;if weekday!=0&&weekday!=6{count+=1;}}let unique=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();for holiday in unique{if holiday>=first&&holiday<=last{let weekday=holiday.weekday();if weekday!=0&&weekday!=6{count-=1;}}}count*direction}
 pub fn workday(start:Date,days:i32,holidays:&[Date])->Result<Date,DateTimeError>{if days==0{return Ok(start);}if days.unsigned_abs()>MAX_WORKDAY_STEPS{return Err(DateTimeError::InvalidArgument);}let direction=if days>0{1}else{-1};let mut remaining=days.unsigned_abs();let mut cursor=start;let holiday_set=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();while remaining>0{cursor=cursor.add_days(direction)?;let wd=cursor.weekday();if wd!=0&&wd!=6&&!holiday_set.contains(&cursor){remaining-=1;}}Ok(cursor)}
+pub fn weekday(serial:f64,return_type:u8)->Result<u8,DateTimeError>{let date=DateTime::from_serial(serial)?.date;let sunday_zero=date.weekday();match return_type{1=>Ok(sunday_zero+1),2=>Ok(((sunday_zero+6)%7)+1),3=>Ok((sunday_zero+6)%7),_=>Err(DateTimeError::InvalidArgument)}}
+pub fn weeknum(serial:f64,return_type:u8)->Result<u8,DateTimeError>{let date=DateTime::from_serial(serial)?.date;let first=Date::new(date.year,1,1)?;let offset=match return_type{1=>first.weekday(),2=>(first.weekday()+6)%7,_=>return Err(DateTimeError::InvalidArgument)};Ok(((date.day_of_year()-1+offset as u16)/7+1)as u8)}
+pub fn isoweeknum(serial:f64)->Result<u8,DateTimeError>{let date=DateTime::from_serial(serial)?.date;let monday_one=((date.weekday()+6)%7+1)as i32;let mut week=(date.day_of_year()as i32-monday_one+10)/7;if week<1{week=weeks_in_iso_year(date.year-1)as i32;}else if week>weeks_in_iso_year(date.year)as i32{week=1;}Ok(week as u8)}
+fn weeks_in_iso_year(year:i32)->u8{let jan1=Date::new(year,1,1).map(|d|d.weekday()).unwrap_or(0);if jan1==4||(jan1==3&&Date::is_leap_year(year)){53}else{52}}
 pub fn days360(start:Date,end:Date,european:bool)->i32{let d1=if european{start.day.min(30)}else{if start.day==31{30}else{start.day}};let d2=if european{end.day.min(30)}else{if end.day==31&&d1==30{30}else{end.day}};(end.year-start.year)*360+(end.month as i32-start.month as i32)*30+d2 as i32-d1 as i32}
 #[cfg(test)]mod tests{
  use super::*;
@@ -56,4 +60,11 @@ pub fn days360(start:Date,end:Date,european:bool)->i32{let d1=if european{start.
  #[test]fn month_end_and_edate_follow_excel_rules(){let serial=date_to_serial(Date::new(2024,1,31).unwrap()).unwrap();assert_eq!(serial_to_date(edate(serial,1).unwrap()as u32).unwrap(),Date::new(2024,2,29).unwrap());assert_eq!(serial_to_date(eomonth(serial,1).unwrap()as u32).unwrap(),Date::new(2024,2,29).unwrap());}
  #[test]fn workday_and_networkdays_skip_weekends_and_holidays(){let start=Date::new(2024,1,5).unwrap();let holiday=Date::new(2024,1,8).unwrap();assert_eq!(workday(start,1,&[holiday]).unwrap(),Date::new(2024,1,9).unwrap());assert_eq!(networkdays(start,Date::new(2024,1,10).unwrap(),&[holiday]),3);}
  #[test]fn thirty_360_supports_european_and_us_conventions(){assert_eq!(days360(Date::new(2024,1,31).unwrap(),Date::new(2024,2,29).unwrap(),true),29);}
+}
+
+#[cfg(test)]mod week_number_tests{
+ use super::*;
+ #[test]fn weekday_supports_excel_return_conventions(){let serial=date_to_serial(Date::new(2024,1,1).unwrap()).unwrap();assert_eq!(weekday(serial,1).unwrap(),2);assert_eq!(weekday(serial,2).unwrap(),1);assert_eq!(weekday(serial,3).unwrap(),0);}
+ #[test]fn iso_week_numbers_cross_year_boundaries(){let dec=date_to_serial(Date::new(2021,1,1).unwrap()).unwrap();let jan=date_to_serial(Date::new(2021,1,4).unwrap()).unwrap();assert_eq!(isoweeknum(dec).unwrap(),53);assert_eq!(isoweeknum(jan).unwrap(),1);}
+ #[test]fn weeknum_supports_sunday_and_monday_starts(){let jan1=date_to_serial(Date::new(2024,1,1).unwrap()).unwrap();assert_eq!(weeknum(jan1,1).unwrap(),1);assert_eq!(weeknum(jan1,2).unwrap(),1);}
 }
