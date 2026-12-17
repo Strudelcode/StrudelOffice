@@ -172,3 +172,11 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [x] Generate normal editable text objects rather than introducing a proprietary locked layout renderer.
 - [x] Preserve existing slide content by rejecting layout application on non-empty slides.
 - [ ] Add a visual layout gallery to the ribbon and support image placeholders with real media insertion.
+
+
+## 2026-12-17 — Export preflight
+- [x] Add validated output profiles, page-range planning and export resource budgets.
+- [x] Add per-slide object inventory, missing-alt-text and out-of-bounds preflight audits.
+- [ ] Connect export profiles to native export dialogs and real renderers.
+- [ ] Implement and verify PNG/JPEG/SVG/PDF/web export pipelines and notes inclusion.
+- [ ] Add visual regression tests for export scale, clipping, fonts and transparent backgrounds.
