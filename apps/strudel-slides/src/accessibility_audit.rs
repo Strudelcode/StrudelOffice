@@ -40,6 +40,28 @@ pub fn audit(items:&[AccessibleItem<'_>])->Result<Vec<AccessibilityIssue>,AuditE
  if !has_title{issues.push(AccessibilityIssue{item_id:0,kind:IssueKind::MissingTitle,severity:AuditSeverity::Warning,message:"Slide has no non-empty title object.".into(),recommendation:"Add a descriptive title and place it first in reading order.".into()});}
  Ok(issues)
 }
+/// Builds accessibility descriptors directly from a slide model. Text color is
+/// currently the suite's default dark foreground; per-run rich text colors are
+/// not represented in the current presentation schema.
+pub fn audit_slide(slide:&crate::presentation::Slide)->Result<Vec<AccessibilityIssue>,AuditError>{
+ let background=parse_color(&slide.background).unwrap_or(Rgb{red:255,green:255,blue:255});
+ let mut items=Vec::with_capacity(slide.objects.len().saturating_add(1));
+ items.push(AccessibleItem{id:0,text:&slide.title,alternative_text:"",font_size_points:28.0,foreground:Rgb{red:24,green:24,blue:32},background,reading_order:0,is_title:true,is_image:false});
+ for (index,object) in slide.objects.iter().enumerate(){
+  match &object.object{
+   crate::presentation::SlideObject::TextBox{text,font_size,..}=>items.push(AccessibleItem{id:object.id,text,alternative_text:"",font_size_points:*font_size,foreground:Rgb{red:24,green:24,blue:32},background,reading_order:index as u32+1,is_title:false,is_image:false}),
+   crate::presentation::SlideObject::Image{alt_text,..}=>items.push(AccessibleItem{id:object.id,text:"",alternative_text:alt_text,font_size_points:0.0,foreground:Rgb{red:0,green:0,blue:0},background,reading_order:index as u32+1,is_title:false,is_image:true}),
+   crate::presentation::SlideObject::Rectangle{..}|crate::presentation::SlideObject::Ellipse{..}=>{},
+  }
+ }
+ audit(&items)
+}
+fn parse_color(value:&str)->Option<Rgb>{
+ let hex=value.strip_prefix('#')?;if hex.len()!=6{return None;}
+ let red=u8::from_str_radix(&hex[0..2],16).ok()?;let green=u8::from_str_radix(&hex[2..4],16).ok()?;let blue=u8::from_str_radix(&hex[4..6],16).ok()?;
+ Some(Rgb{red,green,blue})
+}
+
 #[cfg(test)]
 mod tests{
  use super::*;
