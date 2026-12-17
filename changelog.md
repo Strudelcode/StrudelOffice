@@ -231,3 +231,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added a bounded StrudelSheets Gregorian date/time engine with Excel 1900 serial semantics, ISO date parsing, date/time components, month arithmetic, workday/network-day and 30/360 helpers.
 - Added StrudelSlides export profiles, validated page-range planning, pixel/byte budgets and per-slide content/alt-text export audits.
 - New model tests are authored but not executed. The engines are registered in their applications; live ribbon integration and native serialization remain follow-up work.
+
+
+## 2026-12-17 — Writing references and calendar formula integration
+- Added bounded StrudelText footnote/endnote storage with stable IDs, independent numbering, section restarts and transactional anchor rebasing.
+- Added an offline bibliography catalog with source validation, APA/MLA/Chicago/IEEE bibliography output, style-aware in-text citations and deterministic IEEE citation order.
+- Integrated DATE, TIME, YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, EDATE, EOMONTH, WORKDAY, NETWORKDAYS, DAYS and DAYS360 into the StrudelSheets formula AST, including bounded holiday ranges for working-day calculations.
+- Added focused regression tests; none have been executed in this environment.
