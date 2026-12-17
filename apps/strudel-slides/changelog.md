@@ -1,3 +1,8 @@
+## 2026-12-17 — WCAG-oriented slide accessibility audit
+- Added relative-luminance and contrast-ratio calculations with WCAG AA/AAA threshold results.
+- Added bounded checks for missing image alternative text, empty text, small type, low contrast, duplicate reading order and missing slide titles.
+- The audit consumes lightweight descriptors and does not clone presentation models. Live editor wiring remains a follow-up; tests are authored, not executed.
+
 ## 2026-12-15 — Atomic slide duplication and aggregate-budget checks
 - Slide insertion now validates the current model and checks the projected presentation-wide text/metadata budget before mutation.
 - Slide duplication now checks the copied slide against both the 4 MiB per-slide and 16 MiB presentation-wide ceilings, including the copied title suffix.
