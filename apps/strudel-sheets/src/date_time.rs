@@ -23,7 +23,7 @@ impl Date{
 impl Time{pub fn new(hour:u8,minute:u8,second:u8)->Result<Self,DateTimeError>{if hour>23||minute>59||second>59{Err(DateTimeError::InvalidTime)}else{Ok(Self{hour,minute,second})}}pub fn seconds(self)->u32{self.hour as u32*3600+self.minute as u32*60+self.second as u32}}
 impl DateTime{
  pub fn serial(self)->Result<f64,DateTimeError>{let day=date_to_serial(self.date)?;Ok(day+self.time.seconds()as f64/86400.0)}
- pub fn from_serial(serial:f64)->Result<Self,DateTimeError>{if !serial.is_finite()||serial<1.0||serial>MAX_DATE_SERIAL+0.999_999{return Err(DateTimeError::InvalidSerial);}let whole=serial.floor()as u32;let fraction=serial-whole as f64;let rounded=(fraction*86400.0).round() as u32;let (day,seconds)=if rounded>=86400{(whole.checked_add(1).ok_or(DateTimeError::Overflow)?,0)}else{(whole,rounded)};Ok(Self{date:serial_to_date(day)?,time:Time::new((seconds/3600)as u8,((seconds%3600)/60)as u8,(seconds%60)as u8)?})}
+ pub fn from_serial(serial:f64)->Result<Self,DateTimeError>{if !serial.is_finite()||serial<1.0||serial>MAX_DATE_SERIAL+0.999_999{return Err(DateTimeError::InvalidSerial);}let whole=serial.floor()as u32;if whole==60{return Err(DateTimeError::PhantomLeapDay);}let fraction=serial-whole as f64;let rounded=(fraction*86400.0).round() as u32;let (day,seconds)=if rounded>=86400{if whole==59||whole>=MAX_DATE_SERIAL as u32{(whole,86_399)}else{(whole.checked_add(1).ok_or(DateTimeError::Overflow)?,0)}}else{(whole,rounded)};Ok(Self{date:serial_to_date(day)?,time:Time::new((seconds/3600)as u8,((seconds%3600)/60)as u8,(seconds%60)as u8)?})}
 }
 pub fn date_to_serial(date:Date)->Result<f64,DateTimeError>{Date::new(date.year,date.month,date.day)?;if date < (Date{year:1900,month:1,day:1}){return Err(DateTimeError::InvalidDate);}let days=days_from_civil(date.year,date.month,date.day)-days_from_civil(1899,12,31);Ok((days+if date >= (Date{year:1900,month:3,day:1}){1}else{0})as f64)}
 pub fn serial_to_date(serial:u32)->Result<Date,DateTimeError>{if serial==0||serial>MAX_DATE_SERIAL as u32{return Err(DateTimeError::InvalidSerial);}if serial==60{return Err(DateTimeError::PhantomLeapDay);}let adjusted=if serial>60{serial as i64-1}else{serial as i64};let epoch=days_from_civil(1899,12,31);let(y,m,d)=civil_from_days(epoch+adjusted);Date::new(y,m,d)}
@@ -72,4 +72,10 @@ pub fn days360(start:Date,end:Date,european:bool)->i32{let d1=if european{start.
 #[cfg(test)]mod serial_bounds_tests{
  use super::*;
  #[test]fn rejects_dates_outside_excel_serial_epoch(){assert_eq!(date_to_serial(Date::new(1899,12,31).unwrap()),Err(DateTimeError::InvalidDate));assert_eq!(date(10_000,1,1),Err(DateTimeError::InvalidArgument));}
+}
+
+#[cfg(test)]mod serial_rounding_tests{
+ use super::*;
+ #[test]fn fractional_serials_do_not_round_into_the_phantom_leap_day(){assert_eq!(DateTime::from_serial(60.999999),Err(DateTimeError::PhantomLeapDay));let end=DateTime::from_serial(59.999999).unwrap();assert_eq!(end.date,Date::new(1900,2,28).unwrap());assert_eq!(end.time,Time::new(23,59,59).unwrap());}
+ #[test]fn maximum_excel_date_clamps_fractional_rounding_safely(){let value=DateTime::from_serial(MAX_DATE_SERIAL+0.999999).unwrap();assert_eq!(value.date,Date::new(9999,12,31).unwrap());assert_eq!(value.time,Time::new(23,59,59).unwrap());}
 }
