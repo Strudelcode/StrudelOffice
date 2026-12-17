@@ -83,3 +83,9 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added a reusable catalog of 15 document templates (letters, minutes, proposals, project plans, reports, research papers, study notes, CVs, invoices, agendas, chapters, event plans and weekly reviews).
 - Added bounded field values, required-field checks, category filtering, search and safe rendering into the existing document model.
 - The catalog is registered in the app; the interactive template gallery remains a follow-up.
+
+
+## 2026-12-17 — Section and page layout model
+- Added document section boundaries with continuous/next/odd/even page starts, portrait/landscape geometry, bounded columns, margins, header/footer metadata and section page-number settings.
+- Added section split/merge operations, byte-range rebasing and decimal/Roman/alphabetic page-field formatting.
+- The model is registered but not yet connected to the live layout renderer or native document serialization. Tests are authored, not executed.
