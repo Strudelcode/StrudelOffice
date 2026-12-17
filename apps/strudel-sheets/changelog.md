@@ -1,3 +1,7 @@
+## 2026-12-17 — Formula lookup integration
+- Added numeric MATCH and XMATCH formula evaluation over resolver-provided ranges, including exact/approximate matching, reverse search and verified binary modes.
+- Corrected next-larger linear lookup to return the nearest qualifying forward result. Text wildcard matching remains available in the standalone lookup engine but is not yet exposed by the numeric-only formula resolver.
+
 ## 2026-12-17 — Lookup and reference engine
 - Added borrowed-range lookup primitives for exact/approximate matching, forward/reverse search and verified binary search.
 - Added XLOOKUP, VLOOKUP, HLOOKUP and INDEX cell/row/column selection primitives, plus bounded wildcard matching with tilde escaping.
