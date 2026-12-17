@@ -51,7 +51,7 @@ impl DocumentTable{
  pub fn insert_row(&mut self,index:usize)->Result<(),TableError>{
   if index>self.row_count()||self.row_count()>=MAX_TABLE_ROWS||self.row_count().saturating_add(1).saturating_mul(self.column_count())>MAX_TABLE_CELLS{return Err(TableError::InvalidDimensions);}
   if self.rows.iter().enumerate().any(|(r,row)|row.iter().enumerate().any(|(c,cell)|cell.row_span>1&&r<index&&r+cell.row_span as usize>index)){return Err(TableError::MergeConflict);}
-  let columns=self.column_count();self.rows.insert(index,vec![TableCell::default();columns]);self.row_heights.insert(index,24.0);if index<self.header_rows{self.header_rows+=1;}Ok(())
+  let columns=self.column_count();self.rows.insert(index,vec![TableCell::default();columns]);self.row_heights.insert(index,24.0);for row in &mut self.rows{for cell in row{if let Some((r,c))=cell.covered_by{if r>=index{cell.covered_by=Some((r+1,c));}}}}if index<self.header_rows{self.header_rows+=1;}Ok(())
  }
  pub fn remove_row(&mut self,index:usize)->Result<(),TableError>{
   if self.row_count()<=1||index>=self.row_count(){return Err(TableError::InvalidRange);}
@@ -62,7 +62,7 @@ impl DocumentTable{
  pub fn insert_column(&mut self,index:usize)->Result<(),TableError>{
   if index>self.column_count()||self.column_count()>=MAX_TABLE_COLUMNS||self.row_count().saturating_mul(self.column_count()+1)>MAX_TABLE_CELLS{return Err(TableError::InvalidDimensions);}
   if self.rows.iter().enumerate().any(|(r,row)|row.iter().enumerate().any(|(c,cell)|cell.column_span>1&&c<index&&c+cell.column_span as usize>index)){return Err(TableError::MergeConflict);}
-  for row in &mut self.rows{row.insert(index,TableCell::default());}self.column_widths.insert(index,96.0);Ok(())
+  for row in &mut self.rows{row.insert(index,TableCell::default());}for row in &mut self.rows{for cell in row{if let Some((r,c))=cell.covered_by{if c>=index{cell.covered_by=Some((r,c+1));}}}}self.column_widths.insert(index,96.0);Ok(())
  }
  pub fn remove_column(&mut self,index:usize)->Result<(),TableError>{
   if self.column_count()<=1||index>=self.column_count(){return Err(TableError::InvalidRange);}
@@ -94,4 +94,10 @@ fn parse_tsv(input:&str)->Result<Vec<Vec<String>>,TableError>{
  #[test]fn rejects_overlapping_merges_and_invalid_ranges(){let mut t=DocumentTable::new(1,0,3,3).unwrap();t.merge((0,0)..(2,2)).unwrap();assert_eq!(t.merge((1,1)..(3,3)),Err(TableError::MergeConflict));}
  #[test]fn tsv_roundtrip_preserves_quotes_tabs_and_newlines(){let input="Name\tNote\nAda\t\"uses \"\"logic\"\"\"";let t=DocumentTable::from_tsv(1,0,input).unwrap();assert_eq!(t.cell(1,1).unwrap().text,"uses \"logic\"");assert_eq!(DocumentTable::from_tsv(2,0,&t.to_tsv()).unwrap().cell(1,1).unwrap().text,"uses \"logic\"");}
  #[test]fn malformed_tsv_and_oversized_dimensions_are_rejected(){assert_eq!(DocumentTable::from_tsv(1,0,"\"unterminated"),Err(TableError::InvalidTsv));assert_eq!(DocumentTable::new(1,0,MAX_TABLE_ROWS,MAX_TABLE_COLUMNS),Err(TableError::InvalidDimensions));}
+}
+
+#[cfg(test)]mod merged_table_rebase_tests{
+ use super::*;
+ #[test]fn inserting_before_merged_cells_rebases_the_anchor(){let mut t=DocumentTable::new(1,0,3,3).unwrap();t.merge((1,1)..(3,3)).unwrap();t.insert_row(0).unwrap();t.insert_column(0).unwrap();assert_eq!(t.cell(2,2).unwrap().row_span,2);assert_eq!(t.cell(3,3).unwrap().covered_by,Some((2,2)));t.validate().unwrap();}
+ #[test]fn removing_header_rows_updates_header_count(){let mut t=DocumentTable::new(1,0,3,2).unwrap();t.set_header_rows(2).unwrap();t.remove_row(0).unwrap();assert_eq!(t.header_rows,1);t.validate().unwrap();}
 }
