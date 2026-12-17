@@ -1,3 +1,8 @@
+## 2026-12-17 — Live accessibility review
+- [x] Add an active-slide accessibility report window with object-specific findings and re-run action.
+- [ ] Add object selection/navigation from each report item and persist user-reviewed dismissals.
+- [ ] Store actual text foreground/fill colors in the presentation model before claiming object-specific contrast accuracy.
+
 ## 2026-12-17 — Lookup formula integration
 - [x] Add numeric MATCH/XMATCH evaluation over bounded range resolver results.
 - [x] Support exact and approximate modes, reverse search and sorted binary search with sort-order validation.
