@@ -100,3 +100,8 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 ## 2026-12-17 — Structured document tables
 - Added bounded editable document tables with cell formatting, header rows, column widths, safe row/column insertion and removal, merge/split operations, validation and TSV import/export.
 - Merge operations preserve cell text and validate merged-cell coverage; TSV parsing supports quoted tabs, quotes and line breaks. Tests are authored but not executed, and the model is not yet connected to the live editor or native serialization.
+
+
+## 2026-12-17 — Paginated table layout
+- Added renderer-neutral table layout with bounded text measurement, column width distribution, row-height calculation, page fragmentation, repeated header rows, merged-cell geometry and overflow diagnostics.
+- Added layout regression tests. The engine is not yet connected to the live editor's pagination or native document serializer.
