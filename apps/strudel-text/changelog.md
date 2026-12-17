@@ -95,3 +95,8 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added stable footnote/endnote anchors with independent numbering, Roman/alphabetic formats, section restarts and safe edit rebasing.
 - Added an offline bibliography source catalog with validation, in-text citations and APA 7, MLA 9, Chicago author-date and IEEE output.
 - These models are registered but not yet connected to the ribbon, native document serialization or automatic page layout. Tests are authored, not executed.
+
+
+## 2026-12-17 — Structured document tables
+- Added bounded editable document tables with cell formatting, header rows, column widths, safe row/column insertion and removal, merge/split operations, validation and TSV import/export.
+- Merge operations preserve cell text and validate merged-cell coverage; TSV parsing supports quoted tabs, quotes and line breaks. Tests are authored but not executed, and the model is not yet connected to the live editor or native serialization.
