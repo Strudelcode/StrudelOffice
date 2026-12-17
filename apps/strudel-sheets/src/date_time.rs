@@ -1,6 +1,7 @@
 //! Excel-compatible date/time serial arithmetic with explicit 1900-system semantics.
 use std::fmt;
 pub const MAX_DATE_SERIAL:f64=2_958_465.0;
+pub const MAX_WORKDAY_STEPS:u32=1_000_000;
 #[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord)]
 pub struct Date{pub year:i32,pub month:u8,pub day:u8}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -40,8 +41,8 @@ pub fn minute(serial:f64)->Result<u8,DateTimeError>{Ok(DateTime::from_serial(ser
 pub fn second(serial:f64)->Result<u8,DateTimeError>{Ok(DateTime::from_serial(serial)?.time.second)}
 pub fn edate(serial:f64,months:i32)->Result<f64,DateTimeError>{date_to_serial(DateTime::from_serial(serial)?.date.add_months(months)?)}
 pub fn eomonth(serial:f64,months:i32)->Result<f64,DateTimeError>{let d=DateTime::from_serial(serial)?.date.add_months(months)?;date_to_serial(Date::new(d.year,d.month,days_in_month(d.year,d.month))?)}
-pub fn networkdays(start:Date,end:Date,holidays:&[Date])->i64{let direction=if end>=start{1}else{-1};let(mut cursor,finish) = if direction>0{(start,end)}else{(end,start)};let holiday_set=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();let mut count=0i64;loop{let weekday=cursor.weekday();if weekday!=0&&weekday!=6&&!holiday_set.contains(&cursor){count+=1;}if cursor==finish{break;}cursor=match cursor.add_days(1){Ok(v)=>v,Err(_)=>break};}count*direction}
-pub fn workday(start:Date,days:i32,holidays:&[Date])->Result<Date,DateTimeError>{if days==0{return Ok(start);}let direction=if days>0{1}else{-1};let mut remaining=days.unsigned_abs();let mut cursor=start;let holiday_set=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();while remaining>0{cursor=cursor.add_days(direction)?;let wd=cursor.weekday();if wd!=0&&wd!=6&&!holiday_set.contains(&cursor){remaining-=1;}}Ok(cursor)}
+pub fn networkdays(start:Date,end:Date,holidays:&[Date])->i64{let direction=if end>=start{1i64}else{-1i64};let(first,last)=if direction>0{(start,end)}else{(end,start)};let span=days_from_civil(last.year,last.month,last.day)-days_from_civil(first.year,first.month,first.day)+1;let full_weeks=span/7;let mut count=full_weeks*5;let remainder=span%7;for offset in 0..remainder{let weekday=(first.weekday()as i64+offset)%7;if weekday!=0&&weekday!=6{count+=1;}}let unique=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();for holiday in unique{if holiday>=first&&holiday<=last{let weekday=holiday.weekday();if weekday!=0&&weekday!=6{count-=1;}}}count*direction}
+pub fn workday(start:Date,days:i32,holidays:&[Date])->Result<Date,DateTimeError>{if days==0{return Ok(start);}if days.unsigned_abs()>MAX_WORKDAY_STEPS{return Err(DateTimeError::InvalidArgument);}let direction=if days>0{1}else{-1};let mut remaining=days.unsigned_abs();let mut cursor=start;let holiday_set=holidays.iter().copied().collect::<std::collections::BTreeSet<_>>();while remaining>0{cursor=cursor.add_days(direction)?;let wd=cursor.weekday();if wd!=0&&wd!=6&&!holiday_set.contains(&cursor){remaining-=1;}}Ok(cursor)}
 pub fn days360(start:Date,end:Date,european:bool)->i32{let d1=if european{start.day.min(30)}else{if start.day==31{30}else{start.day}};let d2=if european{end.day.min(30)}else{if end.day==31&&d1==30{30}else{end.day}};(end.year-start.year)*360+(end.month as i32-start.month as i32)*30+d2 as i32-d1 as i32}
 #[cfg(test)]mod tests{
  use super::*;
