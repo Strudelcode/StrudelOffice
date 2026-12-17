@@ -161,3 +161,7 @@ A task is complete only when it works in the running app, persists through save/
 - [ ] Connect sections, notes and citations to the live ribbon and document editor.
 - [ ] Persist section, footnote, endnote and bibliography metadata in the native document format.
 - [ ] Verify pagination, footnote placement, bibliography sorting and citation rendering with executable tests.
+
+- [x] Add a bounded structured table model with cell styles, row/column editing, merges, splits and TSV interchange.
+- [ ] Integrate tables into the StrudelText insertion ribbon, selection model, pagination and native file format.
+- [ ] Add table layout/rendering, repeated header rows, cell navigation and accessibility announcements.
