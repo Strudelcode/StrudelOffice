@@ -246,6 +246,9 @@ struct StrudelTextApp {
     show_quality_report: bool,
     quality_findings: Vec<crate::writing_quality::Finding>,
     quality_error: Option<String>,
+    show_insights: bool,
+    insights: Option<crate::document_insights::DocumentInsights>,
+    insights_error: Option<String>,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
 }
@@ -297,6 +300,9 @@ impl Default for StrudelTextApp {
             show_quality_report: false,
             quality_findings: Vec::new(),
             quality_error: None,
+            show_insights: false,
+            insights: None,
+            insights_error: None,
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
         }
@@ -955,6 +961,13 @@ impl eframe::App for StrudelTextApp {
                         }
                         self.show_quality_report = true;
                     }
+                    if ui.button("Document insights").clicked() {
+                        match crate::document_insights::analyze(&self.document.body) {
+                            Ok(insights) => { self.insights = Some(insights); self.insights_error = None; }
+                            Err(error) => { self.insights = None; self.insights_error = Some(error.to_string()); }
+                        }
+                        self.show_insights = true;
+                    }
                     ui.label("Text cleanup");
                     if ui.button("UPPERCASE").clicked() {
                         self.apply_text_cleanup(TextCleanup::Uppercase, now);
@@ -1246,6 +1259,53 @@ impl eframe::App for StrudelTextApp {
                     }
                 });
             self.show_quality_report = quality_open;
+        }
+
+        if self.show_insights {
+            let mut open = self.show_insights;
+            egui::Window::new("Document insights")
+                .open(&mut open)
+                .default_width(520.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    if let Some(error) = &self.insights_error {
+                        ui.colored_label(egui::Color32::YELLOW, error);
+                    } else if let Some(insights) = &self.insights {
+                        egui::Grid::new("document_insights_grid").num_columns(2).striped(true).show(ui, |ui| {
+                            for (label, value) in [
+                                ("Words", insights.words.to_string()),
+                                ("Unique words", insights.unique_words.to_string()),
+                                ("Characters", insights.characters.to_string()),
+                                ("Characters without spaces", insights.characters_without_whitespace.to_string()),
+                                ("Paragraphs", insights.paragraphs.to_string()),
+                                ("Sentences", insights.sentences.to_string()),
+                                ("Average words per sentence", format!("{:.1}", insights.average_words_per_sentence)),
+                                ("Longest sentence (words)", insights.longest_sentence_words.to_string()),
+                                ("Reading estimate", format!("{} min", insights.reading_minutes)),
+                                ("Speaking estimate", format!("{} min", insights.speaking_minutes)),
+                                ("Headings", insights.heading_count.to_string()),
+                                ("List items", insights.list_item_count.to_string()),
+                                ("Links", insights.link_count.to_string()),
+                            ] {
+                                ui.label(label); ui.label(value); ui.end_row();
+                            }
+                        });
+                        ui.separator();
+                        ui.label(egui::RichText::new("Frequent words").strong());
+                        for (word, count) in &insights.top_words {
+                            ui.horizontal(|ui| { ui.label(word); ui.label(egui::RichText::new(count.to_string()).weak()); });
+                        }
+                    } else {
+                        ui.label("No document statistics are available.");
+                    }
+                    if ui.button("Refresh").clicked() {
+                        match crate::document_insights::analyze(&self.document.body) {
+                            Ok(insights) => { self.insights = Some(insights); self.insights_error = None; }
+                            Err(error) => { self.insights = None; self.insights_error = Some(error.to_string()); }
+                        }
+                    }
+                });
+            self.show_insights = open;
         }
 
         if self.show_recovery_dialog {
