@@ -35,28 +35,28 @@ impl DocumentTable{
   if top>=bottom||left>=right||bottom>self.row_count()||right>self.column_count(){return Err(TableError::InvalidRange);}
   for row in top..bottom{for col in left..right{let c=&self.rows[row][col];if c.covered_by.is_some()||c.row_span>1||c.column_span>1{return Err(TableError::MergeConflict);}}}
   let mut joined=String::new();for row in top..bottom{for col in left..right{let text=&self.rows[row][col].text;if !text.is_empty(){if !joined.is_empty(){joined.push('\n');}joined.push_str(text);}}}
-  if self.total_text_bytes()>MAX_TABLE_TEXT_BYTES{return Err(TableError::ResourceLimit);}
+  let selected_bytes=(top..bottom).flat_map(|row|(left..right).map(move|col|self.rows[row][col].text.len())).sum::<usize>();if self.total_text_bytes().saturating_sub(selected_bytes).saturating_add(joined.len())>MAX_TABLE_TEXT_BYTES{return Err(TableError::ResourceLimit);}
   self.rows[top][left].text=joined;self.rows[top][left].row_span=(bottom-top)as u16;self.rows[top][left].column_span=(right-left)as u16;
   for row in top..bottom{for col in left..right{if row==top&&col==left{continue;}self.rows[row][col].text.clear();self.rows[row][col].covered_by=Some((top,left));}}
   Ok(())
  }
  pub fn split(&mut self,row:usize,column:usize)->Result<(),TableError>{
-  let cell=self.cell_mut(row,column)?;if cell.covered_by.is_some(){return Err(TableError::CellCovered);}if cell.row_span==1&&cell.column_span==1{return Err(TableError::NotMerged);}
+  let cell=self.cell(row,column)?;if cell.covered_by.is_some(){return Err(TableError::CellCovered);}if cell.row_span==1&&cell.column_span==1{return Err(TableError::NotMerged);}
   let bottom=row+cell.row_span as usize;let right=column+cell.column_span as usize;
   if bottom>self.row_count()||right>self.column_count(){return Err(TableError::InvalidDimensions);}
-  cell.row_span=1;cell.column_span=1;
+  self.rows[row][column].row_span=1;self.rows[row][column].column_span=1;
   for r in row..bottom{for c in column..right{if r==row&&c==column{continue;}let target=&mut self.rows[r][c];target.covered_by=None;target.row_span=1;target.column_span=1;}}
   Ok(())
  }
  pub fn insert_row(&mut self,index:usize)->Result<(),TableError>{
   if index>self.row_count()||self.row_count()>=MAX_TABLE_ROWS||self.row_count().saturating_add(1).saturating_mul(self.column_count())>MAX_TABLE_CELLS{return Err(TableError::InvalidDimensions);}
   if self.rows.iter().enumerate().any(|(r,row)|row.iter().enumerate().any(|(c,cell)|cell.row_span>1&&r<index&&r+cell.row_span as usize>index)){return Err(TableError::MergeConflict);}
-  self.rows.insert(index,vec![TableCell::default();self.column_count()]);self.row_heights.insert(index,24.0);if index<self.header_rows{self.header_rows+=1;}Ok(())
+  let columns=self.column_count();self.rows.insert(index,vec![TableCell::default();columns]);self.row_heights.insert(index,24.0);if index<self.header_rows{self.header_rows+=1;}Ok(())
  }
  pub fn remove_row(&mut self,index:usize)->Result<(),TableError>{
   if self.row_count()<=1||index>=self.row_count(){return Err(TableError::InvalidRange);}
   if self.rows[index].iter().any(|cell|cell.covered_by.is_some()||cell.row_span>1){return Err(TableError::MergeConflict);}
-  self.rows.remove(index);self.row_heights.remove(index);self.header_rows=self.header_rows.min(self.row_count());self.rebase_covered_rows(index);Ok(())
+  self.rows.remove(index);self.row_heights.remove(index);if index<self.header_rows{self.header_rows-=1;}self.header_rows=self.header_rows.min(self.row_count());self.rebase_covered_rows(index);Ok(())
  }
  fn rebase_covered_rows(&mut self,removed:usize){for row in &mut self.rows{for cell in row{if let Some((r,c))=cell.covered_by{if r>removed{cell.covered_by=Some((r-1,c));}}}}}
  pub fn insert_column(&mut self,index:usize)->Result<(),TableError>{
