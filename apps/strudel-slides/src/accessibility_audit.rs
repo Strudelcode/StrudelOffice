@@ -72,3 +72,22 @@ mod tests{
  #[test]fn missing_slide_title_is_reported(){let a=AccessibleItem{id:1,text:"Body",alternative_text:"",font_size_points:20.0,foreground:BLACK,background:WHITE,reading_order:0,is_title:false,is_image:false};assert!(audit(&[a]).unwrap().iter().any(|i|i.kind==IssueKind::MissingTitle));}
  #[test]fn invalid_font_size_is_rejected(){let a=AccessibleItem{id:1,text:"x",alternative_text:"",font_size_points:f32::NAN,foreground:BLACK,background:WHITE,reading_order:0,is_title:false,is_image:false};assert_eq!(audit(&[a]),Err(AuditError::InvalidFontSize));}
 }
+
+#[cfg(test)]
+mod presentation_adapter_tests{
+ use super::*;
+ use crate::presentation::{Slide,SlideObject,Rect};
+ #[test]fn audits_real_slide_objects_and_alt_text(){
+  let mut slide=Slide::blank(1);
+  slide.background="#FFFFFF".into();
+  slide.add_object(Rect{x:10.0,y:10.0,width:300.0,height:200.0},SlideObject::Image{source:"chart.png".into(),alt_text:String::new()}).unwrap();
+  slide.add_object(Rect{x:10.0,y:220.0,width:300.0,height:80.0},SlideObject::TextBox{text:"Summary".into(),font_size:11.0,bold:false,italic:false}).unwrap();
+  let issues=audit_slide(&slide).unwrap();
+  assert!(issues.iter().any(|issue|issue.kind==IssueKind::MissingAlternativeText&&issue.item_id==1));
+  assert!(issues.iter().any(|issue|issue.kind==IssueKind::SmallText&&issue.item_id==2));
+ }
+ #[test]fn malformed_background_falls_back_to_white(){
+  let mut slide=Slide::blank(2);slide.background="invalid".into();
+  assert!(audit_slide(&slide).is_ok());
+ }
+}
