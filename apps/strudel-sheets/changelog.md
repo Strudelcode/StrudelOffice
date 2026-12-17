@@ -123,3 +123,9 @@
 - Added Gregorian date validation and arithmetic, ISO date parsing, weekday/day-of-year helpers, Excel 1900 date serial conversion with explicit handling of the fictitious serial 60, and fractional-day time values.
 - Added DATE/TIME component helpers, YEAR/MONTH/DAY/HOUR/MINUTE/SECOND, EDATE/EOMONTH, WORKDAY/NETWORKDAYS and 30/360 day-count conventions.
 - This is a standalone bounded engine; formula AST registration and worksheet cell-format integration remain follow-up work. Tests are authored, not executed.
+
+
+## 2026-12-17 — Calendar formulas in the formula AST
+- Registered DATE/TIME component functions, YEAR/MONTH/DAY/HOUR/MINUTE/SECOND, EDATE/EOMONTH, WORKDAY/NETWORKDAYS, DAYS and DAYS360 in the formula evaluator.
+- Added optional bounded holiday-range support for WORKDAY and NETWORKDAYS and corrected DAYS argument ordering.
+- Tests are authored but not executed; date-formatted cell display and locale-aware parsing remain open.
