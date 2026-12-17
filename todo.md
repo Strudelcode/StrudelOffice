@@ -1,3 +1,9 @@
+## 2026-12-17 — Lookup formula integration
+- [x] Add numeric MATCH/XMATCH evaluation over bounded range resolver results.
+- [x] Support exact and approximate modes, reverse search and sorted binary search with sort-order validation.
+- [ ] Extend the formula resolver to typed scalar/range values before exposing text lookup and wildcard formulas.
+- [ ] Add end-to-end workbook formula tests for MATCH/XMATCH and cross-sheet ranges.
+
 ## 2026-12-17 — New editing engines
 - [x] Add a deterministic offline writing-quality analysis engine with anchored findings and hard resource limits.
 - [x] Add bounded spreadsheet lookup primitives for exact/approximate/binary search, XLOOKUP, VLOOKUP, HLOOKUP, INDEX and wildcard matching.
