@@ -25,13 +25,13 @@ impl DateTime{
  pub fn serial(self)->Result<f64,DateTimeError>{let day=date_to_serial(self.date)?;Ok(day+self.time.seconds()as f64/86400.0)}
  pub fn from_serial(serial:f64)->Result<Self,DateTimeError>{if !serial.is_finite()||serial<1.0||serial>MAX_DATE_SERIAL+0.999_999{return Err(DateTimeError::InvalidSerial);}let whole=serial.floor()as u32;let fraction=serial-whole as f64;let rounded=(fraction*86400.0).round() as u32;let (day,seconds)=if rounded>=86400{(whole.checked_add(1).ok_or(DateTimeError::Overflow)?,0)}else{(whole,rounded)};Ok(Self{date:serial_to_date(day)?,time:Time::new((seconds/3600)as u8,((seconds%3600)/60)as u8,(seconds%60)as u8)?})}
 }
-pub fn date_to_serial(date:Date)->Result<f64,DateTimeError>{Date::new(date.year,date.month,date.day)?;let days=days_from_civil(date.year,date.month,date.day)-days_from_civil(1899,12,31);Ok((days+if date> Date{year:1900,month:3,day:1}{1}else{0})as f64)}
+pub fn date_to_serial(date:Date)->Result<f64,DateTimeError>{Date::new(date.year,date.month,date.day)?;if date<Date{year:1900,month:1,day:1}{return Err(DateTimeError::InvalidDate);}let days=days_from_civil(date.year,date.month,date.day)-days_from_civil(1899,12,31);Ok((days+if date> Date{year:1900,month:3,day:1}{1}else{0})as f64)}
 pub fn serial_to_date(serial:u32)->Result<Date,DateTimeError>{if serial==0||serial>MAX_DATE_SERIAL as u32{return Err(DateTimeError::InvalidSerial);}if serial==60{return Err(DateTimeError::PhantomLeapDay);}let adjusted=if serial>60{serial as i64-1}else{serial as i64};let epoch=days_from_civil(1899,12,31);let(y,m,d)=civil_from_days(epoch+adjusted);Date::new(y,m,d)}
 pub fn days_in_month(year:i32,month:u8)->u8{match month{1|3|5|7|8|10|12=>31,4|6|9|11=>30,2=>if Date::is_leap_year(year){29}else{28},_=>0}}
 fn days_from_civil(y:i32,m:u8,d:u8)->i64{let y=y-(m<=2)as i32;let era=y.div_euclid(400);let yoe=y-era*400;let mp=m as i32+if m>2{-3}else{9};let doy=(153*mp+2)/5+d as i32-1;let doe=yoe*365+yoe/4-yoe/100+doy;era as i64*146097+doe as i64-719468}
 fn civil_from_days(z:i64)->(i32,u8,u8){let z=z+719468;let era=z.div_euclid(146097);let doe=z-era*146097;let yoe=(doe-doe/1460+doe/36524-doe/146096)/365;let y=yoe as i32+era as i32*400;let doy=doe-(365*yoe+yoe/4-yoe/100);let mp=(5*doy+2)/153;let d=(doy-(153*mp+2)/5+1)as u8;let m=(mp+if mp<10{3}else{-9})as u8; (y+(m<=2)as i32,m,d)}
 pub fn parse_iso_date(value:&str)->Result<Date,DateTimeError>{let mut p=value.split('-');let y=p.next().ok_or(DateTimeError::InvalidDate)?.parse().map_err(|_|DateTimeError::InvalidDate)?;let m=p.next().ok_or(DateTimeError::InvalidDate)?.parse().map_err(|_|DateTimeError::InvalidDate)?;let d=p.next().ok_or(DateTimeError::InvalidDate)?.parse().map_err(|_|DateTimeError::InvalidDate)?;if p.next().is_some(){return Err(DateTimeError::InvalidDate);}Date::new(y,m,d)}
-pub fn date(year:i32,month:i32,day:i32)->Result<Date,DateTimeError>{if !(-100_000..=100_000).contains(&month)||!(-100_000..=100_000).contains(&day){return Err(DateTimeError::InvalidArgument);}let base=Date::new(year.clamp(1,9999),1,1)?;let month_offset=month-1;let normalized=base.add_months(month_offset)?;normalized.add_days(day as i64-1)}
+pub fn date(year:i32,month:i32,day:i32)->Result<Date,DateTimeError>{if !(-100_000..=100_000).contains(&month)||!(-100_000..=100_000).contains(&day){return Err(DateTimeError::InvalidArgument);}if !(1..=9999).contains(&year){return Err(DateTimeError::InvalidArgument);}let base=Date::new(year,1,1)?;let month_offset=month-1;let normalized=base.add_months(month_offset)?;normalized.add_days(day as i64-1)}
 pub fn time(hour:i32,minute:i32,second:i32)->Result<f64,DateTimeError>{let total=hour as i64*3600+minute as i64*60+second as i64;Ok(total.rem_euclid(86400)as f64/86400.0)}
 pub fn year(serial:f64)->Result<i32,DateTimeError>{Ok(DateTime::from_serial(serial)?.date.year)}
 pub fn month(serial:f64)->Result<u8,DateTimeError>{Ok(DateTime::from_serial(serial)?.date.month)}
@@ -67,4 +67,9 @@ pub fn days360(start:Date,end:Date,european:bool)->i32{let d1=if european{start.
  #[test]fn weekday_supports_excel_return_conventions(){let serial=date_to_serial(Date::new(2024,1,1).unwrap()).unwrap();assert_eq!(weekday(serial,1).unwrap(),2);assert_eq!(weekday(serial,2).unwrap(),1);assert_eq!(weekday(serial,3).unwrap(),0);}
  #[test]fn iso_week_numbers_cross_year_boundaries(){let dec=date_to_serial(Date::new(2021,1,1).unwrap()).unwrap();let jan=date_to_serial(Date::new(2021,1,4).unwrap()).unwrap();assert_eq!(isoweeknum(dec).unwrap(),53);assert_eq!(isoweeknum(jan).unwrap(),1);}
  #[test]fn weeknum_supports_sunday_and_monday_starts(){let jan1=date_to_serial(Date::new(2024,1,1).unwrap()).unwrap();assert_eq!(weeknum(jan1,1).unwrap(),1);assert_eq!(weeknum(jan1,2).unwrap(),1);}
+}
+
+#[cfg(test)]mod serial_bounds_tests{
+ use super::*;
+ #[test]fn rejects_dates_outside_excel_serial_epoch(){assert_eq!(date_to_serial(Date::new(1899,12,31).unwrap()),Err(DateTimeError::InvalidDate));assert_eq!(date(10_000,1,1),Err(DateTimeError::InvalidArgument));}
 }
