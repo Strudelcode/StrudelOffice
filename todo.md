@@ -465,3 +465,12 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Register date/time functions in the StrudelSheets formula AST and integrate date number formats into cell rendering.
 - [ ] Wire Slides export plans to actual PNG/JPEG/SVG/PDF renderers and native export UI.
 - [ ] Execute all new unit tests with the pinned Rust toolchain; no Rust compiler or Cargo executable is available in this environment.
+
+
+## 2026-12-17 — Writing references and calendar formulas
+- [x] Add stable footnote/endnote anchors, numbering, section restarts and transactional edit rebasing.
+- [x] Add an offline bibliography catalog and style-aware APA/MLA/Chicago/IEEE citation output.
+- [x] Integrate core date/time, month-end, workday and day-count functions into the spreadsheet formula AST.
+- [ ] Connect footnotes/endnotes to the document layout engine, native file format and ribbon insertion UI.
+- [ ] Add bibliography source manager, citation insertion UI and editable bibliography fields.
+- [ ] Add date-aware cell formatting, locale parsing and full holiday calendar workflows in Sheets.
