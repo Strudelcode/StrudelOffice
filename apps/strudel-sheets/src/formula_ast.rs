@@ -127,10 +127,12 @@ impl FormulaExpr{
    let range=resolver.range(start,end)?;
    if range.is_empty(){return Err(FormulaAstError::Value);}
    if range.len()>crate::lookup_engine::MAX_LOOKUP_CELLS{return Err(FormulaAstError::CalculationLimit);}
-   let match_mode=if name=="MATCH"{if arguments.len()==3{arguments[2].evaluate_depth(resolver,depth+1)? as i32}else{1}}else if arguments.len()>=3{arguments[2].evaluate_depth(resolver,depth+1)? as i32}else{0};
-   let search_mode=if name=="XMATCH"&&arguments.len()==4{arguments[3].evaluate_depth(resolver,depth+1)? as i32}else{1};
+   let mode_value=if arguments.len()>=3{arguments[2].evaluate_depth(resolver,depth+1)?}else if name=="MATCH"{1.0}else{0.0};
+   let search_value=if name=="XMATCH"&&arguments.len()==4{arguments[3].evaluate_depth(resolver,depth+1)?}else{1.0};
+   if !mode_value.is_finite()||mode_value.fract()!=0.0||!search_value.is_finite()||search_value.fract()!=0.0{return Err(FormulaAstError::Value);}
+   let match_mode=mode_value as i32;
+   let search_mode=search_value as i32;
    let exact=match_mode==0;
-   let ascending=search_mode==2||search_mode==-2||name=="MATCH";
    if !matches!(match_mode,-1..=2)||!matches!(search_mode,-2..=2)||search_mode==0{return Err(FormulaAstError::Value);}
    if match_mode==2{return Err(FormulaAstError::Value);}
    let values:Vec<_>=range.iter().copied().map(crate::lookup_engine::Value::Number).collect();
@@ -143,7 +145,6 @@ impl FormulaExpr{
     crate::lookup_engine::LookupError::NonFinite=>FormulaAstError::InvalidNumber,
     _=>FormulaAstError::Value,
    })?;
-   let _=ascending;
    return Ok((index+1) as f64);
   }
   if name=="IF"{
@@ -221,7 +222,7 @@ impl FormulaExpr{
 }
 fn bool_number(value:bool)->f64{if value{1.0}else{0.0}}
 fn gcd(mut a:u64,mut b:u64)->u64{while b!=0{let r=a%b;a=b;b=r;}a}
-fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
+fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"MATCH"|"XMATCH"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
 #[cfg(test)]mod tests{
  use super::*;
  struct Resolver;impl FormulaResolver for Resolver{fn reference(&mut self,address:&str)->Result<f64,FormulaAstError>{match address{"A1"=>Ok(10.0),"B2"=>Ok(4.0),_=>Err(FormulaAstError::InvalidReference)}}fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{if start=="A1"&&end=="B2"{Ok(vec![10.0,4.0,2.0])}else{Err(FormulaAstError::InvalidReference)}}}
@@ -244,3 +245,16 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"
 }
 
 #[cfg(test)]mod extended_function_tests{use super::*;struct Empty;impl FormulaResolver for Empty{fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Ok(vec![])}}fn eval(source:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(source)?.evaluate(&mut Empty)}#[test]fn integer_rounding_functions(){assert_eq!(eval("=INT(-1.2)").unwrap(),-2.0);assert_eq!(eval("=TRUNC(-1.29,1)").unwrap(),-1.2);assert_eq!(eval("=EVEN(3)").unwrap(),4.0);assert_eq!(eval("=ODD(4)").unwrap(),5.0);}#[test]fn ceiling_and_floor_respect_significance(){assert_eq!(eval("=CEILING(12.1,5)").unwrap(),15.0);assert_eq!(eval("=FLOOR(12.9,5)").unwrap(),10.0);}#[test]fn combinatorics_are_bounded_and_deterministic(){assert_eq!(eval("=FACT(5)").unwrap(),120.0);assert_eq!(eval("=COMBIN(5,2)").unwrap(),10.0);assert_eq!(eval("=PERMUT(5,2)").unwrap(),20.0);assert_eq!(eval("=GCD(18,24,30)").unwrap(),6.0);assert_eq!(eval("=LCM(3,4,5)").unwrap(),60.0);}#[test]fn angle_and_hyperbolic_functions_work(){assert!((eval("=SIN(RADIANS(30))").unwrap()-0.5).abs()<1e-10);assert!((eval("=DEGREES(PI())").unwrap()-180.0).abs()<1e-10);assert!((eval("=TANH(0)").unwrap()).abs()<1e-12);}#[test]fn conditional_functions_short_circuit(){assert_eq!(eval("=IFERROR(1/0,42)").unwrap(),42.0);assert_eq!(eval("=IFNA(NA(),7)").unwrap(),7.0);assert_eq!(eval("=IFS(0,10,1,20)").unwrap(),20.0);assert_eq!(eval("=CHOOSE(2,10,20,30)").unwrap(),20.0);}#[test]fn known_functions_report_bad_arity(){assert_eq!(eval("=FACT(1,2)"),Err(FormulaAstError::InvalidArgumentCount));assert_eq!(eval("=GCD(1.2,2)"),Err(FormulaAstError::InvalidArgumentCount));}}
+
+#[cfg(test)]mod lookup_formula_tests{
+ use super::*;
+ struct LookupResolver;
+ impl FormulaResolver for LookupResolver{
+  fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+  fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Ok(vec![1.0,3.0,5.0,7.0])}
+ }
+ fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut LookupResolver)}
+ #[test]fn match_exact_and_approximate(){assert_eq!(eval("=MATCH(5,A1:B2,0)"),Ok(3.0));assert_eq!(eval("=MATCH(4,A1:B2,1)"),Ok(2.0));}
+ #[test]fn xmatch_reverse_and_binary_modes(){assert_eq!(eval("=XMATCH(3,A1:B2,0,-1)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,-1,2)"),Ok(2.0));}
+ #[test]fn lookup_rejects_bad_modes_and_missing_values(){assert_eq!(eval("=MATCH(4,A1:B2,0.5)"),Err(FormulaAstError::Value));assert_eq!(eval("=MATCH(99,A1:B2,0)"),Err(FormulaAstError::Value));}
+}
