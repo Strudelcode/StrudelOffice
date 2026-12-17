@@ -117,7 +117,38 @@ impl FormulaExpr{
   if value.is_finite(){Ok(value)}else{Err(FormulaAstError::InvalidNumber)}
  }
  fn evaluate_call<R:FormulaResolver>(&self,name:&str,arguments:&[FormulaExpr],resolver:&mut R,depth:usize)->Result<f64,FormulaAstError>{
-  if matches!(name,"COUNTIF"|"SUMIF"|"AVERAGEIF") {
+  if matches!(name,"COUNTIFS"|"SUMIFS"|"AVERAGEIFS") {
+   let valid=match name{
+    "COUNTIFS"=>arguments.len()>=2&&arguments.len()%2==0,
+    _=>arguments.len()>=3&&arguments.len()%2==1,
+   };
+   if !valid||arguments.len()>65{return Err(FormulaAstError::InvalidArgumentCount);}
+   let (sum_values,pair_start)=if name=="COUNTIFS"{(None,0)}else{
+    let Self::Range(start,end)=&arguments[0] else{return Err(FormulaAstError::Value)};
+    (Some(resolver.range(start,end)?),1)
+   };
+   let mut criteria_ranges=Vec::new();let mut criteria_values=Vec::new();
+   for pair in arguments[pair_start..].chunks_exact(2){
+    let Self::Range(start,end)=&pair[0] else{return Err(FormulaAstError::Value)};
+    criteria_ranges.push(resolver.range(start,end)?);
+    criteria_values.push(pair[1].evaluate_depth(resolver,depth+1)?);
+   }
+   let length=criteria_ranges.first().map(Vec::len).ok_or(FormulaAstError::InvalidArgumentCount)?;
+   if criteria_ranges.iter().any(|range|range.len()!=length)||sum_values.as_ref().is_some_and(|values|values.len()!=length){return Err(FormulaAstError::Value);}
+   let mut count=0usize;let mut total=0.0;
+   for index in 0..length{
+    if criteria_ranges.iter().zip(criteria_values.iter()).all(|(range,criterion)|range[index]==*criterion){
+     count+=1;if let Some(values)=&sum_values{total+=values[index];}
+    }
+   }
+   return match name{
+    "COUNTIFS"=>Ok(count as f64),
+    "SUMIFS"=>if total.is_finite(){Ok(total)}else{Err(FormulaAstError::InvalidNumber)},
+    _ if count>0=>{let average=total/count as f64;if average.is_finite(){Ok(average)}else{Err(FormulaAstError::InvalidNumber)}},
+    _=>Err(FormulaAstError::DivisionByZero),
+   };
+  }
+  if matches!(name,"COUNTIF"|"SUMIF"|"AVERAGEIF"|"COUNTIFS"|"SUMIFS"|"AVERAGEIFS") {
    let valid=if name=="COUNTIF"{arguments.len()==2}else{(2..=3).contains(&arguments.len())};
    if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
    let Self::Range(criteria_start,criteria_end)=&arguments[0] else{return Err(FormulaAstError::Value)};
@@ -292,4 +323,16 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"
  fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut Data)}
  #[test]fn countif_sumif_averageif_use_bounded_ranges(){assert_eq!(eval("=COUNTIF(A1:A3,2)"),Ok(2.0));assert_eq!(eval("=SUMIF(A1:A3,2,B1:B3)"),Ok(60.0));assert_eq!(eval("=AVERAGEIF(A1:A3,2,B1:B3)"),Ok(30.0));}
  #[test]fn averageif_rejects_empty_match_set(){assert_eq!(eval("=AVERAGEIF(A1:A3,9)"),Err(FormulaAstError::DivisionByZero));}
+}
+
+
+#[cfg(test)]mod multi_criteria_aggregate_tests{
+ use super::*;
+ struct Data;impl FormulaResolver for Data{
+  fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+  fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{match(start,end){("A1","A3")=>Ok(vec![1.0,2.0,2.0]),("B1","B3")=>Ok(vec![10.0,20.0,40.0]),("C1","C3")=>Ok(vec![0.0,1.0,1.0]),_=>Err(FormulaAstError::InvalidReference)}}
+ }
+ fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut Data)}
+ #[test]fn multi_criteria_aggregates_match_all_pairs(){assert_eq!(eval("=COUNTIFS(A1:A3,2,C1:C3,1)"),Ok(2.0));assert_eq!(eval("=SUMIFS(B1:B3,A1:A3,2,C1:C3,1)"),Ok(60.0));assert_eq!(eval("=AVERAGEIFS(B1:B3,A1:A3,2,C1:C3,1)"),Ok(30.0));}
+ #[test]fn multi_criteria_rejects_mismatched_ranges(){assert_eq!(eval("=COUNTIFS(A1:A3,2,A1:A2,1)"),Err(FormulaAstError::Value));}
 }
