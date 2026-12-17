@@ -39,7 +39,7 @@ impl Bibliography{
   let mut ids:Vec<u64>=self.sources.keys().copied().collect();
   if style==CitationStyle::Ieee{ids=self.citation_order.clone();for id in self.sources.keys(){if !ids.contains(id){ids.push(*id);}}}
   else{ids.sort_by(|a,b|sort_key(&self.sources[a]).cmp(&sort_key(&self.sources[b])));}
-  ids.into_iter().filter_map(|id|self.sources.get(&id).map(|s|(id,render_entry(s,style)))).collect()
+  ids.into_iter().enumerate().filter_map(|(index,id)|self.sources.get(&id).map(|s|{let entry=render_entry(s,style);(id,if style==CitationStyle::Ieee{format!(\"[{}] {}\",index+1,entry)}else{entry})})).collect()
  }
  pub fn validate(&self)->Result<(),BibliographyError>{if self.sources.len()>MAX_SOURCES{return Err(BibliographyError::TooManySources);}for source in self.sources.values(){validate_source(source)?;}if self.citation_order.iter().any(|id|!self.sources.contains_key(id)){return Err(BibliographyError::MissingSource);}Ok(())}
 }
@@ -104,4 +104,9 @@ fn render_entry(s:&Source,style:CitationStyle)->String{
  use super::*;
  #[test]fn failed_citations_do_not_change_ieee_order(){let mut b=Bibliography::default();let mut source=Source{id:0,kind:SourceKind::Book,title:"A".into(),authors:vec![],year:Some(2026),container:None,publisher:None,volume:None,issue:None,pages:None,doi:None,url:None,accessed:None};let id=b.add(source.clone()).unwrap();let bad=Citation{source_ids:vec![id,999],prefix:String::new(),locator:None,suffix:String::new()};assert_eq!(b.cite_with_style(&bad,CitationStyle::Ieee),Err(BibliographyError::MissingSource));let good=Citation{source_ids:vec![id],prefix:String::new(),locator:None,suffix:String::new()};assert_eq!(b.cite_with_style(&good,CitationStyle::Ieee).unwrap(),"[1]");source.id=0;}
  #[test]fn duplicate_ids_in_one_citation_are_rejected(){let mut b=Bibliography::default();let s=Source{id:0,kind:SourceKind::Book,title:"A".into(),authors:vec![],year:None,container:None,publisher:None,volume:None,issue:None,pages:None,doi:None,url:None,accessed:None};let id=b.add(s).unwrap();let c=Citation{source_ids:vec![id,id],prefix:String::new(),locator:None,suffix:String::new()};assert_eq!(b.cite(&c),Err(BibliographyError::InvalidCitation));}
+}
+
+#[cfg(test)]mod ieee_bibliography_number_tests{
+ use super::*;
+ #[test]fn ieee_entries_are_numbered_in_citation_order(){let mut b=Bibliography::default();let source=|title:&str|Source{id:0,kind:SourceKind::Book,title:title.into(),authors:vec![],year:Some(2026),container:None,publisher:None,volume:None,issue:None,pages:None,doi:None,url:None,accessed:None};let a=b.add(source("A")).unwrap();let z=b.add(source("Z")).unwrap();b.cite_with_style(&Citation{source_ids:vec![z],prefix:String::new(),locator:None,suffix:String::new()},CitationStyle::Ieee).unwrap();b.cite_with_style(&Citation{source_ids:vec![a],prefix:String::new(),locator:None,suffix:String::new()},CitationStyle::Ieee).unwrap();let entries=b.render_bibliography(CitationStyle::Ieee);assert_eq!(entries[0].0,z);assert!(entries[0].1.starts_with("[1] "));assert!(entries[1].1.starts_with("[2] "));}
 }
