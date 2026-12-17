@@ -39,7 +39,7 @@ impl Bibliography{
   let mut ids:Vec<u64>=self.sources.keys().copied().collect();
   if style==CitationStyle::Ieee{ids=self.citation_order.clone();for id in self.sources.keys(){if !ids.contains(id){ids.push(*id);}}}
   else{ids.sort_by(|a,b|sort_key(&self.sources[a]).cmp(&sort_key(&self.sources[b])));}
-  ids.into_iter().enumerate().filter_map(|(index,id)|self.sources.get(&id).map(|s|{let entry=render_entry(s,style);(id,if style==CitationStyle::Ieee{format!(\"[{}] {}\",index+1,entry)}else{entry})})).collect()
+  ids.into_iter().enumerate().filter_map(|(index,id)|self.sources.get(&id).map(|s|{let entry=render_entry(s,style);(id,if style==CitationStyle::Ieee{format!("[{}] {}",index+1,entry)}else{entry})})).collect()
  }
  pub fn validate(&self)->Result<(),BibliographyError>{if self.sources.len()>MAX_SOURCES{return Err(BibliographyError::TooManySources);}for source in self.sources.values(){validate_source(source)?;}if self.citation_order.iter().any(|id|!self.sources.contains_key(id)){return Err(BibliographyError::MissingSource);}Ok(())}
 }
