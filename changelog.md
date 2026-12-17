@@ -1,3 +1,8 @@
+## 2026-12-17
+- Added StrudelText's bounded offline writing-quality diagnostics with UTF-8 anchored findings.
+- Added StrudelSheets lookup primitives (XLOOKUP/VLOOKUP/HLOOKUP/INDEX, approximate and binary search, bounded wildcard matching); formula parser integration remains open.
+- Added StrudelSlides WCAG contrast and accessibility audit primitives; live editor integration remains open.
+
 ## 2026-12-16
 - Added a per-cell validation editor to StrudelSheets and enforce its active session rules for direct edits and TSV paste.
 ## 2026-12-16
