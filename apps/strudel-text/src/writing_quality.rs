@@ -32,6 +32,10 @@ fn word_ranges(text:&str,base:usize)->Vec<(Range<usize>,&str)>{
 }
 fn analyze_sentence(text:&str,offset:usize,limit:usize,out:&mut Vec<Finding>){
     let trimmed=text.trim();if trimmed.is_empty(){return;}
+    if text.len()>MAX_SENTENCE_CHARS {
+        push(out,Finding{kind:FindingKind::LongSentence,severity:Severity.Warning,range:offset..offset+text.len(),message:"Sentence exceeds the 4,000-byte analysis window; consider splitting it.".into(),suggestion:None});
+        return;
+    }
     let words=word_ranges(trimmed,offset+(text.len()-text.trim_start().len()));
     if words.len()>limit{
         push(out,Finding{kind:FindingKind::LongSentence,severity:Severity.Suggestion,range:offset..offset+text.len(),message:format!("This sentence contains {} words; consider splitting it.",words.len()),suggestion:None});
@@ -70,7 +74,7 @@ pub fn analyze(text:&str,options:AnalysisOptions)->Result<Vec<Finding>,AnalysisE
             let start=paragraph_offset+(content.len()-trimmed.len());
             if heading.is_empty(){push(&mut findings,Finding{kind:FindingKind::EmptyHeading,severity:Severity.Warning,range:start..paragraph_offset+content.len(),message:"Heading has no text.".into(),suggestion:None});}
             else if heading.ends_with('.')||heading.ends_with('!')||heading.ends_with('?'){
-                push(&mut findings,Finding{kind:FindingKind::HeadingPunctuation,severity:Severity.Info,range:start..paragraph_offset+content.len(),message:"Headings usually do not need terminal punctuation.".into(),suggestion:Some(heading.trim_end_matches(['.','!','?']).to_owned())});
+                push(&mut findings,Finding{kind:FindingKind::HeadingPunctuation,severity:Severity.Info,range:start..paragraph_offset+content.len(),message:"Headings usually do not need terminal punctuation.".into(),suggestion:Some(heading.trim_end_matches(|character| matches!(character, '.'|'!'|'?')).to_owned())});
             }
         }
         let mut sentence_start=0usize;
