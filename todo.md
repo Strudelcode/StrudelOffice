@@ -476,3 +476,13 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Add date-aware cell formatting, locale parsing and full holiday calendar workflows in Sheets.
 
 - [ ] Integrate structured document tables into the Text ribbon, editor selection, pagination and native document serialization.
+
+
+## 2026-12-17 — Application foundations
+- [x] Add workbook validation registry, batch/paste diagnostics and structural range rebasing.
+- [x] Add workbook/sheet protection policies, editable ranges and bounded audit events.
+- [x] Add a renderer-neutral document-table pagination and layout engine.
+- [x] Add reusable slide masters, theme inheritance and placeholder assignment models.
+- [ ] Connect workbook validation and protection to the Sheets editor, file persistence and import/paste transactions.
+- [ ] Connect table layout to the Text pagination/editor pipeline and native format.
+- [ ] Connect master layouts to Slides master view, editor UI and native presentation persistence.
