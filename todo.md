@@ -1,3 +1,9 @@
+## 2026-12-17 — Compiled formula resolver
+- [x] Add an explicit compiled-AST worksheet evaluation API backed by actual cell/range resolution.
+- [x] Bound range expansion and reject text in numeric formula contexts.
+- [ ] Differential-test the compiled evaluator against the legacy evaluator over a representative workbook corpus.
+- [ ] Migrate the live grid to compiled evaluation only after formula compatibility and cache behavior are verified.
+
 ## 2026-12-17 — Live accessibility review
 - [x] Add an active-slide accessibility report window with object-specific findings and re-run action.
 - [ ] Add object selection/navigation from each report item and persist user-reviewed dismissals.
