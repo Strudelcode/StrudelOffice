@@ -1,3 +1,7 @@
+## 2026-12-17 — Conditional aggregate formulas
+- Added bounded numeric COUNTIF, SUMIF and AVERAGEIF evaluation over resolver-provided ranges, including optional sum ranges and shape validation.
+- Empty AVERAGEIF match sets return a calculation error rather than NaN; result finiteness is checked.
+
 ## 2026-12-17 — Compiled AST worksheet entry point
 - Added `Worksheet::value_compiled` to evaluate the bounded tokenized formula AST against real worksheet cells and ranges.
 - Added a worksheet-backed resolver with bounded range expansion, numeric type checks and error mapping; the legacy evaluator remains the default until differential compatibility coverage is complete.
