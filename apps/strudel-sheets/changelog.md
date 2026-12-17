@@ -129,3 +129,9 @@
 - Registered DATE/TIME component functions, YEAR/MONTH/DAY/HOUR/MINUTE/SECOND, EDATE/EOMONTH, WORKDAY/NETWORKDAYS, DAYS and DAYS360 in the formula evaluator.
 - Added optional bounded holiday-range support for WORKDAY and NETWORKDAYS and corrected DAYS argument ordering.
 - Tests are authored but not executed; date-formatted cell display and locale-aware parsing remain open.
+
+
+## 2026-12-17 — Validation registry and workbook protection
+- Added a workbook-level validation registry with bounded ranges, per-cell validation, reject/warn/allow actions, batch diagnostics, paste validation and atomic range shifts.
+- Added local workbook/sheet protection policy, access levels, editable ranges, locked-cell exceptions and audit events. This is not file encryption.
+- Added focused tests; they are authored but not executed.
