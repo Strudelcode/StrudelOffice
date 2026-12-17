@@ -137,7 +137,7 @@ impl FormulaExpr{
    if match_mode==2{return Err(FormulaAstError::Value);}
    let values:Vec<_>=range.iter().copied().map(crate::lookup_engine::Value::Number).collect();
    let key=crate::lookup_engine::Value::Number(needle);
-   let mode=if exact{crate::lookup_engine::MatchMode::Exact}else if match_mode==1{crate::lookup_engine::MatchMode::NextSmaller}else{crate::lookup_engine::MatchMode::NextLarger};
+   let mode=if exact{crate::lookup_engine::MatchMode::Exact}else if (name=="MATCH"&&match_mode==1)||(name=="XMATCH"&&match_mode==-1){crate::lookup_engine::MatchMode::NextSmaller}else{crate::lookup_engine::MatchMode::NextLarger};
    let search=match search_mode{ -1=>crate::lookup_engine::SearchMode::LastToFirst,2=>crate::lookup_engine::SearchMode::BinaryAscending,-2=>crate::lookup_engine::SearchMode::BinaryDescending,_=>crate::lookup_engine::SearchMode::FirstToLast};
    let index=crate::lookup_engine::find(&key,&values,mode,search,false).map_err(|error|match error{
     crate::lookup_engine::LookupError::NotFound|crate::lookup_engine::LookupError::Empty=>FormulaAstError::Value,
@@ -255,6 +255,6 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"
  }
  fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut LookupResolver)}
  #[test]fn match_exact_and_approximate(){assert_eq!(eval("=MATCH(5,A1:B2,0)"),Ok(3.0));assert_eq!(eval("=MATCH(4,A1:B2,1)"),Ok(2.0));}
- #[test]fn xmatch_reverse_and_binary_modes(){assert_eq!(eval("=XMATCH(3,A1:B2,0,-1)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,-1,2)"),Ok(2.0));}
+ #[test]fn xmatch_reverse_and_binary_modes(){assert_eq!(eval("=XMATCH(3,A1:B2,0,-1)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,-1,2)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,1,2)"),Ok(3.0));}
  #[test]fn lookup_rejects_bad_modes_and_missing_values(){assert_eq!(eval("=MATCH(4,A1:B2,0.5)"),Err(FormulaAstError::Value));assert_eq!(eval("=MATCH(99,A1:B2,0)"),Err(FormulaAstError::Value));}
 }
