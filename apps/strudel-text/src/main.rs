@@ -19,6 +19,7 @@ pub mod style_system;
 pub mod merge_fields;
 pub mod templates;
 pub mod writing_quality;
+pub mod document_insights;
 
 #[cfg(test)]
 mod merge_fields_matrix;
