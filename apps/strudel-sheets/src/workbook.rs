@@ -224,6 +224,23 @@ impl Worksheet {
         self.evaluate_cell(key, &mut HashSet::new())
     }
 
+    /// Evaluates a formula through the bounded tokenized AST. This explicit entry
+    /// point allows migration and differential tests without silently changing the
+    /// legacy evaluator's behavior for existing workbooks.
+    pub fn value_compiled(&self, address: &str) -> Result<CellValue, FormulaError> {
+        let key = parse_cell_coord(address)?;
+        let Some(cell) = self.cells.get(&key) else { return Ok(CellValue::Number(0.0)); };
+        match &cell.input {
+            CellInput::Formula(source) => {
+                let expression = crate::formula_ast::FormulaExpr::parse(source)
+                    .map_err(map_ast_error)?;
+                let mut resolver = AstWorksheetResolver { worksheet: self, visiting: HashSet::new() };
+                expression.evaluate(&mut resolver).map(CellValue::Number).map_err(map_ast_error)
+            }
+            _ => self.evaluate_cell(key, &mut HashSet::new()),
+        }
+    }
+
     pub fn cells(&self) -> &BTreeMap<CellCoord, Cell> { &self.cells }
     pub fn format(&self, address: &str) -> Result<CellFormat, FormulaError> {
         let key = parse_cell_coord(address)?;
@@ -1317,6 +1334,55 @@ fn shift_formula_rows(formula: &str, delta: i64) -> Result<String, FormulaError>
         }
     }
     Ok(output)
+}
+
+
+fn map_ast_error(error: crate::formula_ast::FormulaAstError) -> FormulaError {
+    use crate::formula_ast::FormulaAstError as Ast;
+    match error {
+        Ast::InvalidReference => FormulaError::InvalidReference,
+        Ast::DivisionByZero => FormulaError::DivisionByZero,
+        Ast::InvalidNumber => FormulaError::InvalidNumber,
+        Ast::CalculationLimit | Ast::TooManyTokens | Ast::TooLong => FormulaError::CalculationLimit,
+        Ast::Value => FormulaError::Value,
+        Ast::Empty | Ast::InvalidToken | Ast::InvalidSyntax | Ast::UnknownFunction | Ast::InvalidArgumentCount => FormulaError::InvalidFormula,
+    }
+}
+
+struct AstWorksheetResolver<'a> {
+    worksheet: &'a Worksheet,
+    visiting: HashSet<CellCoord>,
+}
+impl crate::formula_ast::FormulaResolver for AstWorksheetResolver<'_> {
+    fn reference(&mut self, address: &str) -> Result<f64, crate::formula_ast::FormulaAstError> {
+        let key = parse_cell_coord(address).map_err(|_| crate::formula_ast::FormulaAstError::InvalidReference)?;
+        match self.worksheet.evaluate_cell(key, &mut self.visiting).map_err(|error| match error {
+            FormulaError::InvalidReference => crate::formula_ast::FormulaAstError::InvalidReference,
+            FormulaError::DivisionByZero => crate::formula_ast::FormulaAstError::DivisionByZero,
+            FormulaError::InvalidNumber => crate::formula_ast::FormulaAstError::InvalidNumber,
+            FormulaError::CalculationLimit | FormulaError::CircularReference => crate::formula_ast::FormulaAstError::CalculationLimit,
+            _ => crate::formula_ast::FormulaAstError::Value,
+        })? {
+            CellValue::Number(value) => Ok(value),
+            CellValue::Text(_) => Err(crate::formula_ast::FormulaAstError::Value),
+        }
+    }
+
+    fn range(&mut self, start: &str, end: &str) -> Result<Vec<f64>, crate::formula_ast::FormulaAstError> {
+        let first = parse_cell_coord(start).map_err(|_| crate::formula_ast::FormulaAstError::InvalidReference)?;
+        let last = parse_cell_coord(end).map_err(|_| crate::formula_ast::FormulaAstError::InvalidReference)?;
+        let rows = first.row.abs_diff(last.row) as usize + 1;
+        let columns = first.column.abs_diff(last.column) as usize + 1;
+        let count = rows.checked_mul(columns).filter(|count| *count <= 10_000)
+            .ok_or(crate::formula_ast::FormulaAstError::CalculationLimit)?;
+        let mut values = Vec::with_capacity(count);
+        for row in first.row.min(last.row)..=first.row.max(last.row) {
+            for column in first.column.min(last.column)..=first.column.max(last.column) {
+                values.push(self.reference(&cell_address(row, column))?);
+            }
+        }
+        Ok(values)
+    }
 }
 
 fn default_graph_complete() -> FlagCell<bool> { FlagCell::new(true) }
