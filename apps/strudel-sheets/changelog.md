@@ -1,3 +1,8 @@
+## 2026-12-17 — Compiled AST worksheet entry point
+- Added `Worksheet::value_compiled` to evaluate the bounded tokenized formula AST against real worksheet cells and ranges.
+- Added a worksheet-backed resolver with bounded range expansion, numeric type checks and error mapping; the legacy evaluator remains the default until differential compatibility coverage is complete.
+- Added workbook-level tests for SUM over a range, MATCH/XMATCH, text-range rejection and parity on a basic arithmetic formula. Tests are authored, not executed.
+
 ## 2026-12-17 — Formula lookup integration
 - Added numeric MATCH and XMATCH formula evaluation over resolver-provided ranges, including exact/approximate matching, reverse search and verified binary modes.
 - Corrected next-larger linear lookup to return the nearest qualifying forward result. Text wildcard matching remains available in the standalone lookup engine but is not yet exposed by the numeric-only formula resolver.
