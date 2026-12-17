@@ -20,6 +20,7 @@ pub mod import_pipeline;
 pub mod lookup_engine;
 pub mod calc_scheduler;
 pub mod dependency_graph;
+pub mod date_time;
 
 #[cfg(test)]
 mod dependency_graph_matrix;
