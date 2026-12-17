@@ -90,3 +90,5 @@
 - Added validated PNG/JPEG/SVG/PDF/web-presentation export profiles, page-range planning, output dimension calculation and pixel/estimated-byte budgets.
 - Added per-slide export audits for text/vector/raster counts, missing image alt text and objects extending far beyond slide bounds.
 - The preflight engine is registered but not yet wired to native export dialogs or renderers. Tests are authored, not executed.
+
+- Integrated the export preflight panel into the Slides toolbar with format, quality, scale, background, notes and slide-range controls plus pixel/size estimates. It intentionally does not claim to render or write export files.
