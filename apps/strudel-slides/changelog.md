@@ -92,3 +92,9 @@
 - The preflight engine is registered but not yet wired to native export dialogs or renderers. Tests are authored, not executed.
 
 - Integrated the export preflight panel into the Slides toolbar with format, quality, scale, background, notes and slide-range controls plus pixel/size estimates. It intentionally does not claim to render or write export files.
+
+
+## 2026-12-17 — Reusable slide masters
+- Added reusable master definitions, theme colors/fonts, placeholder styles, parent inheritance, slide assignments and placeholder compatibility checks.
+- Master replacement validates inheritance transactionally so a failed cycle update cannot corrupt the registry.
+- The master model is not yet connected to the live slide editor's master-view UI or native presentation persistence.
