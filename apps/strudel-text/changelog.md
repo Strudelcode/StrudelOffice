@@ -1,3 +1,7 @@
+## 2026-12-17 — Document insights panel
+- Added bounded offline document analytics for word/character counts, unique terms, paragraphs, sentences, sentence length, reading/speaking estimates, headings, lists, links and frequent words.
+- Integrated the statistics report into the Review ribbon with refresh support and explicit size-limit errors. Analysis never changes document text.
+
 ## 2026-12-17 — Offline writing-quality diagnostics
 - Added deterministic, non-destructive writing checks for repeated words, long sentences, punctuation, heading conventions, spacing and common passive-voice hints.
 - Findings carry UTF-8 byte ranges for editor selection; analysis has strict document, finding and sentence limits and never rewrites content.
