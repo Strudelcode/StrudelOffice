@@ -13,6 +13,7 @@ pub mod statistics;
 pub mod table;
 pub mod what_if;
 pub mod validation;
+pub mod validation_registry;
 pub mod workbook;
 pub mod query_engine;
 pub mod scenario_engine;
