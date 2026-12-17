@@ -1,3 +1,7 @@
+## 2026-12-17 — Multi-criteria aggregate formulas
+- Added bounded COUNTIFS, SUMIFS and AVERAGEIFS with up to 32 criteria pairs, per-range shape checks and finite-result validation.
+- Criteria ranges are evaluated through the worksheet resolver and compared numerically without materializing a second workbook copy.
+
 ## 2026-12-17 — Conditional aggregate formulas
 - Added bounded numeric COUNTIF, SUMIF and AVERAGEIF evaluation over resolver-provided ranges, including optional sum ranges and shape validation.
 - Empty AVERAGEIF match sets return a calculation error rather than NaN; result finiteness is checked.
