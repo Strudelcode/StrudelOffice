@@ -87,7 +87,7 @@ impl SectionMap {
     pub fn apply_edit(&mut self,edited:Range<usize>,inserted_bytes:usize)->Result<(),SectionError>{
         if edited.start>edited.end||edited.end-edited.start>MAX_SECTION_GAP{return Err(SectionError::InvalidRange);}
         let removed=edited.end-edited.start;let delta=inserted_bytes as i128-removed as i128;
-        for section in &mut self.sections{
+        let mut staged=self.sections.clone();\n        for section in &mut staged{
             if section.range.start>=edited.end{section.range.start=shift(section.range.start,delta)?;}
             else if section.range.start>edited.start{return Err(SectionError::Overlap);}
             if section.range.end>=edited.end{section.range.end=shift(section.range.end,delta)?;}
