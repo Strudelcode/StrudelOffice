@@ -21,6 +21,8 @@ pub mod templates;
 pub mod writing_quality;
 pub mod document_insights;
 pub mod document_sections;
+pub mod footnotes;
+pub mod bibliography;
 
 #[cfg(test)]
 mod merge_fields_matrix;
