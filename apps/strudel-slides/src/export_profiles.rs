@@ -41,6 +41,6 @@ pub fn audit_export(presentation:&Presentation,slide_index:usize)->Result<SlideE
  #[test]fn plans_all_slides_with_scaled_dimensions(){let p=deck();let plan=ExportProfile{scale:2.0,..ExportProfile::default()}.plan(&p,0,None).unwrap();assert_eq!(plan.pages[0].width,2560);assert_eq!(plan.pages[0].height,1440);}
  #[test]fn rejects_transparent_jpeg_and_notes_in_raster_images(){let p=deck();assert_eq!(ExportProfile{format:ExportFormat::Jpeg,transparent_background:true,..ExportProfile::default()}.plan(&p,0,None),Err(ExportError::UnsupportedOption));assert_eq!(ExportProfile{include_notes:true,..ExportProfile::default()}.plan(&p,0,None),Err(ExportError::UnsupportedOption));}
  #[test]fn selection_range_is_validated(){let p=deck();assert_eq!(ExportProfile{range:PageRange::Selection{first:1,last:9},..ExportProfile::default()}.plan(&p,0,None),Err(ExportError::InvalidRange));}
- #[test]fn pixel_budget_prevents_huge_exports(){let p=deck();assert_eq!(ExportProfile{scale:8.0,..ExportProfile::default()}.plan(&p,0,None),Err(ExportError::ResourceLimit));}
+ #[test]fn pixel_budget_prevents_huge_exports(){let mut p=deck();p.page_size=crate::presentation::Size{width:10_000.0,height:10_000.0};assert_eq!(ExportProfile{scale:8.0,..ExportProfile::default()}.plan(&p,0,None),Err(ExportError::ResourceLimit));}
  #[test]fn audits_alt_text_and_object_categories(){let p=deck();let audit=audit_export(&p,0).unwrap();assert_eq!(audit.object_count,2);assert_eq!(audit.missing_alt_text,1);assert_eq!(audit.text_objects,1);}
 }
