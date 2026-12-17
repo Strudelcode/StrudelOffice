@@ -1,4 +1,5 @@
 pub mod accessibility;
+pub mod accessibility_audit;
 pub mod layout_engine;
 
 #[cfg(test)]
