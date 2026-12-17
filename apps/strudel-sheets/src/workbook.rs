@@ -1378,7 +1378,7 @@ impl crate::formula_ast::FormulaResolver for AstWorksheetResolver<'_> {
         let mut values = Vec::with_capacity(count);
         for row in first.row.min(last.row)..=first.row.max(last.row) {
             for column in first.column.min(last.column)..=first.column.max(last.column) {
-                values.push(self.reference(&cell_address(row, column))?);
+                values.push(self.reference(&format!("{}{}", column_label(column), row))?);
             }
         }
         Ok(values)
