@@ -69,7 +69,7 @@ pub fn find(needle: &Value<'_>, values: &[Value<'_>], mode: MatchMode, search: S
             if equal(needle,&values[i],sensitive)? { return Ok(i); }
             if mode != MatchMode::Exact {
                 let order = compare(&values[i],needle)?;
-                if (mode == MatchMode::NextSmaller && order == Ordering::Less) || (mode == MatchMode::NextLarger && order == Ordering::Greater) { candidate=Some(i); }
+                if (mode == MatchMode::NextSmaller && order == Ordering::Less) { candidate=Some(i); } else if mode == MatchMode::NextLarger && order == Ordering::Greater && candidate.is_none() { candidate=Some(i); }
             }
         }
         return candidate.ok_or(LookupError::NotFound);
@@ -152,6 +152,7 @@ mod tests{
  use super::*;
  fn texts<'a>(s:&'a [&'a str])->Vec<Value<'a>>{s.iter().map(|x|Value::Text(x)).collect()}
  #[test]fn exact_and_reverse_duplicate(){let v=texts(&["A","B","A"]);assert_eq!(find(&Value::Text("a"),&v,MatchMode::Exact,SearchMode::LastToFirst,false),Ok(2));}
+ #[test]fn next_larger_selects_nearest_forward_candidate(){let v=vec![Value::Number(1.0),Value::Number(5.0),Value::Number(9.0)];assert_eq!(find(&Value::Number(4.0),&v,MatchMode::NextLarger,SearchMode::FirstToLast,false),Ok(1));}
  #[test]fn binary_modes_validate_order(){let v=vec![Value::Number(1.0),Value::Number(4.0),Value::Number(9.0)];assert_eq!(find(&Value::Number(5.0),&v,MatchMode::NextSmaller,SearchMode::BinaryAscending,false),Ok(1));let bad=vec![Value::Number(4.0),Value::Number(1.0)];assert_eq!(find(&Value::Number(2.0),&bad,MatchMode::Exact,SearchMode::BinaryAscending,false),Err(LookupError::Unsorted));}
  #[test]fn xlookup_returns_borrowed_result(){let k=texts(&["id","name"]);let v=texts(&["7","Ada"]);assert_eq!(xlookup(&Value::Text("name"),&k,&v,MatchMode::Exact,SearchMode::FirstToLast,false),Ok(&v[1]));}
  #[test]fn v_and_h_lookup(){let t=vec![texts(&["ID","Name"]),texts(&["1","Ada"]),texts(&["2","Linus"])];assert_eq!(vlookup(&Value::Text("2"),&t,2,false),Ok(&t[2][1]));assert_eq!(hlookup(&Value::Text("Name"),&t,2,false),Ok(&t[1][1]));}
