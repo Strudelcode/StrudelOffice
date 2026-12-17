@@ -49,8 +49,8 @@ impl std::fmt::Display for RegistryError{fn fmt(&self,f:&mut std::fmt::Formatter
 impl std::error::Error for RegistryError{}
 #[derive(Debug,Clone,PartialEq,Eq)]pub enum ValidationDecision{Accept,Reject,Warn,AllowWithWarning}
 #[derive(Debug,Clone,PartialEq)]pub struct CellDiagnostic{pub cell:CellCoord,pub entry_id:u64,pub decision:ValidationDecision,pub outcome:ValidationOutcome,pub message:String}
-#[derive(Debug,Clone,PartialEq)]pub struct BatchReport{pub checked:usize,pub rejected:usize,pub warned:usize,pub diagnostics:Vec<CellDiagnostic>,pub truncated:bool}
-impl BatchReport{fn new()->Self{Self{checked:0,rejected:0,warned:0,diagnostics:Vec::new(),truncated:false}}}
+#[derive(Debug,Clone,PartialEq)]pub struct BatchReport{pub checked:usize,pub rejected:usize,pub warned:usize,pub blocked:bool,pub diagnostics:Vec<CellDiagnostic>,pub truncated:bool}
+impl BatchReport{fn new()->Self{Self{checked:0,rejected:0,warned:0,blocked:false,diagnostics:Vec::new(),truncated:false}}}
 #[derive(Debug,Clone,PartialEq,Default)]pub struct ValidationRegistry{entries:BTreeMap<u64,ValidationEntry>,next_id:u64}
 impl ValidationRegistry{
  pub fn len(&self)->usize{self.entries.len()}pub fn is_empty(&self)->bool{self.entries.is_empty()}pub fn entries(&self)->impl Iterator<Item=&ValidationEntry>{self.entries.values()}
@@ -120,7 +120,8 @@ if cells>MAX_VALIDATION_CELLS{return Err(RegistryError::ResourceLimit);
 for(r,row)in rows.iter().enumerate(){for(c,value)in row.iter().enumerate(){let cell=CellCoord{row:top_left.row.checked_add(r as u32).ok_or(RegistryError::InvalidRange)?,column:top_left.column.checked_add(c as u32).ok_or(RegistryError::InvalidRange)?};
 if let Some(result)=self.validate_value(sheet_index,cell,value){report.checked+=1;
 match result.decision{ValidationDecision::Reject=>report.rejected+=1,ValidationDecision::Warn|ValidationDecision::AllowWithWarning=>report.warned+=1,ValidationDecision::Accept=>{}}if result.decision!=ValidationDecision::Accept&&report.diagnostics.len()<MAX_VALIDATION_DIAGNOSTICS{report.diagnostics.push(result);
-}}}}if strict&&report.rejected>0{Ok(report)}else{Ok(report)}}
+}}}}report.blocked=strict&&report.rejected>0;
+Ok(report)}
  pub fn validate_unique_ids(&self)->Result<(),RegistryError>{let ids=self.entries.keys().copied().collect::<BTreeSet<_>>();
 if ids.len()!=self.entries.len(){Err(RegistryError::DuplicateId)}else{Ok(())}}
 }
