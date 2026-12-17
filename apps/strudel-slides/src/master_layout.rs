@@ -23,7 +23,7 @@ pub struct MasterElementId(pub u64);
 pub enum PlaceholderKind{Title,Subtitle,Body,Caption,Footer,Header,PageNumber,Date,Image,Chart,Table,Custom}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum PlaceholderFit{Contain,Cover,Stretch,TextAutoFit,Clip}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord)]
 pub enum MasterLayer{Background,Content,Foreground}
 #[derive(Debug,Clone,PartialEq)]
 pub struct PlaceholderStyle{pub font_family:String,pub font_size:f32,pub bold:bool,pub italic:bool,pub color:String,pub fill:Option<String>,pub line_spacing:f32,pub fit:PlaceholderFit}
@@ -122,14 +122,21 @@ if self.masters.len()>=MAX_MASTERS{return Err(MasterError::ResourceLimit);
 }if master.parent.is_some_and(|parent|!self.masters.contains_key(&parent)){return Err(MasterError::MissingParent);
 }self.masters.insert(master.id,master);
 Ok(())}
- pub fn replace(&mut self,id:MasterId,mut master:SlideMaster)->Result<(),MasterError>{if !self.masters.contains_key(&id){return Err(MasterError::MissingMaster);
-}master.id=id;
-master.validate()?;
-if master.parent==Some(id){return Err(MasterError::ParentCycle);
-}if master.parent.is_some_and(|p|!self.masters.contains_key(&p)){return Err(MasterError::MissingParent);
-}if self.masters.values().any(|m|m.id!=id&&m.name.eq_ignore_ascii_case(&master.name)){return Err(MasterError::DuplicateMaster);
-}self.masters.insert(id,master);
-self.validate_inheritance()}
+ pub fn replace(&mut self,id:MasterId,mut master:SlideMaster)->Result<(),MasterError>{
+  if !self.masters.contains_key(&id){return Err(MasterError::MissingMaster);}
+  master.id=id;
+  master.validate()?;
+  if master.parent==Some(id){return Err(MasterError::ParentCycle);}
+  if master.parent.is_some_and(|p|!self.masters.contains_key(&p)){return Err(MasterError::MissingParent);}
+  if self.masters.values().any(|m|m.id!=id&&m.name.eq_ignore_ascii_case(&master.name)){return Err(MasterError::DuplicateMaster);}
+  let mut proposed=self.clone();
+  proposed.masters.insert(id,master);
+  proposed.validate_inheritance()?;
+  self.masters=proposed.masters;
+  for item in self.masters.values_mut(){item.revision=item.revision.saturating_add(1);}
+  Ok(())
+ }
+
  pub fn remove(&mut self,id:MasterId)->Result<SlideMaster,MasterError>{if self.masters.values().any(|m|m.parent==Some(id)){return Err(MasterError::MissingParent);
 }let removed=self.masters.remove(&id).ok_or(MasterError::MissingMaster)?;
 self.assignments.retain(|_,master|*master!=id);
@@ -245,4 +252,20 @@ assert!(object_matches_placeholder(&text,PlaceholderKind::Title));
 assert!(!object_matches_placeholder(&image,PlaceholderKind::Title));
 assert!(object_matches_placeholder(&image,PlaceholderKind::Image));
 }
+}
+
+#[cfg(test)]
+mod master_replace_atomicity_tests{
+ use super::*;
+ #[test]
+ fn failed_cycle_replacement_preserves_original_registry(){
+  let mut registry=MasterRegistry::default();
+  registry.add(master(1,"Base",None)).unwrap();
+  registry.add(master(2,"Child",Some(MasterId(1)))).unwrap();
+  let before=registry.clone();
+  let mut replacement=master(1,"Base",Some(MasterId(2)));
+  replacement.elements[0].label="attempted".into();
+  assert_eq!(registry.replace(MasterId(1),replacement),Err(MasterError::ParentCycle));
+  assert_eq!(registry,before);
+ }
 }
