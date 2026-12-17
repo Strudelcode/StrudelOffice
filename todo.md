@@ -474,3 +474,5 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Connect footnotes/endnotes to the document layout engine, native file format and ribbon insertion UI.
 - [ ] Add bibliography source manager, citation insertion UI and editable bibliography fields.
 - [ ] Add date-aware cell formatting, locale parsing and full holiday calendar workflows in Sheets.
+
+- [ ] Integrate structured document tables into the Text ribbon, editor selection, pagination and native document serialization.
