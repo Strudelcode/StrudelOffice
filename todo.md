@@ -455,3 +455,13 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Localize template gallery and layout picker labels into German and Italian.
 - [ ] Add actual image placeholders/media insertion to split slide layouts and thumbnail previews to the layout gallery.
 - [ ] Run keyboard-only and screen-reader accessibility checks on all three editor galleries.
+
+
+## 2026-12-17 — New application model engines
+- [x] Add a renderer-independent StrudelText section model for page geometry, section boundaries, columns, headers/footers and page-number fields.
+- [x] Add StrudelSheets Gregorian date/time serial arithmetic and working-day helpers, including explicit Excel serial-60 behavior.
+- [x] Add StrudelSlides export profiles, preflight budgets and slide content/alt-text audits.
+- [ ] Connect StrudelText sections to pagination, layout and native document serialization.
+- [ ] Register date/time functions in the StrudelSheets formula AST and integrate date number formats into cell rendering.
+- [ ] Wire Slides export plans to actual PNG/JPEG/SVG/PDF renderers and native export UI.
+- [ ] Execute all new unit tests with the pinned Rust toolchain; no Rust compiler or Cargo executable is available in this environment.
