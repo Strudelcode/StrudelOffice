@@ -103,6 +103,10 @@ pub struct SlidesApp {
     spatial_index_dirty: bool,
     accessibility_open: bool,
     accessibility_issues: Vec<crate::accessibility_audit::AccessibilityIssue>,
+    export_open: bool,
+    export_profile: crate::export_profiles::ExportProfile,
+    export_plan: Option<crate::export_profiles::ExportPlan>,
+    export_error: Option<String>,
 }
 
 impl SlidesApp {
@@ -110,7 +114,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), export_open: false, export_profile: crate::export_profiles::ExportProfile::default(), export_plan: None, export_error: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -305,6 +309,13 @@ impl SlidesApp {
             Err(error) => self.status = error.to_string(),
         }
     }
+    fn refresh_export_plan(&mut self) {
+        match self.export_profile.plan(&self.presentation, self.presentation.active_slide, None) {
+            Ok(plan) => { self.export_plan = Some(plan); self.export_error = None; }
+            Err(error) => { self.export_plan = None; self.export_error = Some(error.to_string()); }
+        }
+    }
+
 }
 
 impl eframe::App for SlidesApp {
@@ -382,6 +393,10 @@ impl eframe::App for SlidesApp {
                     });
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
+                if ui.button("Export preflight").clicked() {
+                    self.refresh_export_plan();
+                    self.export_open = true;
+                }
                 if ui.button("Accessibility").clicked() {
                     self.accessibility_issues = self.presentation.slides.get(self.presentation.active_slide)
                         .and_then(|slide| crate::accessibility_audit::audit_slide(slide).ok())
@@ -769,6 +784,63 @@ impl eframe::App for SlidesApp {
                     }
                 }
             }
+        }
+
+
+        if self.export_open {
+            let mut open = self.export_open;
+            let mut recalculate = false;
+            egui::Window::new("Export preflight")
+                .open(&mut open)
+                .default_width(360.0)
+                .show(ctx, |ui| {
+                    ui.label("Review export settings and resource estimates before rendering.");
+                    egui::ComboBox::from_id_salt("slides_export_format")
+                        .selected_text(format!("{:?}", self.export_profile.format))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.export_profile.format, crate::export_profiles::ExportFormat::Png, "PNG");
+                            ui.selectable_value(&mut self.export_profile.format, crate::export_profiles::ExportFormat::Jpeg, "JPEG");
+                            ui.selectable_value(&mut self.export_profile.format, crate::export_profiles::ExportFormat::Svg, "SVG");
+                            ui.selectable_value(&mut self.export_profile.format, crate::export_profiles::ExportFormat::Pdf, "PDF");
+                            ui.selectable_value(&mut self.export_profile.format, crate::export_profiles::ExportFormat::WebPresentation, "Web presentation");
+                        });
+                    egui::ComboBox::from_id_salt("slides_export_quality")
+                        .selected_text(format!("{:?}", self.export_profile.quality))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.export_profile.quality, crate::export_profiles::ExportQuality::Draft, "Draft");
+                            ui.selectable_value(&mut self.export_profile.quality, crate::export_profiles::ExportQuality::Standard, "Standard");
+                            ui.selectable_value(&mut self.export_profile.quality, crate::export_profiles::ExportQuality::High, "High");
+                            ui.selectable_value(&mut self.export_profile.quality, crate::export_profiles::ExportQuality::Print, "Print");
+                        });
+                    ui.add(egui::Slider::new(&mut self.export_profile.scale, 0.5..=4.0).text("Scale"));
+                    ui.checkbox(&mut self.export_profile.transparent_background, "Transparent background");
+                    ui.checkbox(&mut self.export_profile.include_notes, "Include speaker notes (PDF/web only)");
+                    egui::ComboBox::from_id_salt("slides_export_range")
+                        .selected_text(match self.export_profile.range {
+                            crate::export_profiles::PageRange::All => "All slides",
+                            crate::export_profiles::PageRange::Current => "Current slide",
+                            crate::export_profiles::PageRange::Selection { .. } => "Slide range",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.export_profile.range, crate::export_profiles::PageRange::All, "All slides");
+                            ui.selectable_value(&mut self.export_profile.range, crate::export_profiles::PageRange::Current, "Current slide");
+                        });
+                    if ui.button("Recalculate estimate").clicked() { recalculate = true; }
+                    if let Some(error) = &self.export_error {
+                        ui.colored_label(egui::Color32::from_rgb(190, 65, 65), error);
+                    }
+                    if let Some(plan) = &self.export_plan {
+                        ui.separator();
+                        ui.label(format!("Slides: {}", plan.pages.len()));
+                        ui.label(format!("Output: {} × {} px per slide", plan.pages.first().map(|p|p.width).unwrap_or(0), plan.pages.first().map(|p|p.height).unwrap_or(0)));
+                        ui.label(format!("Pixel budget: {}", plan.estimated_pixels));
+                        ui.label(format!("Estimated uncompressed size: {:.1} MiB", plan.estimated_bytes as f64 / (1024.0 * 1024.0)));
+                        for warning in &plan.warnings { ui.label(warning); }
+                        ui.small("Preflight only — a file renderer/export action is not yet connected.");
+                    }
+                });
+            self.export_open = open;
+            if recalculate { self.refresh_export_plan(); }
         }
 
         if self.accessibility_open {
