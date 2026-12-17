@@ -117,3 +117,9 @@
 - Added guarded financial functions PV, FV, PMT, NPER, NPV, IRR, SLN, SYD and DDB and connected them to the formula AST evaluator.
 - Expanded math/logical functions, including combinatorics, angle conversions, inverse/hyperbolic trigonometry, IFERROR, IFNA, IFS and CHOOSE.
 - Added regression coverage for common annuity, NPV, depreciation, IRR and invalid-input cases. Tests are authored but not executed.
+
+
+## 2026-12-17 — Date and time calculation engine
+- Added Gregorian date validation and arithmetic, ISO date parsing, weekday/day-of-year helpers, Excel 1900 date serial conversion with explicit handling of the fictitious serial 60, and fractional-day time values.
+- Added DATE/TIME component helpers, YEAR/MONTH/DAY/HOUR/MINUTE/SECOND, EDATE/EOMONTH, WORKDAY/NETWORKDAYS and 30/360 day-count conventions.
+- This is a standalone bounded engine; formula AST registration and worksheet cell-format integration remain follow-up work. Tests are authored, not executed.
