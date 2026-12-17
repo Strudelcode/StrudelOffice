@@ -238,3 +238,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added an offline bibliography catalog with source validation, APA/MLA/Chicago/IEEE bibliography output, style-aware in-text citations and deterministic IEEE citation order.
 - Integrated DATE, TIME, YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, EDATE, EOMONTH, WORKDAY, NETWORKDAYS, DAYS and DAYS360 into the StrudelSheets formula AST, including bounded holiday ranges for working-day calculations.
 - Added focused regression tests; none have been executed in this environment.
+
+- Integrated the StrudelSlides export preflight panel into the toolbar; it previews output settings and resource estimates without claiming to write files.
