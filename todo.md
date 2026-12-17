@@ -1,3 +1,8 @@
+## 2026-12-17 — Document insights
+- [x] Add a bounded offline statistics engine and a Review-ribbon insights panel.
+- [ ] Add language-aware syllable and readability estimates only with validated per-language rules; current reading/speaking times are simple word-rate estimates.
+- [ ] Add a compact print/export statistics report and verify refresh behavior on large documents.
+
 ## 2026-12-17 — Compiled formula resolver
 - [x] Add an explicit compiled-AST worksheet evaluation API backed by actual cell/range resolution.
 - [x] Bound range expansion and reject text in numeric formula contexts.
