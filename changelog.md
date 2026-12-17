@@ -224,3 +224,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added a shared StrudelOffice visual system and integrated consistent product identity into the three application title bars.
 - Added the StrudelText template catalog, a larger StrudelSheets formula library including financial functions, and editable StrudelSlides layout presets.
 - Tests were added alongside the new engines but have not been executed. Interactive galleries and final packaging verification remain open.
+
+
+## 2026-12-17 — Document structure, date/time formulas and export planning
+- Added a renderer-independent StrudelText section model with page geometry, orientation, columns, headers/footers, page numbering, section splitting/removal and transactional byte-range rebasing.
+- Added a bounded StrudelSheets Gregorian date/time engine with Excel 1900 serial semantics, ISO date parsing, date/time components, month arithmetic, workday/network-day and 30/360 helpers.
+- Added StrudelSlides export profiles, validated page-range planning, pixel/byte budgets and per-slide content/alt-text export audits.
+- New model tests are authored but not executed. The engines are registered in their applications; live ribbon integration and native serialization remain follow-up work.
