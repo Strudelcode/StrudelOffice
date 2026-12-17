@@ -245,6 +245,7 @@ struct StrudelTextApp {
     pending_template: Option<TemplateId>,
     show_quality_report: bool,
     quality_findings: Vec<crate::writing_quality::Finding>,
+    quality_error: Option<String>,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
 }
@@ -295,6 +296,7 @@ impl Default for StrudelTextApp {
             pending_template: None,
             show_quality_report: false,
             quality_findings: Vec::new(),
+            quality_error: None,
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
         }
@@ -947,7 +949,10 @@ impl eframe::App for StrudelTextApp {
             } else if self.active_tab == 3 {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Writing quality").clicked() {
-                        self.quality_findings = crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()).unwrap_or_default();
+                        match crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()) {
+                            Ok(findings) => { self.quality_findings = findings; self.quality_error = None; }
+                            Err(error) => { self.quality_findings.clear(); self.quality_error = Some(error.to_string()); }
+                        }
                         self.show_quality_report = true;
                     }
                     ui.label("Text cleanup");
@@ -1214,7 +1219,9 @@ impl eframe::App for StrudelTextApp {
                 .show(ctx, |ui| {
                     ui.label(format!("{} findings · analysis is offline and does not change your text", self.quality_findings.len()));
                     ui.separator();
-                    if self.quality_findings.is_empty() {
+                    if let Some(error) = &self.quality_error {
+                        ui.colored_label(egui::Color32::YELLOW, error);
+                    } else if self.quality_findings.is_empty() {
                         ui.label("No issues found with the selected checks.");
                     } else {
                         egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
@@ -1232,7 +1239,10 @@ impl eframe::App for StrudelTextApp {
                         });
                     }
                     if ui.button("Re-analyze").clicked() {
-                        self.quality_findings = crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()).unwrap_or_default();
+                        match crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()) {
+                            Ok(findings) => { self.quality_findings = findings; self.quality_error = None; }
+                            Err(error) => { self.quality_findings.clear(); self.quality_error = Some(error.to_string()); }
+                        }
                     }
                 });
             self.show_quality_report = quality_open;
