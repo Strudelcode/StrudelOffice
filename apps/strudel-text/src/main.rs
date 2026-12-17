@@ -23,6 +23,7 @@ pub mod document_insights;
 pub mod document_sections;
 pub mod footnotes;
 pub mod bibliography;
+pub mod tables;
 
 #[cfg(test)]
 mod merge_fields_matrix;
