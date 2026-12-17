@@ -27,10 +27,11 @@ impl Bibliography{
  pub fn update(&mut self,source:Source)->Result<(),BibliographyError>{validate_source(&source)?;if !self.sources.contains_key(&source.id){return Err(BibliographyError::MissingSource);}self.sources.insert(source.id,source);Ok(())}
  pub fn remove(&mut self,id:u64)->Result<Source,BibliographyError>{self.citation_order.retain(|v|*v!=id);self.sources.remove(&id).ok_or(BibliographyError::MissingSource)}
  pub fn source(&self,id:u64)->Option<&Source>{self.sources.get(&id)}
- pub fn cite(&mut self,citation:&Citation)->Result<String,BibliographyError>{
+ pub fn cite(&mut self,citation:&Citation)->Result<String,BibliographyError>{self.cite_with_style(citation,CitationStyle::Apa7)}
+ pub fn cite_with_style(&mut self,citation:&Citation,style:CitationStyle)->Result<String,BibliographyError>{
   if citation.source_ids.is_empty()||citation.source_ids.len()>MAX_CITATION_GROUP||citation.prefix.len()>MAX_FIELD_BYTES||citation.suffix.len()>MAX_FIELD_BYTES||citation.locator.as_ref().is_some_and(|v|v.len()>MAX_FIELD_BYTES){return Err(BibliographyError::InvalidCitation);}
   let mut sources=Vec::new();for id in &citation.source_ids{let source=self.sources.get(id).ok_or(BibliographyError::MissingSource)?;sources.push(source);if !self.citation_order.contains(id){self.citation_order.push(*id);}}
-  Ok(render_citation(&sources,citation))
+  Ok(render_citation(&sources,citation,style,&self.citation_order))
  }
  pub fn render_bibliography(&self,style:CitationStyle)->Vec<(u64,String)>{
   let mut ids:Vec<u64>=self.sources.keys().copied().collect();
@@ -53,10 +54,18 @@ fn author_apa(p:&Person)->String{format!("{}, {}",p.family,initials(&p.given))}
 fn initials(given:&str)->String{given.split_whitespace().filter_map(|part|part.chars().next()).map(|c|format!("{c}.")).collect::<Vec<_>>().join(" ")}
 fn authors_mla(authors:&[Person])->String{match authors.len(){0=>"".into(),1=>format!("{}, {}",authors[0].family,authors[0].given),2=>format!("{}, {} and {}",authors[0].family,authors[0].given,full_name(&authors[1])),_=>format!("{}, {} et al.",authors[0].family,authors[0].given)}}
 fn full_name(p:&Person)->String{format!("{} {}",p.given,p.family)}
-fn render_citation(sources:&[&Source],c:&Citation)->String{
- let parts=sources.iter().map(|s|{let author=s.authors.first().map(|p|p.family.as_str()).unwrap_or("Unknown");let year=s.year.map(|y|y.to_string()).unwrap_or("n.d.".into());format!("{author}, {year}")}).collect::<Vec<_>>().join("; ");
- let mut body=match c.source_ids.len(){1=>format!("({parts}{} )",c.locator.as_ref().map(|v|format!(", {v}")).unwrap_or_default()),_=>format!("({parts})")};
- if !c.prefix.is_empty(){body=format!("{} {}",c.prefix,body);}if !c.suffix.is_empty(){body=format!("{} {}",body,c.suffix);}body.replace(" )",")")
+fn render_citation(sources:&[&Source],c:&Citation,style:CitationStyle,order:&[u64])->String{
+ let parts=sources.iter().map(|s|{
+  let author=s.authors.first().map(|p|p.family.as_str()).unwrap_or("Unknown");
+  let year=s.year.map(|y|y.to_string()).unwrap_or("n.d.".into());
+  match style{CitationStyle::Mla9=>author.to_string(),_=>format!("{author}, {year}")}
+ }).collect::<Vec<_>>().join("; ");
+ let mut body=match style{
+  CitationStyle::Ieee=>{let numbers=c.source_ids.iter().filter_map(|id|order.iter().position(|v|v==id).map(|i|(i+1).to_string())).collect::<Vec<_>>().join(", ");format!("[{numbers}]")},
+  CitationStyle::Mla9=>format!("({}{})",parts,c.locator.as_ref().map(|v|format!(" {v}")).unwrap_or_default()),
+  CitationStyle::Apa7|CitationStyle::ChicagoAuthorDate=>format!("({}{})",parts,c.locator.as_ref().map(|v|format!(", {v}")).unwrap_or_default()),
+ };
+ if !c.prefix.is_empty(){body=format!("{} {}",c.prefix,body);}if !c.suffix.is_empty(){body=format!("{} {}",body,c.suffix);}body
 }
 fn render_entry(s:&Source,style:CitationStyle)->String{
  let year=s.year.map(|y|y.to_string()).unwrap_or("n.d.".into());
@@ -81,4 +90,10 @@ fn render_entry(s:&Source,style:CitationStyle)->String{
  #[test]fn updates_and_removals_keep_catalog_consistent(){let mut b=Bibliography::default();let id=b.add(source()).unwrap();let mut s=b.source(id).unwrap().clone();s.title="Updated".into();b.update(s).unwrap();assert_eq!(b.remove(id).unwrap().title,"Updated");assert!(b.validate().is_ok());}
  #[test]fn rejects_oversized_and_empty_source_fields(){let mut b=Bibliography::default();let mut s=source();s.title=String::new();assert_eq!(b.add(s),Err(BibliographyError::InvalidField));}
  #[test]fn validates_author_count(){let mut b=Bibliography::default();let mut s=source();s.authors=vec![Person{family:"A".into(),given:"B".into()};MAX_AUTHORS+1];assert_eq!(b.add(s),Err(BibliographyError::TooManyAuthors));}
+}
+
+#[cfg(test)]mod citation_style_tests{
+ use super::*;
+ fn entry(title:&str)->Source{Source{id:0,kind:SourceKind::Book,title:title.into(),authors:vec![Person{family:"Hölzl".into(),given:"Juri".into()}],year:Some(2026),container:None,publisher:Some("Strudel Press".into()),volume:None,issue:None,pages:None,doi:None,url:None,accessed:None}}
+ #[test]fn citation_styles_render_locators_and_ieee_numbers(){let mut b=Bibliography::default();let a=b.add(entry("Alpha")).unwrap();let z=b.add(entry("Zulu")).unwrap();let c=Citation{source_ids:vec![z],prefix:String::new(),locator:Some("p. 7".into()),suffix:String::new()};assert!(b.cite_with_style(&c,CitationStyle::Mla9).unwrap().contains("p. 7"));assert_eq!(b.cite_with_style(&c,CitationStyle::Ieee).unwrap(),"[1]");let c2=Citation{source_ids:vec![a],prefix:"see".into(),locator:None,suffix:"also".into()};assert_eq!(b.cite_with_style(&c2,CitationStyle::Ieee).unwrap(),"see [2] also");}
 }
