@@ -20,6 +20,7 @@ pub mod merge_fields;
 pub mod templates;
 pub mod writing_quality;
 pub mod document_insights;
+pub mod document_sections;
 
 #[cfg(test)]
 mod merge_fields_matrix;
