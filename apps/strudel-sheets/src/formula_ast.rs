@@ -390,3 +390,15 @@ mod date_time_formula_tests {
  #[test]fn days_and_days360_return_day_counts(){let a=eval("=DATE(2024,1,1)").unwrap();let b=eval("=DATE(2024,2,1)").unwrap();assert_eq!(eval(&format!("=DAYS({b},{a})")).unwrap(),31.0);assert_eq!(eval(&format!("=DAYS360({a},{b})")).unwrap(),30.0);}
  #[test]fn invalid_excel_serials_return_value_errors(){assert_eq!(eval("=YEAR(60)").unwrap_err(),FormulaAstError::Value);assert_eq!(eval("=DATE(2024,2,29,1)").unwrap_err(),FormulaAstError::InvalidArgumentCount);}
 }
+
+#[cfg(test)]
+mod date_time_holiday_formula_tests {
+ use super::*;
+ struct Holidays;
+ impl FormulaResolver for Holidays {
+  fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+  fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Ok(vec![crate::date_time::date_to_serial(crate::date_time::Date::new(2024,1,8).unwrap()).unwrap()])}
+ }
+ fn eval(formula:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(formula)?.evaluate(&mut Holidays)}
+ #[test]fn holiday_ranges_are_applied_to_workday_and_networkdays(){let start=eval("=DATE(2024,1,5)").unwrap();let end=eval("=DATE(2024,1,10)").unwrap();assert_eq!(eval(&format!("=NETWORKDAYS({start},{end},A1:A1)")).unwrap(),3.0);let result=eval(&format!("=WORKDAY({start},1,A1:A1)")).unwrap();assert_eq!(eval(&format!("=DAY({result})")).unwrap(),9.0);}
+}
