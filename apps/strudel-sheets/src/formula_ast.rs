@@ -227,13 +227,17 @@ impl FormulaExpr{
    return if name=="EDATE"{crate::date_time::edate(serial,months as i32)}else{crate::date_time::eomonth(serial,months as i32)}.map_err(map_datetime_error);
   }
   if matches!(name,"NETWORKDAYS"|"WORKDAY"|"DAYS"|"DAYS360") {
-   let valid=match name{"NETWORKDAYS"|"WORKDAY"|"DAYS"=>arguments.len()==2,"DAYS360"=>(2..=3).contains(&arguments.len()),_=>false};
+   let valid=match name{"NETWORKDAYS"|"WORKDAY"=>(2..=3).contains(&arguments.len()),"DAYS"=>arguments.len()==2,"DAYS360"=>(2..=3).contains(&arguments.len()),_=>false};
    if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
    let first=arguments[0].evaluate_depth(resolver,depth+1)?;let second=arguments[1].evaluate_depth(resolver,depth+1)?;
    let start=crate::date_time::DateTime::from_serial(first).map_err(map_datetime_error)?.date;
+   let holidays=if matches!(name,"NETWORKDAYS"|"WORKDAY")&&arguments.len()==3{
+    let FormulaExpr::Range(from,to)=&arguments[2] else{return Err(FormulaAstError::Value)};
+    resolver.range(from,to)?.into_iter().map(|serial|crate::date_time::DateTime::from_serial(serial).map(|value|value.date).map_err(map_datetime_error)).collect::<Result<Vec<_>,_>>()?
+   }else{Vec::new()};
    return match name{
-    "WORKDAY"=>{if !second.is_finite()||second.fract()!=0.0||second.abs()>1_000_000.0{return Err(FormulaAstError::Value);}let date=crate::date_time::workday(start,second as i32,&[]).map_err(map_datetime_error)?;crate::date_time::date_to_serial(date).map_err(map_datetime_error)},
-    "NETWORKDAYS"=>{let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;Ok(crate::date_time::networkdays(start,end,&[]) as f64)},
+    "WORKDAY"=>{if !second.is_finite()||second.fract()!=0.0||second.abs()>1_000_000.0{return Err(FormulaAstError::Value);}let date=crate::date_time::workday(start,second as i32,&holidays).map_err(map_datetime_error)?;crate::date_time::date_to_serial(date).map_err(map_datetime_error)},
+    "NETWORKDAYS"=>{let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;Ok(crate::date_time::networkdays(start,end,&holidays) as f64)},
     "DAYS"=>{let start_serial=crate::date_time::date_to_serial(start).map_err(map_datetime_error)?;let end_date=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;let end_serial=crate::date_time::date_to_serial(end_date).map_err(map_datetime_error)?;Ok(end_serial-start_serial)},
     _=>{let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;let european=if arguments.len()==3{let v=arguments[2].evaluate_depth(resolver,depth+1)?;if v!=0.0&&v!=1.0{return Err(FormulaAstError::Value);}v==1.0}else{false};Ok(crate::date_time::days360(start,end,european) as f64)}
    };
