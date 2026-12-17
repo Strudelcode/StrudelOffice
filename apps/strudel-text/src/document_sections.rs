@@ -94,6 +94,7 @@ impl SectionMap {
             else if section.range.end>edited.start{return Err(SectionError::Overlap);}
             if section.range.start>section.range.end{return Err(SectionError::InvalidRange);}
         }
+        self.sections=staged;
         Ok(())
     }
     pub fn validate(&self,document_len:usize)->Result<(),SectionError>{
