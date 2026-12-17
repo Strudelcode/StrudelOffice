@@ -243,6 +243,8 @@ struct StrudelTextApp {
     show_template_gallery: bool,
     template_search: String,
     pending_template: Option<TemplateId>,
+    show_quality_report: bool,
+    quality_findings: Vec<crate::writing_quality::Finding>,
     persisted_locale: Locale,
     persisted_theme: ThemeMode,
 }
@@ -291,6 +293,8 @@ impl Default for StrudelTextApp {
             show_template_gallery: false,
             template_search: String::new(),
             pending_template: None,
+            show_quality_report: false,
+            quality_findings: Vec::new(),
             persisted_locale: Locale::English,
             persisted_theme: ThemeMode::System,
         }
@@ -942,6 +946,10 @@ impl eframe::App for StrudelTextApp {
                 }
             } else if self.active_tab == 3 {
                 ui.horizontal_wrapped(|ui| {
+                    if ui.button("Writing quality").clicked() {
+                        self.quality_findings = crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()).unwrap_or_default();
+                        self.show_quality_report = true;
+                    }
                     ui.label("Text cleanup");
                     if ui.button("UPPERCASE").clicked() {
                         self.apply_text_cleanup(TextCleanup::Uppercase, now);
@@ -1195,6 +1203,39 @@ impl eframe::App for StrudelTextApp {
                         }
                     });
                 });
+        }
+
+        if self.show_quality_report {
+            let mut quality_open = self.show_quality_report;
+            egui::Window::new("Writing quality")
+                .open(&mut quality_open)
+                .default_width(620.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label(format!("{} findings · analysis is offline and does not change your text", self.quality_findings.len()));
+                    ui.separator();
+                    if self.quality_findings.is_empty() {
+                        ui.label("No issues found with the selected checks.");
+                    } else {
+                        egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                            for finding in &self.quality_findings {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(format!("{:?}", finding.severity)).strong());
+                                    ui.label(&finding.message);
+                                });
+                                if let Some(suggestion) = &finding.suggestion {
+                                    ui.label(egui::RichText::new(format!("Suggestion: {suggestion}")).weak().small());
+                                }
+                                ui.label(egui::RichText::new(format!("UTF-8 bytes {}–{}", finding.range.start, finding.range.end)).weak().small());
+                                ui.separator();
+                            }
+                        });
+                    }
+                    if ui.button("Re-analyze").clicked() {
+                        self.quality_findings = crate::writing_quality::analyze(&self.document.body, crate::writing_quality::AnalysisOptions::default()).unwrap_or_default();
+                    }
+                });
+            self.show_quality_report = quality_open;
         }
 
         if self.show_recovery_dialog {
