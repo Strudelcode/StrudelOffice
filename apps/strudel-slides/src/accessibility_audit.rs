@@ -57,7 +57,7 @@ pub fn audit_slide(slide:&crate::presentation::Slide)->Result<Vec<AccessibilityI
  audit(&items)
 }
 fn parse_color(value:&str)->Option<Rgb>{
- let hex=value.strip_prefix('#')?;if hex.len()!=6{return None;}
+ let hex=value.strip_prefix('#')?;if hex.len()!=6||!hex.bytes().all(|byte|byte.is_ascii_hexdigit()){return None;}
  let red=u8::from_str_radix(&hex[0..2],16).ok()?;let green=u8::from_str_radix(&hex[2..4],16).ok()?;let blue=u8::from_str_radix(&hex[4..6],16).ok()?;
  Some(Rgb{red,green,blue})
 }
