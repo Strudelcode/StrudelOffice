@@ -89,3 +89,9 @@ This is an early plain-text editing slice. Rich-text formatting, true multi-page
 - Added document section boundaries with continuous/next/odd/even page starts, portrait/landscape geometry, bounded columns, margins, header/footer metadata and section page-number settings.
 - Added section split/merge operations, byte-range rebasing and decimal/Roman/alphabetic page-field formatting.
 - The model is registered but not yet connected to the live layout renderer or native document serialization. Tests are authored, not executed.
+
+
+## 2026-12-17 — Notes and bibliography foundations
+- Added stable footnote/endnote anchors with independent numbering, Roman/alphabetic formats, section restarts and safe edit rebasing.
+- Added an offline bibliography source catalog with validation, in-text citations and APA 7, MLA 9, Chicago author-date and IEEE output.
+- These models are registered but not yet connected to the ribbon, native document serialization or automatic page layout. Tests are authored, not executed.
