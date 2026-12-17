@@ -226,7 +226,14 @@ impl FormulaExpr{
    if !months.is_finite()||months.fract()!=0.0||months.abs()>120_000.0{return Err(FormulaAstError::Value);}
    return if name=="EDATE"{crate::date_time::edate(serial,months as i32)}else{crate::date_time::eomonth(serial,months as i32)}.map_err(map_datetime_error);
   }
-  if matches!(name,"NETWORKDAYS"|"WORKDAY"|"DAYS"|"DAYS360") {
+  if matches!(name,"WEEKDAY"|"WEEKNUM"|"ISOWEEKNUM") {
+   let valid=match name{"WEEKDAY"|"WEEKNUM"=>(1..=2).contains(&arguments.len()),_=>arguments.len()==1};
+   if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
+   let serial=arguments[0].evaluate_depth(resolver,depth+1)?;
+   let return_type=if arguments.len()==2{let value=arguments[1].evaluate_depth(resolver,depth+1)?;if !value.is_finite()||value.fract()!=0.0||!(1.0..=3.0).contains(&value){return Err(FormulaAstError::Value);}value as u8}else{1};
+   return match name{"WEEKDAY"=>crate::date_time::weekday(serial,return_type),"WEEKNUM"=>crate::date_time::weeknum(serial,if return_type==1||return_type==2{return_type}else{return Err(FormulaAstError::Value)}),_=>crate::date_time::isoweeknum(serial)}.map(|v|v as f64).map_err(map_datetime_error);
+  }
+  if matches!(name,"NETWORKDAYS"|"WORKDAY"|"DAYS"|"DAYS360"|"WEEKDAY"|"WEEKNUM"|"ISOWEEKNUM") {
    let valid=match name{"NETWORKDAYS"|"WORKDAY"=>(2..=3).contains(&arguments.len()),"DAYS"=>arguments.len()==2,"DAYS360"=>(2..=3).contains(&arguments.len()),_=>false};
    if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
    let first=arguments[0].evaluate_depth(resolver,depth+1)?;let second=arguments[1].evaluate_depth(resolver,depth+1)?;
@@ -401,4 +408,11 @@ mod date_time_holiday_formula_tests {
  }
  fn eval(formula:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(formula)?.evaluate(&mut Holidays)}
  #[test]fn holiday_ranges_are_applied_to_workday_and_networkdays(){let start=eval("=DATE(2024,1,5)").unwrap();let end=eval("=DATE(2024,1,10)").unwrap();assert_eq!(eval(&format!("=NETWORKDAYS({start},{end},A1:A1)")).unwrap(),3.0);let result=eval(&format!("=WORKDAY({start},1,A1:A1)")).unwrap();assert_eq!(eval(&format!("=DAY({result})")).unwrap(),9.0);}
+}
+
+#[cfg(test)]mod week_number_formula_tests{
+ use super::*;
+ struct Empty;impl FormulaResolver for Empty{fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Err(FormulaAstError::InvalidReference)}}
+ fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut Empty)}
+ #[test]fn weekday_and_iso_week_formulas_are_available(){let serial=eval("=DATE(2021,1,1)").unwrap();assert_eq!(eval(&format!("=WEEKDAY({serial},2)")).unwrap(),5.0);assert_eq!(eval(&format!("=ISOWEEKNUM({serial})")).unwrap(),53.0);assert_eq!(eval(&format!("=WEEKNUM({serial},2)")).unwrap(),1.0);}
 }
