@@ -214,3 +214,12 @@ Formula results must be deterministic and tested. Never display a successful cal
 - [x] Add NPV, IRR, SLN, SYD and DDB investment/depreciation functions.
 - [x] Expand math and logical functions with guarded rounding, combinatorics, trigonometry, IFERROR, IFNA, IFS and CHOOSE.
 - [ ] Add financial function help/autocomplete to the formula editor and verify formulas against an external spreadsheet compatibility corpus.
+
+
+## 2026-12-17 — Date/time calculation
+- [x] Add Gregorian date arithmetic and Excel 1900 serial conversion with serial-60 handling.
+- [x] Register core date/time, month-end, working-day and day-count functions in the formula AST.
+- [x] Support bounded holiday ranges for WORKDAY and NETWORKDAYS.
+- [ ] Add date/time cell display formats and locale-aware date parsing.
+- [ ] Add WORKDAY.INTL, WEEKNUM/ISOWEEKNUM, YEARFRAC and additional calendar conventions.
+- [ ] Execute formula and calendar regression tests with the pinned Rust toolchain.
