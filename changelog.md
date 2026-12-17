@@ -242,3 +242,11 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Integrated the StrudelSlides export preflight panel into the toolbar; it previews output settings and resource estimates without claiming to write files.
 
 - Added a structured StrudelText table model with bounded row/column operations, merged cells, formatting metadata and TSV interchange; live editor and native-format integration remain open.
+
+
+## 2026-12-17 — Validation, protection, tables and masters
+- Added a workbook validation registry with non-overlapping cell ranges, reject/warn/allow decisions, batch diagnostics, bounded paste checks and row/column range rebasing.
+- Added workbook protection policies, access levels, editable cell ranges, locked-cell exceptions and a bounded audit log. Protection is an editing guard, not encryption.
+- Added renderer-neutral StrudelText table pagination with width distribution, wrapped-cell measurement, repeated headers and row fragmentation.
+- Added reusable StrudelSlides master layouts with theme tokens, placeholder assignments, inheritance resolution and cycle-safe transactional replacement.
+- Reformatted newly added engines and tests for maintainability. No Rust toolchain was available to compile or run tests.
