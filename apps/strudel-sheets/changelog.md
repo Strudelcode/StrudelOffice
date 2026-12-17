@@ -1,3 +1,8 @@
+## 2026-12-17 — Lookup and reference engine
+- Added borrowed-range lookup primitives for exact/approximate matching, forward/reverse search and verified binary search.
+- Added XLOOKUP, VLOOKUP, HLOOKUP and INDEX cell/row/column selection primitives, plus bounded wildcard matching with tilde escaping.
+- Rectangular shape, index, sort-order, finite-number and resource limits are checked before returning results. Formula parser/UI wiring remains a follow-up; tests are authored, not executed.
+
 ## 2026-12-15 — Worksheet replacement integrity
 - `Workbook::replace_sheet` now enforces case-insensitive worksheet-name uniqueness just like sheet creation, rename and file decoding.
 - Rejected replacements leave the existing worksheet and its cells unchanged. Added a regression test (not executed).
