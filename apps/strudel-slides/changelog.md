@@ -1,3 +1,8 @@
+## 2026-12-17 — Live slide accessibility review
+- Added an Accessibility action to the presentation toolbar and a resizable report window for the active slide.
+- The report maps current slide titles, text boxes and image alternative text into the WCAG-oriented audit; re-run refreshes findings after edits.
+- Color checks currently use the schema's default dark text color because per-object text color is not yet stored in the presentation model.
+
 ## 2026-12-17 — WCAG-oriented slide accessibility audit
 - Added relative-luminance and contrast-ratio calculations with WCAG AA/AAA threshold results.
 - Added bounded checks for missing image alternative text, empty text, small type, low contrast, duplicate reading order and missing slide titles.
