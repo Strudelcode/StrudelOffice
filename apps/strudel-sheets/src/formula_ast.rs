@@ -117,6 +117,29 @@ impl FormulaExpr{
   if value.is_finite(){Ok(value)}else{Err(FormulaAstError::InvalidNumber)}
  }
  fn evaluate_call<R:FormulaResolver>(&self,name:&str,arguments:&[FormulaExpr],resolver:&mut R,depth:usize)->Result<f64,FormulaAstError>{
+  if matches!(name,"COUNTIF"|"SUMIF"|"AVERAGEIF") {
+   let valid=if name=="COUNTIF"{arguments.len()==2}else{(2..=3).contains(&arguments.len())};
+   if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
+   let Self::Range(criteria_start,criteria_end)=&arguments[0] else{return Err(FormulaAstError::Value)};
+   let criteria=resolver.range(criteria_start,criteria_end)?;
+   let target=arguments[1].evaluate_depth(resolver,depth+1)?;
+   let sums=if arguments.len()==3{
+    let Self::Range(sum_start,sum_end)=&arguments[2] else{return Err(FormulaAstError::Value)};
+    let values=resolver.range(sum_start,sum_end)?;
+    if values.len()!=criteria.len(){return Err(FormulaAstError::Value);}
+    values
+   }else{criteria.clone()};
+   let mut count=0usize;let mut total=0.0;
+   for (criterion,value) in criteria.iter().zip(sums.iter()){
+    if *criterion==target{count+=1;total+=*value;}
+   }
+   return match name{
+    "COUNTIF"=>Ok(count as f64),
+    "SUMIF"=>if total.is_finite(){Ok(total)}else{Err(FormulaAstError::InvalidNumber)},
+    _ if count>0=>{let average=total/count as f64;if average.is_finite(){Ok(average)}else{Err(FormulaAstError::InvalidNumber)}},
+    _=>Err(FormulaAstError::DivisionByZero),
+   };
+  }
   // MATCH/XMATCH keep the lookup range as one bounded resolver operation instead
   // of flattening it together with the scalar arguments below.
   if name=="MATCH"||name=="XMATCH" {
@@ -222,7 +245,7 @@ impl FormulaExpr{
 }
 fn bool_number(value:bool)->f64{if value{1.0}else{0.0}}
 fn gcd(mut a:u64,mut b:u64)->u64{while b!=0{let r=a%b;a=b;b=r;}a}
-fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"MATCH"|"XMATCH"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
+fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"COUNTIF"|"SUMIF"|"AVERAGEIF"|"MATCH"|"XMATCH"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
 #[cfg(test)]mod tests{
  use super::*;
  struct Resolver;impl FormulaResolver for Resolver{fn reference(&mut self,address:&str)->Result<f64,FormulaAstError>{match address{"A1"=>Ok(10.0),"B2"=>Ok(4.0),_=>Err(FormulaAstError::InvalidReference)}}fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{if start=="A1"&&end=="B2"{Ok(vec![10.0,4.0,2.0])}else{Err(FormulaAstError::InvalidReference)}}}
@@ -257,4 +280,16 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"
  #[test]fn match_exact_and_approximate(){assert_eq!(eval("=MATCH(5,A1:B2,0)"),Ok(3.0));assert_eq!(eval("=MATCH(4,A1:B2,1)"),Ok(2.0));}
  #[test]fn xmatch_reverse_and_binary_modes(){assert_eq!(eval("=XMATCH(3,A1:B2,0,-1)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,-1,2)"),Ok(2.0));assert_eq!(eval("=XMATCH(4,A1:B2,1,2)"),Ok(3.0));}
  #[test]fn lookup_rejects_bad_modes_and_missing_values(){assert_eq!(eval("=MATCH(4,A1:B2,0.5)"),Err(FormulaAstError::Value));assert_eq!(eval("=MATCH(99,A1:B2,0)"),Err(FormulaAstError::Value));}
+}
+
+
+#[cfg(test)]mod conditional_aggregate_tests{
+ use super::*;
+ struct Data;impl FormulaResolver for Data{
+  fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+  fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{match(start,end){("A1","A3")=>Ok(vec![1.0,2.0,2.0]),("B1","B3")=>Ok(vec![10.0,20.0,40.0]),_=>Err(FormulaAstError::InvalidReference)}}
+ }
+ fn eval(s:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(s)?.evaluate(&mut Data)}
+ #[test]fn countif_sumif_averageif_use_bounded_ranges(){assert_eq!(eval("=COUNTIF(A1:A3,2)"),Ok(2.0));assert_eq!(eval("=SUMIF(A1:A3,2,B1:B3)"),Ok(60.0));assert_eq!(eval("=AVERAGEIF(A1:A3,2,B1:B3)"),Ok(30.0));}
+ #[test]fn averageif_rejects_empty_match_set(){assert_eq!(eval("=AVERAGEIF(A1:A3,9)"),Err(FormulaAstError::DivisionByZero));}
 }
