@@ -1,3 +1,12 @@
+## 2026-12-17 — New editing engines
+- [x] Add a deterministic offline writing-quality analysis engine with anchored findings and hard resource limits.
+- [x] Add bounded spreadsheet lookup primitives for exact/approximate/binary search, XLOOKUP, VLOOKUP, HLOOKUP, INDEX and wildcard matching.
+- [x] Add WCAG-oriented slide accessibility checks for contrast, alternative text, font size and reading order.
+- [ ] Wire writing-quality findings into StrudelText Review UI and add dismiss/ignore persistence.
+- [ ] Integrate lookup functions into the StrudelSheets formula AST and cross-sheet resolver.
+- [ ] Wire slide accessibility findings into the live inspector and add navigation to affected objects.
+- [ ] Run all new regression tests using the pinned Rust toolchain; no test execution is claimed yet.
+
 ## 2026-12-15 — Local run and verification entry point
 - [x] Add stable Rust toolchain selection with rustfmt and Clippy components.
 - [x] Add Windows PowerShell launch/build and workspace test scripts.
