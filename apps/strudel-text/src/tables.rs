@@ -35,7 +35,7 @@ impl DocumentTable{
   if top>=bottom||left>=right||bottom>self.row_count()||right>self.column_count(){return Err(TableError::InvalidRange);}
   for row in top..bottom{for col in left..right{let c=&self.rows[row][col];if c.covered_by.is_some()||c.row_span>1||c.column_span>1{return Err(TableError::MergeConflict);}}}
   let mut joined=String::new();for row in top..bottom{for col in left..right{let text=&self.rows[row][col].text;if !text.is_empty(){if !joined.is_empty(){joined.push('\n');}joined.push_str(text);}}}
-  let selected_bytes=(top..bottom).flat_map(|row|(left..right).map(move|col|self.rows[row][col].text.len())).sum::<usize>();if self.total_text_bytes().saturating_sub(selected_bytes).saturating_add(joined.len())>MAX_TABLE_TEXT_BYTES{return Err(TableError::ResourceLimit);}
+  let mut selected_bytes=0usize;for row in top..bottom{for col in left..right{selected_bytes=selected_bytes.saturating_add(self.rows[row][col].text.len());}}if self.total_text_bytes().saturating_sub(selected_bytes).saturating_add(joined.len())>MAX_TABLE_TEXT_BYTES{return Err(TableError::ResourceLimit);}
   self.rows[top][left].text=joined;self.rows[top][left].row_span=(bottom-top)as u16;self.rows[top][left].column_span=(right-left)as u16;
   for row in top..bottom{for col in left..right{if row==top&&col==left{continue;}self.rows[row][col].text.clear();self.rows[row][col].covered_by=Some((top,left));}}
   Ok(())
