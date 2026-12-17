@@ -1,3 +1,7 @@
+## 2026-12-17 — Offline writing-quality diagnostics
+- Added deterministic, non-destructive writing checks for repeated words, long sentences, punctuation, heading conventions, spacing and common passive-voice hints.
+- Findings carry UTF-8 byte ranges for editor selection; analysis has strict document, finding and sentence limits and never rewrites content.
+
 ## 2026-12-15 — Lower-peak-memory native saves
 - Native `.stext` saves now stream JSON directly into a bounded temporary file. The 25 MiB document cap is enforced while bytes are written, avoiding a second full-document serialization buffer.
 - Save failures leave the previous document untouched. Runtime tests remain unexecuted pending Rust/Cargo availability.
