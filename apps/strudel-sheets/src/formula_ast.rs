@@ -206,6 +206,39 @@ impl FormulaExpr{
    let condition=arguments[0].evaluate_depth(resolver,depth+1)?;
    return if condition!=0.0{arguments[1].evaluate_depth(resolver,depth+1)}else if arguments.len()==3{arguments[2].evaluate_depth(resolver,depth+1)}else{Ok(0.0)};
   }
+  // Date/time functions consume numeric Excel serials and stay separate from
+  // range flattening so optional holiday/range arguments can be validated.
+  if matches!(name,"DATE"|"TIME") {
+   if arguments.len()!=3{return Err(FormulaAstError::InvalidArgumentCount);}
+   let values=arguments.iter().map(|arg|arg.evaluate_depth(resolver,depth+1)).collect::<Result<Vec<_>,_>>()?;
+   if values.iter().any(|v|!v.is_finite()||v.fract()!=0.0||v.abs()>100_000.0){return Err(FormulaAstError::Value);}
+   let (a,b,d)=(values[0] as i32,values[1] as i32,values[2] as i32);
+   return if name=="DATE"{let date=crate::date_time::date(a,b,d).map_err(map_datetime_error)?;crate::date_time::date_to_serial(date).map_err(map_datetime_error)}else{crate::date_time::time(a,b,d).map_err(map_datetime_error)};
+  }
+  if matches!(name,"YEAR"|"MONTH"|"DAY"|"HOUR"|"MINUTE"|"SECOND") {
+   if arguments.len()!=1{return Err(FormulaAstError::InvalidArgumentCount);}
+   let serial=arguments[0].evaluate_depth(resolver,depth+1)?;
+   return match name{"YEAR"=>crate::date_time::year(serial).map(|v|v as f64),"MONTH"=>crate::date_time::month(serial).map(|v|v as f64),"DAY"=>crate::date_time::day(serial).map(|v|v as f64),"HOUR"=>crate::date_time::hour(serial).map(|v|v as f64),"MINUTE"=>crate::date_time::minute(serial).map(|v|v as f64),_=>crate::date_time::second(serial).map(|v|v as f64)}.map_err(map_datetime_error);
+  }
+  if matches!(name,"EDATE"|"EOMONTH") {
+   if arguments.len()!=2{return Err(FormulaAstError::InvalidArgumentCount);}
+   let serial=arguments[0].evaluate_depth(resolver,depth+1)?;let months=arguments[1].evaluate_depth(resolver,depth+1)?;
+   if !months.is_finite()||months.fract()!=0.0||months.abs()>120_000.0{return Err(FormulaAstError::Value);}
+   return if name=="EDATE"{crate::date_time::edate(serial,months as i32)}else{crate::date_time::eomonth(serial,months as i32)}.map_err(map_datetime_error);
+  }
+  if matches!(name,"NETWORKDAYS"|"WORKDAY"|"DAYS"|"DAYS360") {
+   let valid=match name{"NETWORKDAYS"|"DAYS"|"DAYS360"=> (2..=3).contains(&arguments.len()),_=>arguments.len()==2};
+   if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
+   let first=arguments[0].evaluate_depth(resolver,depth+1)?;let second=arguments[1].evaluate_depth(resolver,depth+1)?;
+   let start=crate::date_time::DateTime::from_serial(first).map_err(map_datetime_error)?.date;
+   let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;
+   return match name{
+    "NETWORKDAYS"=>Ok(crate::date_time::networkdays(start,end,&[]) as f64),
+    "WORKDAY"=>{if second.fract()!=0.0||second.abs()>1_000_000.0{return Err(FormulaAstError::Value);}let date=crate::date_time::workday(start,second as i32,&[]).map_err(map_datetime_error)?;crate::date_time::date_to_serial(date).map_err(map_datetime_error)},
+    "DAYS"=>Ok((crate::date_time::date_to_serial(end).map_err(map_datetime_error)?-crate::date_time::date_to_serial(start).map_err(map_datetime_error)?)),
+    _=>{let european=if arguments.len()==3{let v=arguments[2].evaluate_depth(resolver,depth+1)?;if v!=0.0&&v!=1.0{return Err(FormulaAstError::Value);}v==1.0}else{false};Ok(crate::date_time::days360(start,end,european) as f64)}
+   };
+  }
   let mut values=Vec::new();
   for argument in arguments{match argument{
    Self::Range(start,end)=>values.extend(resolver.range(start,end)?),
@@ -276,7 +309,8 @@ impl FormulaExpr{
 }
 fn bool_number(value:bool)->f64{if value{1.0}else{0.0}}
 fn gcd(mut a:u64,mut b:u64)->u64{while b!=0{let r=a%b;a=b;b=r;}a}
-fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"COUNTIF"|"SUMIF"|"AVERAGEIF"|"COUNTIFS"|"SUMIFS"|"AVERAGEIFS"|"MATCH"|"XMATCH"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN")}
+fn map_datetime_error(error:crate::date_time::DateTimeError)->FormulaAstError{match error{crate::date_time::DateTimeError::Overflow=>FormulaAstError::InvalidNumber,_=>FormulaAstError::Value}}
+fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"NPER"|"NPV"|"SLN"|"SYD"|"DDB"|"IRR"|"COUNTIF"|"SUMIF"|"AVERAGEIF"|"COUNTIFS"|"SUMIFS"|"AVERAGEIFS"|"MATCH"|"XMATCH"|"IF"|"IFERROR"|"IFNA"|"IFS"|"CHOOSE"|"SUM"|"SUMSQ"|"AVERAGE"|"MIN"|"MAX"|"COUNT"|"PRODUCT"|"MEDIAN"|"ABS"|"SIGN"|"SQRT"|"POWER"|"ROUND"|"ROUNDUP"|"ROUNDDOWN"|"QUOTIENT"|"MOD"|"AND"|"OR"|"XOR"|"NOT"|"INT"|"TRUNC"|"EVEN"|"ODD"|"CEILING"|"FLOOR"|"FACT"|"GCD"|"LCM"|"COMBIN"|"PERMUT"|"DEGREES"|"RADIANS"|"ASIN"|"ACOS"|"ATAN"|"ATAN2"|"SINH"|"COSH"|"TANH"|"PI"|"EXP"|"LN"|"LOG10"|"LOG"|"SIN"|"COS"|"TAN"|"DATE"|"TIME"|"YEAR"|"MONTH"|"DAY"|"HOUR"|"MINUTE"|"SECOND"|"EDATE"|"EOMONTH"|"NETWORKDAYS"|"WORKDAY"|"DAYS"|"DAYS360")}
 #[cfg(test)]mod tests{
  use super::*;
  struct Resolver;impl FormulaResolver for Resolver{fn reference(&mut self,address:&str)->Result<f64,FormulaAstError>{match address{"A1"=>Ok(10.0),"B2"=>Ok(4.0),_=>Err(FormulaAstError::InvalidReference)}}fn range(&mut self,start:&str,end:&str)->Result<Vec<f64>,FormulaAstError>{if start=="A1"&&end=="B2"{Ok(vec![10.0,4.0,2.0])}else{Err(FormulaAstError::InvalidReference)}}}
