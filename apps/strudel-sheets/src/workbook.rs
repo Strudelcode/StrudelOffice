@@ -2125,3 +2125,41 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod compiled_formula_workbook_tests {
+    use super::*;
+
+    #[test]
+    fn compiled_formula_evaluates_cells_ranges_and_lookup() {
+        let mut sheet = Worksheet::new("Compiled");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("A2", CellInput::Number(3.0)).unwrap();
+        sheet.set("A3", CellInput::Number(5.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A3)".into())).unwrap();
+        sheet.set("B2", CellInput::Formula("=MATCH(5,A1:A3,0)".into())).unwrap();
+        sheet.set("B3", CellInput::Formula("=XMATCH(3,A1:A3,0,-1)".into())).unwrap();
+        assert_eq!(sheet.value_compiled("B1"), Ok(CellValue::Number(9.0)));
+        assert_eq!(sheet.value_compiled("B2"), Ok(CellValue::Number(3.0)));
+        assert_eq!(sheet.value_compiled("B3"), Ok(CellValue::Number(2.0)));
+    }
+
+    #[test]
+    fn compiled_formula_rejects_text_ranges_and_bad_syntax() {
+        let mut sheet = Worksheet::new("Compiled");
+        sheet.set("A1", CellInput::Text("text".into())).unwrap();
+        sheet.set("B1", CellInput::Formula("=SUM(A1:A1)".into())).unwrap();
+        assert_eq!(sheet.value_compiled("B1"), Err(FormulaError::Value));
+        sheet.set("B2", CellInput::Formula("=UNKNOWN(1)".into())).unwrap();
+        assert_eq!(sheet.value_compiled("B2"), Err(FormulaError::InvalidFormula));
+    }
+
+    #[test]
+    fn compiled_formula_preserves_legacy_value_api() {
+        let mut sheet = Worksheet::new("Compiled");
+        sheet.set("A1", CellInput::Number(6.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=A1*7".into())).unwrap();
+        assert_eq!(sheet.value("B1"), Ok(CellValue::Number(42.0)));
+        assert_eq!(sheet.value_compiled("B1"), Ok(CellValue::Number(42.0)));
+    }
+}
