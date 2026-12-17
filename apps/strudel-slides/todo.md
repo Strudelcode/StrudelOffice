@@ -180,3 +180,6 @@ The same presentation must render consistently in edit mode, slideshow mode and 
 - [ ] Connect export profiles to native export dialogs and real renderers.
 - [ ] Implement and verify PNG/JPEG/SVG/PDF/web export pipelines and notes inclusion.
 - [ ] Add visual regression tests for export scale, clipping, fonts and transparent backgrounds.
+
+- [x] Add an interactive export preflight panel for format, quality, scale, notes, transparency and slide-range settings.
+- [ ] Connect the preflight profile to real export renderers and save dialogs; current panel estimates only.
