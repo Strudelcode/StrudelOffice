@@ -24,9 +24,8 @@ fn stop_word(word:&str)->bool{
  STOP.iter().any(|stop|word.eq_ignore_ascii_case(stop))
 }
 fn sentence_lengths(text:&str)->Vec<usize>{
- let mut lengths=Vec::new();let mut count=0usize;
- for word in tokens(text){count+=1;if matches!(word.chars().last(),Some('.'|'!'|'?')){lengths.push(count);count=0;}}
- if count>0{lengths.push(count);}lengths
+ text.split_inclusive(|character|matches!(character,'.'|'!'|'?'))
+  .map(|sentence|tokens(sentence).count()).filter(|count|*count>0).collect()
 }
 /// Computes bounded word-frequency and document-structure statistics.
 pub fn analyze(text:&str)->Result<DocumentInsights,InsightsError>{
@@ -40,13 +39,14 @@ pub fn analyze(text:&str)->Result<DocumentInsights,InsightsError>{
  }
  let lengths=sentence_lengths(text);let sentences=lengths.len();
  let average=if sentences==0{0.0}else{words as f64/sentences as f64};
+ let unique_words=frequencies.len();
  let mut top_words=frequencies.into_iter().collect::<Vec<_>>();
  top_words.sort_by(|a,b|b.1.cmp(&a.1).then_with(||a.0.cmp(&b.0)));top_words.truncate(MAX_KEYWORDS);
  let paragraphs=text.split("\n\n").filter(|p|!p.trim().is_empty()).count();
  let reading_minutes=words.div_ceil(200);let speaking_minutes=words.div_ceil(130);
  Ok(DocumentInsights{
   characters:text.chars().count(),characters_without_whitespace:text.chars().filter(|c|!c.is_whitespace()).count(),
-  words,unique_words:top_words.len(),paragraphs,sentences,average_words_per_sentence:average,
+  words,unique_words,paragraphs,sentences,average_words_per_sentence:average,
   longest_sentence_words:lengths.into_iter().max().unwrap_or(0),reading_minutes,speaking_minutes,top_words,
   heading_count:text.lines().filter(|line|{let line=line.trim_start();line.starts_with("# ")||line.starts_with("## ")||line.starts_with("### ")}).count(),
   list_item_count:text.lines().filter(|line|{let line=line.trim_start();line.starts_with("- ")||line.starts_with("* ")||line.starts_with("+ ")||line.starts_with("1. ")}).count(),
