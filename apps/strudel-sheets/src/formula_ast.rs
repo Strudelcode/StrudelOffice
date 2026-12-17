@@ -238,7 +238,7 @@ impl FormulaExpr{
    return match name{
     "WORKDAY"=>{if !second.is_finite()||second.fract()!=0.0||second.abs()>1_000_000.0{return Err(FormulaAstError::Value);}let date=crate::date_time::workday(start,second as i32,&holidays).map_err(map_datetime_error)?;crate::date_time::date_to_serial(date).map_err(map_datetime_error)},
     "NETWORKDAYS"=>{let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;Ok(crate::date_time::networkdays(start,end,&holidays) as f64)},
-    "DAYS"=>{let start_serial=crate::date_time::date_to_serial(start).map_err(map_datetime_error)?;let end_date=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;let end_serial=crate::date_time::date_to_serial(end_date).map_err(map_datetime_error)?;Ok(end_serial-start_serial)},
+    "DAYS"=>{let start_serial=crate::date_time::date_to_serial(start).map_err(map_datetime_error)?;let end_date=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;let end_serial=crate::date_time::date_to_serial(end_date).map_err(map_datetime_error)?;Ok(start_serial-end_serial)},
     _=>{let end=crate::date_time::DateTime::from_serial(second).map_err(map_datetime_error)?.date;let european=if arguments.len()==3{let v=arguments[2].evaluate_depth(resolver,depth+1)?;if v!=0.0&&v!=1.0{return Err(FormulaAstError::Value);}v==1.0}else{false};Ok(crate::date_time::days360(start,end,european) as f64)}
    };
   }
