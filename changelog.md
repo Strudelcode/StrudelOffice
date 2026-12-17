@@ -240,3 +240,5 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added focused regression tests; none have been executed in this environment.
 
 - Integrated the StrudelSlides export preflight panel into the toolbar; it previews output settings and resource estimates without claiming to write files.
+
+- Added a structured StrudelText table model with bounded row/column operations, merged cells, formatting metadata and TSV interchange; live editor and native-format integration remain open.
