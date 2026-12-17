@@ -152,3 +152,12 @@ A task is complete only when it works in the running app, persists through save/
 - [x] Add template search/category filters and required/optional field validation.
 - [x] Render templates into the existing native Document model with output and input limits.
 - [ ] Add a localized template gallery and field-entry dialog to the live editor; wire template application through unsaved-change protection and undo history.
+
+
+## 2026-12-17 — Document structure and references
+- [x] Add bounded section/page configuration with columns, margins, headers/footers and page-number fields.
+- [x] Add stable footnote/endnote anchors with edit rebasing and independent numbering.
+- [x] Add bibliography source management and style-aware citation/bibliography rendering models.
+- [ ] Connect sections, notes and citations to the live ribbon and document editor.
+- [ ] Persist section, footnote, endnote and bibliography metadata in the native document format.
+- [ ] Verify pagination, footnote placement, bibliography sorting and citation rendering with executable tests.
