@@ -2145,6 +2145,20 @@ mod compiled_formula_workbook_tests {
     }
 
     #[test]
+    fn compiled_formula_supports_conditional_aggregates() {
+        let mut sheet = Worksheet::new("Criteria");
+        sheet.set("A1", CellInput::Number(1.0)).unwrap();
+        sheet.set("A2", CellInput::Number(3.0)).unwrap();
+        sheet.set("A3", CellInput::Number(3.0)).unwrap();
+        sheet.set("B1", CellInput::Formula("=COUNTIF(A1:A3,3)".into())).unwrap();
+        sheet.set("B2", CellInput::Formula("=SUMIF(A1:A3,3,A1:A3)".into())).unwrap();
+        sheet.set("B3", CellInput::Formula("=COUNTIFS(A1:A3,3,A1:A3,3)".into())).unwrap();
+        assert_eq!(sheet.value_compiled("B1"), Ok(CellValue::Number(2.0)));
+        assert_eq!(sheet.value_compiled("B2"), Ok(CellValue::Number(6.0)));
+        assert_eq!(sheet.value_compiled("B3"), Ok(CellValue::Number(2.0)));
+    }
+
+    #[test]
     fn compiled_formula_rejects_text_ranges_and_bad_syntax() {
         let mut sheet = Worksheet::new("Compiled");
         sheet.set("A1", CellInput::Text("text".into())).unwrap();
