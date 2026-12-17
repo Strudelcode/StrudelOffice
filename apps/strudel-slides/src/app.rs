@@ -101,6 +101,8 @@ pub struct SlidesApp {
     metadata_baseline: Option<(u64, SlideMetadata, Size)>,
     spatial_index: SpatialIndex,
     spatial_index_dirty: bool,
+    accessibility_open: bool,
+    accessibility_issues: Vec<crate::accessibility_audit::AccessibilityIssue>,
 }
 
 impl SlidesApp {
@@ -108,7 +110,7 @@ impl SlidesApp {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
         Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -380,6 +382,12 @@ impl eframe::App for SlidesApp {
                     });
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
+                if ui.button("Accessibility").clicked() {
+                    self.accessibility_issues = self.presentation.slides.get(self.presentation.active_slide)
+                        .and_then(|slide| crate::accessibility_audit::audit_slide(slide).ok())
+                        .unwrap_or_default();
+                    self.accessibility_open = true;
+                }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
                 if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 ui.separator();
@@ -761,6 +769,39 @@ impl eframe::App for SlidesApp {
                     }
                 }
             }
+        }
+
+        if self.accessibility_open {
+            let mut open = self.accessibility_open;
+            egui::Window::new("Slide accessibility")
+                .open(&mut open)
+                .default_width(560.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label(format!("{} issue(s) on the current slide", self.accessibility_issues.len()));
+                    ui.separator();
+                    if self.accessibility_issues.is_empty() {
+                        ui.label("No issues found by the current accessibility checks.");
+                    } else {
+                        egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                            for issue in &self.accessibility_issues {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(format!("{:?}", issue.severity)).strong());
+                                    ui.label(format!("Object {} · {:?}", issue.item_id, issue.kind));
+                                });
+                                ui.label(&issue.message);
+                                ui.label(egui::RichText::new(&issue.recommendation).weak().small());
+                                ui.separator();
+                            }
+                        });
+                    }
+                    if ui.button("Re-run audit").clicked() {
+                        self.accessibility_issues = self.presentation.slides.get(self.presentation.active_slide)
+                            .and_then(|slide| crate::accessibility_audit::audit_slide(slide).ok())
+                            .unwrap_or_default();
+                    }
+                });
+            self.accessibility_open = open;
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
