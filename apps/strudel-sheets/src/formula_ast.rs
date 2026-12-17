@@ -117,6 +117,35 @@ impl FormulaExpr{
   if value.is_finite(){Ok(value)}else{Err(FormulaAstError::InvalidNumber)}
  }
  fn evaluate_call<R:FormulaResolver>(&self,name:&str,arguments:&[FormulaExpr],resolver:&mut R,depth:usize)->Result<f64,FormulaAstError>{
+  // MATCH/XMATCH keep the lookup range as one bounded resolver operation instead
+  // of flattening it together with the scalar arguments below.
+  if name=="MATCH"||name=="XMATCH" {
+   let valid=if name=="MATCH"{(2..=3).contains(&arguments.len())}else{(2..=4).contains(&arguments.len())};
+   if !valid{return Err(FormulaAstError::InvalidArgumentCount);}
+   let needle=arguments[0].evaluate_depth(resolver,depth+1)?;
+   let Self::Range(start,end)=&arguments[1] else{return Err(FormulaAstError::Value)};
+   let range=resolver.range(start,end)?;
+   if range.is_empty(){return Err(FormulaAstError::Value);}
+   if range.len()>crate::lookup_engine::MAX_LOOKUP_CELLS{return Err(FormulaAstError::CalculationLimit);}
+   let match_mode=if name=="MATCH"{if arguments.len()==3{arguments[2].evaluate_depth(resolver,depth+1)? as i32}else{1}}else if arguments.len()>=3{arguments[2].evaluate_depth(resolver,depth+1)? as i32}else{0};
+   let search_mode=if name=="XMATCH"&&arguments.len()==4{arguments[3].evaluate_depth(resolver,depth+1)? as i32}else{1};
+   let exact=match_mode==0;
+   let ascending=search_mode==2||search_mode==-2||name=="MATCH";
+   if !matches!(match_mode,-1..=2)||!matches!(search_mode,-2..=2)||search_mode==0{return Err(FormulaAstError::Value);}
+   if match_mode==2{return Err(FormulaAstError::Value);}
+   let values:Vec<_>=range.iter().copied().map(crate::lookup_engine::Value::Number).collect();
+   let key=crate::lookup_engine::Value::Number(needle);
+   let mode=if exact{crate::lookup_engine::MatchMode::Exact}else if match_mode==1{crate::lookup_engine::MatchMode::NextSmaller}else{crate::lookup_engine::MatchMode::NextLarger};
+   let search=match search_mode{ -1=>crate::lookup_engine::SearchMode::LastToFirst,2=>crate::lookup_engine::SearchMode::BinaryAscending,-2=>crate::lookup_engine::SearchMode::BinaryDescending,_=>crate::lookup_engine::SearchMode::FirstToLast};
+   let index=crate::lookup_engine::find(&key,&values,mode,search,false).map_err(|error|match error{
+    crate::lookup_engine::LookupError::NotFound|crate::lookup_engine::LookupError::Empty=>FormulaAstError::Value,
+    crate::lookup_engine::LookupError::Limit=>FormulaAstError::CalculationLimit,
+    crate::lookup_engine::LookupError::NonFinite=>FormulaAstError::InvalidNumber,
+    _=>FormulaAstError::Value,
+   })?;
+   let _=ascending;
+   return Ok((index+1) as f64);
+  }
   if name=="IF"{
    if !(2..=3).contains(&arguments.len()){return Err(FormulaAstError::InvalidArgumentCount);}
    let condition=arguments[0].evaluate_depth(resolver,depth+1)?;
