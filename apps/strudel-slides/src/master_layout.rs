@@ -257,6 +257,7 @@ assert!(object_matches_placeholder(&image,PlaceholderKind::Image));
 #[cfg(test)]
 mod master_replace_atomicity_tests{
  use super::*;
+ fn master(id:u64,name:&str,parent:Option<MasterId>)->SlideMaster{SlideMaster{id:MasterId(id),name:name.into(),theme:MasterTheme::default(),elements:vec![MasterElement{id:MasterElementId(1),kind:PlaceholderKind::Title,bounds:Rect{x:40.0,y:30.0,width:500.0,height:100.0},style:PlaceholderStyle::default(),layer:MasterLayer::Content,visible:true,locked:false,label:String::new(),fit:PlaceholderFit::Contain}],page_size:Size::default(),parent,revision:0}}
  #[test]
  fn failed_cycle_replacement_preserves_original_registry(){
   let mut registry=MasterRegistry::default();
