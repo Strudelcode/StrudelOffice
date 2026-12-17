@@ -84,3 +84,9 @@
 - Added nine slide layout presets (title, title/body, two-column, three-card, quote, section divider, image/text split and closing) with finite in-bounds placement.
 - Layout application creates ordinary editable slide objects, validates resource limits and never overwrites existing slide content.
 - Added geometry and non-destructive application tests; tests are authored but not executed.
+
+
+## 2026-12-17 — Export profiles and preflight audit
+- Added validated PNG/JPEG/SVG/PDF/web-presentation export profiles, page-range planning, output dimension calculation and pixel/estimated-byte budgets.
+- Added per-slide export audits for text/vector/raster counts, missing image alt text and objects extending far beyond slide bounds.
+- The preflight engine is registered but not yet wired to native export dialogs or renderers. Tests are authored, not executed.
