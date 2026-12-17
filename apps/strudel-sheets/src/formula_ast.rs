@@ -370,3 +370,20 @@ fn is_known(name:&str)->bool{matches!(name,"TRUE"|"FALSE"|"NA"|"PV"|"FV"|"PMT"|"
  #[test]fn multi_criteria_aggregates_match_all_pairs(){assert_eq!(eval("=COUNTIFS(A1:A3,2,C1:C3,1)"),Ok(2.0));assert_eq!(eval("=SUMIFS(B1:B3,A1:A3,2,C1:C3,1)"),Ok(60.0));assert_eq!(eval("=AVERAGEIFS(B1:B3,A1:A3,2,C1:C3,1)"),Ok(30.0));}
  #[test]fn multi_criteria_rejects_mismatched_ranges(){assert_eq!(eval("=COUNTIFS(A1:A3,2,A1:A2,1)"),Err(FormulaAstError::Value));}
 }
+
+#[cfg(test)]
+mod date_time_formula_tests {
+ use super::*;
+ struct Empty;
+ impl FormulaResolver for Empty {
+  fn reference(&mut self,_:&str)->Result<f64,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+  fn range(&mut self,_:&str,_:&str)->Result<Vec<f64>,FormulaAstError>{Err(FormulaAstError::InvalidReference)}
+ }
+ fn eval(formula:&str)->Result<f64,FormulaAstError>{FormulaExpr::parse(formula)?.evaluate(&mut Empty)}
+ #[test]fn date_components_compose_and_extract(){assert_eq!(eval("=YEAR(DATE(2024,2,29))").unwrap(),2024.0);assert_eq!(eval("=MONTH(DATE(2024,2,29))").unwrap(),2.0);assert_eq!(eval("=DAY(DATE(2024,2,29))").unwrap(),29.0);}
+ #[test]fn time_components_use_fractional_day_serials(){let value=eval("=TIME(13,14,15)").unwrap();assert_eq!(eval(&format!("=HOUR({value})")).unwrap(),13.0);assert_eq!(eval(&format!("=MINUTE({value})")).unwrap(),14.0);assert_eq!(eval(&format!("=SECOND({value})")).unwrap(),15.0);}
+ #[test]fn month_end_and_month_shift_are_available_in_formulas(){let jan=eval("=DATE(2024,1,31)").unwrap();let feb=eval(&format!("=EOMONTH({jan},1)")).unwrap();assert_eq!(eval(&format!("=DAY({feb})")).unwrap(),29.0);let shifted=eval(&format!("=EDATE({jan},1)")).unwrap();assert_eq!(eval(&format!("=DAY({shifted})")).unwrap(),29.0);}
+ #[test]fn working_day_and_network_day_functions_skip_weekends(){let start=eval("=DATE(2024,1,5)").unwrap();let workday=eval(&format!("=WORKDAY({start},1)")).unwrap();assert_eq!(eval(&format!("=DAY({workday})")).unwrap(),8.0);let end=eval("=DATE(2024,1,10)").unwrap();assert_eq!(eval(&format!("=NETWORKDAYS({start},{end})")).unwrap(),4.0);}
+ #[test]fn days_and_days360_return_day_counts(){let a=eval("=DATE(2024,1,1)").unwrap();let b=eval("=DATE(2024,2,1)").unwrap();assert_eq!(eval(&format!("=DAYS({b},{a})")).unwrap(),31.0);assert_eq!(eval(&format!("=DAYS360({a},{b})")).unwrap(),30.0);}
+ #[test]fn invalid_excel_serials_return_value_errors(){assert_eq!(eval("=YEAR(60)").unwrap_err(),FormulaAstError::Value);assert_eq!(eval("=DATE(2024,2,29,1)").unwrap_err(),FormulaAstError::InvalidArgumentCount);}
+}
