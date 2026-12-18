@@ -597,3 +597,5 @@ A feature is not complete until it has representative small, medium and large fi
 
 - [x] Scope conditional-format rules to a specific worksheet instead of accidentally applying them to matching coordinates on every sheet.
 - [x] Reject conditional rules targeting nonexistent sheets and saved-table sort/filter columns outside their table range.
+
+- [x] Avoid evaluating formula cells during grid rendering unless an enabled conditional rule actually targets that formula cell and needs its calculated value; raw number/text/blank rules use the input directly.

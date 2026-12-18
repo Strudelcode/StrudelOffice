@@ -1283,7 +1283,23 @@ impl eframe::App for SheetsApp {
                                 }
                             }
                             let input = self.workbook.active_sheet().input(&address).unwrap_or(CellInput::Blank);
-                            let calculated = self.workbook.active_sheet().value(&address).ok();
+                            // Avoid formula evaluation for ordinary cells and for rules that
+                            // can decide from the raw input alone. This keeps the visible grid
+                            // cheap when workbooks contain many formulas but few conditional rules.
+                            let needs_formula_value = self.workbook.conditional_formats.rules.iter().any(|rule| {
+                                rule.enabled
+                                    && rule.sheet_index == self.workbook.active_sheet
+                                    && rule.range.contains(coordinate)
+                                    && matches!(&rule.condition,
+                                        crate::conditional_formatting::ConditionalCondition::Numeric { .. }
+                                        | crate::conditional_formatting::ConditionalCondition::Text { .. })
+                                    && matches!(&input, CellInput::Formula(_))
+                            });
+                            let calculated = if needs_formula_value {
+                                self.workbook.active_sheet().value(&address).ok()
+                            } else {
+                                None
+                            };
                             let overlay = self.workbook.conditional_formats.evaluate(
                                 self.workbook.active_sheet, coordinate, &input, calculated.as_ref(),
                                 &crate::conditional_formatting::ConditionalContext::default(),
