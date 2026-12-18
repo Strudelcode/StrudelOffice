@@ -135,7 +135,7 @@ impl SlidesApp {
                 ..Default::default()
             },
         ).expect("settings-derived autosave policy is valid");
-        Self { presentation, current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
+        Self { presentation, current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: recovered,
             status: if recovered { "Recovered an unsaved presentation".into() } else { "Ready · Stored locally".into() }, recent_path, recent, autosave, recovery, autosave_seen_dirty: false, last_recovery_fingerprint: None, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), export_open: false, export_profile: crate::export_profiles::ExportProfile::default(), export_plan: None, export_error: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
     }
 
@@ -267,6 +267,10 @@ impl SlidesApp {
                 self.selected_object = None;
                 self.selected_objects.clear();
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("slides-active");
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
             }
@@ -1083,6 +1087,10 @@ impl eframe::App for SlidesApp {
                 self.inspector_baseline = None;
                 self.metadata_baseline = None;
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("slides-active");
                 self.status = "New presentation".into();
             }
         }

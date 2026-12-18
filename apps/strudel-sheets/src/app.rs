@@ -605,6 +605,10 @@ impl SheetsApp {
                 self.sheet_name_edit_index = self.workbook.active_sheet;
                 self.sheet_name_edit = self.workbook.active_sheet().name.clone();
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("sheets-active");
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
             }
@@ -1468,6 +1472,10 @@ impl eframe::App for SheetsApp {
                 self.undo.clear();
                 self.redo.clear();
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("sheets-active");
                 self.status = "New workbook".into();
             }
         }
