@@ -69,6 +69,9 @@ pub struct SheetsApp {
     table_filter_text: String,
     table_sort_column: usize,
     table_sort_descending: bool,
+    table_secondary_sort_enabled: bool,
+    table_secondary_sort_column: usize,
+    table_secondary_sort_descending: bool,
     table_snapshot: Option<crate::table::TableSnapshot>,
     table_view: Option<crate::table::TableView>,
     table_status: String,
@@ -88,6 +91,7 @@ pub struct SheetsApp {
     pivot_aggregation: crate::pivot::PivotAggregation,
     pivot_result: Option<crate::pivot::PivotTable>,
     pivot_status: String,
+    pivot_headers: Vec<String>,
     pivot_filter_column: usize,
     pivot_filter_text: String,
     pivot_value_display: crate::pivot::PivotValueDisplay,
@@ -204,6 +208,9 @@ impl SheetsApp {
             table_filter_text: String::new(),
             table_sort_column: 0,
             table_sort_descending: false,
+            table_secondary_sort_enabled: false,
+            table_secondary_sort_column: 1,
+            table_secondary_sort_descending: false,
             table_snapshot: None,
             table_view: None,
             table_status: "Choose a range and build a table view.".into(),
@@ -223,6 +230,7 @@ impl SheetsApp {
             pivot_aggregation: crate::pivot::PivotAggregation::Sum,
             pivot_result: None,
             pivot_status: "Choose a source range and build a pivot summary.".into(),
+            pivot_headers: Vec::new(),
             pivot_filter_column: 0,
             pivot_filter_text: String::new(),
             pivot_value_display: crate::pivot::PivotValueDisplay::Raw,
@@ -480,6 +488,7 @@ impl SheetsApp {
         let result = TableSnapshot::from_worksheet(self.workbook.active_sheet(), &range)
             .and_then(|mut snapshot| {
                 let source_rows = snapshot.rows.len();
+                self.pivot_headers = snapshot.headers.clone();
                 if !self.pivot_filter_text.trim().is_empty() {
                     if self.pivot_filter_column >= snapshot.headers.len() {
                         return Err(crate::table::TableError::InvalidFilter);
@@ -614,11 +623,22 @@ impl SheetsApp {
             .and_then(|mut snapshot| {
                 if !snapshot.headers.is_empty() {
                     let sort_column = self.table_sort_column.min(snapshot.headers.len() - 1);
-                    snapshot.sort(&[SortRule {
+                    let mut sort_rules = vec![SortRule {
                         column: sort_column,
                         direction: if self.table_sort_descending { SortDirection::Descending } else { SortDirection::Ascending },
                         kind: SortType::Automatic,
-                    }])?;
+                    }];
+                    if self.table_secondary_sort_enabled {
+                        let secondary = self.table_secondary_sort_column.min(snapshot.headers.len() - 1);
+                        if secondary != sort_column {
+                            sort_rules.push(SortRule {
+                                column: secondary,
+                                direction: if self.table_secondary_sort_descending { SortDirection::Descending } else { SortDirection::Ascending },
+                                kind: SortType::Automatic,
+                            });
+                        }
+                    }
+                    snapshot.sort(&sort_rules)?;
                 }
                 let filter = if self.table_filter_text.trim().is_empty() {
                     TableFilter::default()
@@ -1825,6 +1845,9 @@ impl eframe::App for SheetsApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.add(egui::DragValue::new(&mut self.table_sort_column).range(0..=255).prefix("Sort column index "));
                         ui.checkbox(&mut self.table_sort_descending, "Descending");
+                        ui.checkbox(&mut self.table_secondary_sort_enabled, "Then sort by");
+                        ui.add(egui::DragValue::new(&mut self.table_secondary_sort_column).range(0..=255).prefix("Second column "));
+                        ui.checkbox(&mut self.table_secondary_sort_descending, "Second descending");
                         ui.add(egui::DragValue::new(&mut self.table_filter_column).range(0..=255).prefix("Filter column index "));
                         ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.table_filter_text).hint_text("Contains…"));
                         if ui.button("Apply").clicked() { self.build_table_view(); }
@@ -1867,6 +1890,10 @@ impl eframe::App for SheetsApp {
             let mut pivot_open = self.pivot_open;
             egui::Window::new("Pivot table").open(&mut pivot_open).default_width(760.0).resizable(true).show(ctx, |ui| {
                 ui.label("Create a read-only grouped summary from a worksheet range. Source cells are never modified.");
+                if !self.pivot_headers.is_empty() {
+                    ui.label(egui::RichText::new("Field index mapping").strong().small());
+                    ui.horizontal_wrapped(|ui| { for (index, header) in self.pivot_headers.iter().enumerate() { ui.label(format!("{index}: {header}")); } });
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::DragValue::new(&mut self.pivot_first_row).range(1..=1_000_000).prefix("First row "));
                     ui.add(egui::DragValue::new(&mut self.pivot_last_row).range(1..=1_000_000).prefix("Last row "));

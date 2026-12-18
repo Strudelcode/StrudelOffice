@@ -1,3 +1,8 @@
+## 2026-12-18 — Multi-key table sorting and pivot field labels
+- Extended the saved-table viewer with an optional secondary sort key and independent ascending/descending direction. The existing stable sort engine now receives both keys.
+- Added regression coverage proving that secondary keys resolve primary-key ties without disturbing deterministic source-row ordering.
+- Pivot configuration now displays the source header-to-index mapping, so row, column, value and filter fields can be selected without guessing numeric column positions.
+
 ## 2026-12-18 — Pivot result export
 - Added an export action that writes the current pivot snapshot into a newly created worksheet as real editable cell values.
 - The output includes row and column labels, row totals, column totals and the grand total.
