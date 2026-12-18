@@ -11,6 +11,9 @@ pub mod runtime;
 pub mod task_queue;
 pub mod workspace;
 pub mod design_system;
+pub mod file_types;
+pub mod document_session;
+pub mod recovery;
 
 use eframe::egui;
 use std::path::PathBuf;

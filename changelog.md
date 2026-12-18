@@ -1,3 +1,10 @@
+## 2026-12-18 — Shared document lifecycle and file safety
+- Added a shared file-kind detector that uses bounded content sniffing, prioritizes recognized signatures over extensions and flags misleading native-file extensions.
+- Added a reusable document-session state machine for open/save/save-as operations, revision tracking, stale async-operation rejection, external-change conflicts and explicit close decisions.
+- Added a bounded recovery snapshot store with versioned envelopes, CRC-32 integrity validation, per-document recovery, byte/count retention and typed failure reporting.
+- Added focused Rust unit tests for detection, lifecycle transitions, conflict resolution, save failure, snapshot integrity and retention.
+- These are shared Rust foundations; app-level wiring, native serialization integration and execution of the test suite remain open.
+
 ## 2026-12-17
 - Added StrudelText's bounded offline writing-quality diagnostics with UTF-8 anchored findings.
 - Added StrudelSheets lookup primitives (XLOOKUP/VLOOKUP/HLOOKUP/INDEX, approximate and binary search, bounded wildcard matching); formula parser integration remains open.

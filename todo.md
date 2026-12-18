@@ -1,3 +1,12 @@
+## 2026-12-18 — Shared lifecycle and file-safety primitives
+- [x] Add conservative, bounded file-kind detection with signature-over-extension precedence and native-format mismatch checks.
+- [x] Add a shared document-session state machine for open/save/save-as, stale-operation tokens, dirty revisions, external-change conflicts and explicit close decisions.
+- [x] Add a bounded, versioned crash-recovery snapshot store with CRC-32 integrity checks, per-document recovery, size limits and newest-first retention.
+- [x] Add focused unit tests for the shared primitives, including malformed input, stale operations, conflict handling and retention limits.
+- [ ] Connect the shared session state machine to all three live editors and their open/save/close dialogs.
+- [ ] Connect recovery snapshots to each app's autosave timer, startup recovery prompt and native document serializer.
+- [ ] Run the new tests and workspace checks using the pinned Rust toolchain before marking these engines verified.
+
 ## 2026-12-17 — Document insights
 - [x] Add a bounded offline statistics engine and a Review-ribbon insights panel.
 - [ ] Add language-aware syllable and readability estimates only with validated per-language rules; current reading/speaking times are simple word-rate estimates.
