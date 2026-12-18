@@ -60,10 +60,10 @@ mod tests {
     #[test]
     fn ranges_are_ordered_clamped_and_utf8_safe() {
         let text = "aé🙂z";
-        assert_eq!(normalize_byte_range(text, 3, 6), ByteRange { start: 2, end: 6 });
+        assert_eq!(normalize_byte_range(text, 3, 6), ByteRange { start: 3, end: 7 });
         assert_eq!(normalize_byte_range(text, -5, 99), ByteRange { start: 0, end: text.len() });
-        assert_eq!(normalize_byte_range(text, 6, 2), ByteRange { start: 2, end: 6 });
-        assert_eq!(normalize_byte_range(text, 4, 4), ByteRange { start: 2, end: 6 });
+        assert_eq!(normalize_byte_range(text, 6, 2), ByteRange { start: 1, end: 7 });
+        assert_eq!(normalize_byte_range(text, 4, 4), ByteRange { start: 3, end: 7 });
     }
 
     #[test]
