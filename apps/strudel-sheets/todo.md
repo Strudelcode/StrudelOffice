@@ -92,7 +92,7 @@ Follow this order: first make the application start and load correctly, then pro
 ## Phase 4 — Advanced analysis and compatibility
 - [x] Add an interactive pivot-table workflow with row/column grouping, six aggregations, totals and refreshable snapshot results (verification pending).
 - [ ] Add persistent pivot definitions, calculated fields, report filters and drill-through to source rows.
-- [x] Expose two independently configured table filter conditions with AND/OR matching in the interactive viewer (verification pending).
+- [x] Expose two independently configured table filter conditions with AND/OR matching in the interactive viewer; empty OR filters correctly preserve all rows (verification pending).
 - [x] Export all filtered/sorted table-view rows to a new worksheet with sparse blanks, typed values, protection checks and atomic batch writes (verification pending).
 - [x] Add selectable text/numeric table filter operators, two-condition AND/OR filtering and per-column summary statistics; reject numeric summary overflow (verification pending).
 - [x] Add an optional second sort key to the saved-table viewer and expose pivot source-field names beside field indices (verification pending).

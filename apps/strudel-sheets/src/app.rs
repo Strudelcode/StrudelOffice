@@ -1984,7 +1984,7 @@ impl eframe::App for SheetsApp {
                                 ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::GreaterOrEqual, "At least");
                             });
                         if ui.button("Apply").clicked() { self.build_table_view(); }
-                        if ui.button("Clear filter").clicked() { self.table_filter_text.clear(); self.build_table_view(); }
+                        if ui.button("Clear filter").clicked() { self.table_filter_text.clear(); self.table_second_filter_text.clear(); self.table_second_filter_enabled = false; self.build_table_view(); }
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.checkbox(&mut self.table_second_filter_enabled, "Add second condition");

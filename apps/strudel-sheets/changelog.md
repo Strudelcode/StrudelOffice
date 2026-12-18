@@ -3,6 +3,7 @@
 - Added a second independently configured column, comparison operator and value; both conditions support all nine existing text/numeric operators.
 - Numeric conditions require finite numeric thresholds. An enabled but empty second condition is ignored, and the first condition may be left blank to use only the second.
 - Added explicit Match all (AND) / Match any (OR) selection and a dedicated Apply conditions action.
+- Clearing filters resets both conditions. Corrected the empty-filter identity so an empty OR filter retains all source rows instead of hiding every row; added regression coverage.
 - Kept filter construction bounded to two terms in the UI; the underlying engine retains its broader 64-term limit.
 
 ## 2026-12-18 — Filtered table export

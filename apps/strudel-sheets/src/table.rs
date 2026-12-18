@@ -89,11 +89,15 @@ impl TableSnapshot{
     }
     pub fn apply_filter(&self,filter:&TableFilter)->Result<TableView,TableError>{
         if filter.terms.len()>MAX_FILTER_TERMS||filter.terms.iter().any(|term|term.column>=self.headers.len()||matches!(&term.value,FilterValue::Number(n) if !n.is_finite())){return Err(TableError::InvalidFilter);}
-        let visible_rows=self.rows.iter().enumerate().filter_map(|(index,row)|{
-            let mut outcomes=filter.terms.iter().map(|term|matches_term(row.values.get(term.column)?,term));
-            let accepted=match filter.join{FilterJoin::All=>outcomes.all(|value|value),FilterJoin::Any=>outcomes.any(|value|value)};
-            if accepted{Some(index)}else{None}
-        }).collect();
+        let visible_rows=if filter.terms.is_empty(){
+            (0..self.rows.len()).collect()
+        }else{
+            self.rows.iter().enumerate().filter_map(|(index,row)|{
+                let mut outcomes=filter.terms.iter().map(|term|matches_term(row.values.get(term.column)?,term));
+                let accepted=match filter.join{FilterJoin::All=>outcomes.all(|value|value),FilterJoin::Any=>outcomes.any(|value|value)};
+                if accepted{Some(index)}else{None}
+            }).collect()
+        };
         let mut view=TableView{visible_rows,page:0,page_size:100,total_pages:0};view.recalculate_pages();Ok(view)
     }
     pub fn sort(&mut self,rules:&[SortRule])->Result<(),TableError>{
@@ -199,6 +203,7 @@ mod tests{
     ]}}
     #[test]fn validates_table_range_limits(){assert_eq!(TableRange{first_row:0,last_row:3,first_column:1,last_column:2,header_row:None}.validate(),Err(TableError::InvalidRange));}
     #[test]fn rejects_huge_ranges_before_allocating(){assert_eq!(TableRange{first_row:1,last_row:MAX_TABLE_ROWS as u32+1,first_column:1,last_column:2,header_row:None}.validate(),Err(TableError::ResourceLimit));}
+    #[test]fn empty_any_filter_keeps_all_rows(){let view=table().apply_filter(&TableFilter{terms:Vec::new(),join:FilterJoin::Any}).unwrap();assert_eq!(view.visible_rows,vec![0,1,2,3]);}
     #[test]fn filter_contains_is_case_insensitive_by_default(){let view=table().apply_filter(&TableFilter{terms:vec![FilterTerm{column:0,comparison:Comparison::Contains,value:FilterValue::Text("AL".into()),case_sensitive:false}],join:FilterJoin::All}).unwrap();assert_eq!(view.visible_rows,vec![0]);}
     #[test]fn filter_supports_numeric_comparisons(){let view=table().apply_filter(&TableFilter{terms:vec![FilterTerm{column:1,comparison:Comparison::GreaterOrEqual,value:FilterValue::Number(20.0),case_sensitive:false}],join:FilterJoin::All}).unwrap();assert_eq!(view.visible_rows,vec![1,2]);}
     #[test]fn filter_supports_any_and_all_logic(){let source=table();let terms=vec![FilterTerm{column:0,comparison:Comparison::StartsWith,value:FilterValue::Text("A".into()),case_sensitive:false},FilterTerm{column:1,comparison:Comparison::Greater,value:FilterValue::Number(25.0),case_sensitive:false}];assert_eq!(source.apply_filter(&TableFilter{terms:terms.clone(),join:FilterJoin::Any}).unwrap().visible_rows,vec![0,1]);assert!(source.apply_filter(&TableFilter{terms,join:FilterJoin::All}).unwrap().visible_rows.is_empty());}
