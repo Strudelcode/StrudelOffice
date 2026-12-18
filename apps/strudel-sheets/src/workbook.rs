@@ -692,6 +692,9 @@ impl Workbook {
         &mut self,
         rule: crate::conditional_formatting::ConditionalRule,
     ) -> Result<u64, crate::conditional_formatting::ConditionalError> {
+        if rule.sheet_index >= self.sheets.len() {
+            return Err(crate::conditional_formatting::ConditionalError::InvalidRange);
+        }
         self.conditional_formats.add(rule)
     }
 
@@ -739,6 +742,10 @@ impl Workbook {
         let table = self.tables.iter_mut()
             .find(|table| table.name.eq_ignore_ascii_case(name.trim()))
             .ok_or_else(|| "saved table was not found".to_owned())?;
+        let column_count = table.last_column.saturating_sub(table.first_column) as usize + 1;
+        if sort_column >= column_count || filter_column >= column_count {
+            return Err("sort and filter columns must exist inside the saved table".into());
+        }
         let changed = table.sort_column != sort_column
             || table.sort_descending != sort_descending
             || table.filter_column != filter_column
@@ -2423,6 +2430,38 @@ mod tests {
     }
 
     #[test]
+    fn conditional_format_rules_are_scoped_to_their_worksheet() {
+        use crate::conditional_formatting::*;
+        let mut workbook = Workbook::default();
+        workbook.add_sheet("Second").unwrap();
+        workbook.add_conditional_format_rule(ConditionalRule {
+            id: 0, sheet_index: 1,
+            range: CellRange { first_row: 1, last_row: 10, first_column: 1, last_column: 2 },
+            condition: ConditionalCondition::Blank { is_blank: true },
+            style: CellStyleOverlay { fill_color: Some("#FEE2E2".into()), ..Default::default() },
+            priority: 1, stop_if_true: false, enabled: true,
+        }).unwrap();
+        let rule_set = &workbook.conditional_formats;
+        let first = rule_set.evaluate(0, CellCoord { row: 1, column: 1 }, &CellInput::Blank, None, &ConditionalContext::default());
+        let second = rule_set.evaluate(1, CellCoord { row: 1, column: 1 }, &CellInput::Blank, None, &ConditionalContext::default());
+        assert_eq!(first.fill_color, None);
+        assert_eq!(second.fill_color.as_deref(), Some("#FEE2E2"));
+    }
+
+    #[test]
+    fn rejects_conditional_rules_for_missing_worksheets() {
+        use crate::conditional_formatting::*;
+        let mut workbook = Workbook::default();
+        let rule = ConditionalRule {
+            id: 0, sheet_index: 1,
+            range: CellRange { first_row: 1, last_row: 2, first_column: 1, last_column: 2 },
+            condition: ConditionalCondition::Blank { is_blank: true },
+            style: CellStyleOverlay::default(), priority: 1, stop_if_true: false, enabled: true,
+        };
+        assert_eq!(workbook.add_conditional_format_rule(rule), Err(ConditionalError::InvalidRange));
+    }
+
+    #[test]
     fn conditional_format_metadata_rejects_duplicate_ids_and_invalid_ranges() {
         use crate::conditional_formatting::*;
         let mut workbook = Workbook::default();
@@ -2458,6 +2497,18 @@ mod tests {
         let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
         assert_eq!(decoded.table_definitions(), workbook.table_definitions());
         assert!(decoded.table_definition("sales").is_some());
+    }
+
+    #[test]
+    fn saved_table_view_settings_reject_columns_outside_the_table() {
+        let mut workbook = Workbook::default();
+        workbook.add_table_definition(TableDefinition {
+            name: "Small".into(), sheet_index: 0, first_row: 1, last_row: 5,
+            first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
+        }).unwrap();
+        assert!(workbook.update_table_view_settings("Small", 2, false, 0, String::new()).is_err());
+        assert!(workbook.update_table_view_settings("Small", 0, false, 2, String::new()).is_err());
     }
 
     #[test]

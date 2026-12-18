@@ -594,3 +594,6 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Recover generated conditional-format IDs from the highest persisted rule ID, even when older metadata has a missing or stale counter.
 - [x] Include conditional style color allocations in the workbook's retained-memory estimate.
 - [x] Persist and test named-table sort/filter state and banding style across save/reopen.
+
+- [x] Scope conditional-format rules to a specific worksheet instead of accidentally applying them to matching coordinates on every sheet.
+- [x] Reject conditional rules targeting nonexistent sheets and saved-table sort/filter columns outside their table range.
