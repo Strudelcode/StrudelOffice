@@ -4,6 +4,7 @@ use std::collections::{BTreeMap,BTreeSet};
 pub const MAX_PIVOT_ROWS:usize=10_000;
 pub const MAX_PIVOT_COLUMNS:usize=256;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]pub enum PivotAggregation{Sum,Count,Average,Minimum,Maximum,Product}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]pub enum PivotValueDisplay{Raw,PercentOfRow,PercentOfColumn,PercentOfGrandTotal}
 #[derive(Debug,Clone,PartialEq,Eq)]pub struct PivotConfig{pub row_field:usize,pub column_field:Option<usize>,pub value_field:usize,pub aggregation:PivotAggregation,pub row_totals:bool,pub column_totals:bool}
 #[derive(Debug,Clone,PartialEq)]pub struct PivotCell{pub value:Option<f64>,pub count:usize}
 #[derive(Debug,Clone,PartialEq)]pub struct PivotTable{pub row_labels:Vec<String>,pub column_labels:Vec<String>,pub cells:Vec<Vec<PivotCell>>,pub row_totals:Vec<PivotCell>,pub column_totals:Vec<PivotCell>,pub grand_total:PivotCell}
@@ -40,6 +41,18 @@ impl PivotTable{
   Ok(Self{row_labels,column_labels,cells,row_totals,column_totals,grand_total:grand.finish(config.aggregation)})
  }
  pub fn value(&self,row:usize,column:usize)->Option<f64>{self.cells.get(row)?.get(column)?.value}
+ pub fn displayed_value(&self,row:usize,column:usize,display:PivotValueDisplay)->Option<f64>{
+  let value=self.value(row,column)?;
+  let denominator=match display{
+   PivotValueDisplay::Raw=>return Some(value),
+   PivotValueDisplay::PercentOfRow=>self.cells.get(row)?.iter().filter_map(|cell|cell.value).sum::<f64>(),
+   PivotValueDisplay::PercentOfColumn=>self.cells.iter().filter_map(|cells|cells.get(column).and_then(|cell|cell.value)).sum::<f64>(),
+   PivotValueDisplay::PercentOfGrandTotal=>self.cells.iter().flat_map(|cells|cells.iter()).filter_map(|cell|cell.value).sum::<f64>(),
+  };
+  if !denominator.is_finite()||denominator==0.0{return None;}
+  let ratio=value/denominator;
+  ratio.is_finite().then_some(ratio)
+ }
  pub fn row_count(&self)->usize{self.row_labels.len()}
  pub fn column_count(&self)->usize{self.column_labels.len()}
 }
@@ -55,6 +68,8 @@ impl PivotTable{
  #[test]fn calculates_row_and_column_totals(){let pivot=PivotTable::build(&source(),&config()).unwrap();assert_eq!(pivot.row_totals[0].value,Some(30.0));assert_eq!(pivot.column_totals[0].value,Some(15.0));}
  #[test]fn supports_average_minimum_maximum_count_and_product(){for aggregation in [PivotAggregation::Average,PivotAggregation::Minimum,PivotAggregation::Maximum,PivotAggregation::Count,PivotAggregation::Product]{let pivot=PivotTable::build(&source(),&PivotConfig{aggregation,..config()}).unwrap();assert!(pivot.grand_total.value.is_some());}}
  #[test]fn single_dimension_pivot_uses_one_total_column(){let pivot=PivotTable::build(&source(),&PivotConfig{column_field:None,..config()}).unwrap();assert_eq!(pivot.column_count(),1);assert_eq!(pivot.grand_total.value,Some(50.0));}
+ #[test]fn computes_percentage_of_row_column_and_grand_total(){let pivot=PivotTable::build(&source(),&config()).unwrap();assert_eq!(pivot.displayed_value(0,0,PivotValueDisplay::PercentOfRow),Some(1.0/3.0));assert_eq!(pivot.displayed_value(0,0,PivotValueDisplay::PercentOfColumn),Some(2.0/3.0));assert_eq!(pivot.displayed_value(0,0,PivotValueDisplay::PercentOfGrandTotal),Some(0.2));}
+ #[test]fn percentage_display_handles_zero_totals_without_nan(){let mut data=source();for row in &mut data.rows{row.values[2]=FilterValue::Number(0.0);}let pivot=PivotTable::build(&data,&config()).unwrap();assert_eq!(pivot.displayed_value(0,0,PivotValueDisplay::PercentOfGrandTotal),None);}
  #[test]fn rejects_invalid_field_indices(){assert_eq!(PivotTable::build(&source(),&PivotConfig{row_field:9,..config()}),Err(PivotError::InvalidField));}
  #[test]fn blank_values_do_not_contribute_to_numeric_sums(){let mut data=source();data.rows[0].values[2]=FilterValue::Blank;let pivot=PivotTable::build(&data,&config()).unwrap();assert_eq!(pivot.grand_total.value,Some(40.0));}
 }

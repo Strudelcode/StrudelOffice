@@ -88,6 +88,9 @@ pub struct SheetsApp {
     pivot_aggregation: crate::pivot::PivotAggregation,
     pivot_result: Option<crate::pivot::PivotTable>,
     pivot_status: String,
+    pivot_filter_column: usize,
+    pivot_filter_text: String,
+    pivot_value_display: crate::pivot::PivotValueDisplay,
     conditional_open: bool,
     conditional_kind: ConditionalEditorKind,
     conditional_start: String,
@@ -220,6 +223,9 @@ impl SheetsApp {
             pivot_aggregation: crate::pivot::PivotAggregation::Sum,
             pivot_result: None,
             pivot_status: "Choose a source range and build a pivot summary.".into(),
+            pivot_filter_column: 0,
+            pivot_filter_text: String::new(),
+            pivot_value_display: crate::pivot::PivotValueDisplay::Raw,
             conditional_open: false,
             conditional_kind: ConditionalEditorKind::GreaterOrEqual,
             conditional_start: "A1".into(),
@@ -472,7 +478,24 @@ impl SheetsApp {
             header_row: self.pivot_has_header.then_some(self.pivot_first_row),
         };
         let result = TableSnapshot::from_worksheet(self.workbook.active_sheet(), &range)
-            .and_then(|snapshot| {
+            .and_then(|mut snapshot| {
+                let source_rows = snapshot.rows.len();
+                if !self.pivot_filter_text.trim().is_empty() {
+                    if self.pivot_filter_column >= snapshot.headers.len() {
+                        return Err(crate::table::TableError::InvalidFilter);
+                    }
+                    let filtered = snapshot.apply_filter(&crate::table::TableFilter {
+                        terms: vec![crate::table::FilterTerm {
+                            column: self.pivot_filter_column,
+                            comparison: crate::table::Comparison::Contains,
+                            value: crate::table::FilterValue::Text(self.pivot_filter_text.clone()),
+                            case_sensitive: false,
+                        }],
+                        join: crate::table::FilterJoin::All,
+                    })?;
+                    snapshot.rows = filtered.visible_rows.into_iter().filter_map(|index| snapshot.rows.get(index).cloned()).collect();
+                }
+                let filtered_rows = snapshot.rows.len();
                 let field_count = snapshot.headers.len();
                 if field_count == 0 || self.pivot_row_field >= field_count
                     || self.pivot_value_field >= field_count
@@ -490,7 +513,7 @@ impl SheetsApp {
             });
         match result {
             Ok(pivot) => {
-                self.pivot_status = format!("{} row groups × {} column groups · aggregation: {:?}", pivot.row_count(), pivot.column_count(), self.pivot_aggregation);
+                self.pivot_status = format!("{} source rows · {} filtered rows · {} row groups × {} column groups · {:?}", source_rows, filtered_rows, pivot.row_count(), pivot.column_count(), self.pivot_aggregation);
                 self.pivot_result = Some(pivot);
             }
             Err(error) => {
@@ -1780,6 +1803,8 @@ impl eframe::App for SheetsApp {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::DragValue::new(&mut self.pivot_value_field).range(0..=255).prefix("Value field index "));
+                    ui.add(egui::DragValue::new(&mut self.pivot_filter_column).range(0..=255).prefix("Filter field index "));
+                    ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.pivot_filter_text).hint_text("Contains filter"));
                     egui::ComboBox::from_id_salt("pivot_aggregation")
                         .selected_text(match self.pivot_aggregation {
                             crate::pivot::PivotAggregation::Sum => "Sum",
@@ -1796,6 +1821,18 @@ impl eframe::App for SheetsApp {
                             ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Maximum, "Maximum");
                             ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Product, "Product");
                         });
+                    egui::ComboBox::from_id_salt("pivot_value_display")
+                        .selected_text(match self.pivot_value_display {
+                            crate::pivot::PivotValueDisplay::Raw => "Values",
+                            crate::pivot::PivotValueDisplay::PercentOfRow => "% of row",
+                            crate::pivot::PivotValueDisplay::PercentOfColumn => "% of column",
+                            crate::pivot::PivotValueDisplay::PercentOfGrandTotal => "% of grand total",
+                        }).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.pivot_value_display, crate::pivot::PivotValueDisplay::Raw, "Values");
+                            ui.selectable_value(&mut self.pivot_value_display, crate::pivot::PivotValueDisplay::PercentOfRow, "% of row");
+                            ui.selectable_value(&mut self.pivot_value_display, crate::pivot::PivotValueDisplay::PercentOfColumn, "% of column");
+                            ui.selectable_value(&mut self.pivot_value_display, crate::pivot::PivotValueDisplay::PercentOfGrandTotal, "% of grand total");
+                        });
                     if ui.button("Build / refresh").clicked() { self.build_pivot_table(); }
                 });
                 ui.label(egui::RichText::new(&self.pivot_status).weak());
@@ -1808,7 +1845,15 @@ impl eframe::App for SheetsApp {
                             ui.end_row();
                             for (row_index, row_label) in pivot.row_labels.iter().enumerate() {
                                 ui.label(egui::RichText::new(row_label).strong());
-                                for cell in &pivot.cells[row_index] { ui.label(cell.value.map(format_number).unwrap_or_else(|| "—".into())); }
+                                for column_index in 0..pivot.column_count() {
+                                    let value = pivot.displayed_value(row_index, column_index, self.pivot_value_display);
+                                    let label = if self.pivot_value_display == crate::pivot::PivotValueDisplay::Raw {
+                                        value.map(format_number)
+                                    } else {
+                                        value.map(|number| format!("{:.1}%", number * 100.0))
+                                    };
+                                    ui.label(label.unwrap_or_else(|| "—".into()));
+                                }
                                 ui.label(pivot.row_totals.get(row_index).and_then(|cell| cell.value).map(format_number).unwrap_or_else(|| "—".into()));
                                 ui.end_row();
                             }

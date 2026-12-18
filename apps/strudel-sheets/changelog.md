@@ -1,3 +1,9 @@
+## 2026-12-18 — Pivot filters and percentage analysis
+- Added a case-insensitive contains filter to the pivot source pipeline, with source/filtered row counts in the result status.
+- Added value display modes for raw values, percentage of row, percentage of column and percentage of grand total.
+- Percentage calculations safely return no value for zero/non-finite denominators instead of rendering NaN or infinity.
+- Added regression coverage for percentage denominators and zero-total handling.
+
 ## 2026-12-18 — Interactive pivot-table workflow
 - Connected the existing bounded pivot aggregation engine to the StrudelSheets interface.
 - Added source-range and header selection, row/column grouping fields, and Sum, Count, Average, Minimum, Maximum and Product aggregations.
