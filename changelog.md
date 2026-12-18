@@ -274,3 +274,10 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added renderer-neutral StrudelText table pagination with width distribution, wrapped-cell measurement, repeated headers and row fragmentation.
 - Added reusable StrudelSlides master layouts with theme tokens, placeholder assignments, inheritance resolution and cycle-safe transactional replacement.
 - Reformatted newly added engines and tests for maintainability. No Rust toolchain was available to compile or run tests.
+
+
+## 2026-12-18 — Workbook-backed cell validation
+- Persisted per-cell validation rules in worksheet JSON with defaults for legacy workbooks.
+- Added strict load-time validation for rule definitions, canonical A1 addresses and metadata limits.
+- Replaced transient UI-only rules with workbook-backed definitions and enforced them in the worksheet batch-write boundary, covering direct edits and model-level paste/import/transform callers.
+- Added round-trip, legacy-file and atomic-write rejection regression tests; execution remains pending a Rust toolchain.

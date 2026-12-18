@@ -1,19 +1,25 @@
 //! Reusable spreadsheet input-validation rules and deterministic error messages.
 use std::ops::RangeInclusive;
+use serde::{Deserialize, Serialize};
 
 pub const MAX_LIST_ITEMS:usize=256;
 pub const MAX_LIST_ITEM_BYTES:usize=255;
 pub const MAX_RULE_TEXT_BYTES:usize=4_096;
 
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
 pub enum ValidationSeverity{Stop,Warning,Information}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
 pub enum NumberConstraint{Between,NotBetween,Equal,NotEqual,GreaterThan,GreaterOrEqual,LessThan,LessOrEqual}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
 pub enum TextConstraint{Contains,DoesNotContain,BeginsWith,EndsWith,Exact}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
 pub enum BlankPolicy{Allow,Reject}
-#[derive(Debug,Clone,PartialEq)]
+#[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case")]
 pub enum ValidationRule{
     Any{blank:BlankPolicy},
     WholeNumber{constraint:NumberConstraint,minimum:i64,maximum:i64,blank:BlankPolicy},

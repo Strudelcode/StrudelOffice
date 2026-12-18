@@ -13,6 +13,7 @@ pub const MAX_TOTAL_CELL_TEXT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SHEET_NAME_BYTES: usize = 255;
 pub const MAX_TOTAL_SHEET_METADATA_ENTRIES: usize = 250_000;
 pub const MAX_WORKBOOK_NAME_BYTES: usize = 4_096;
+pub const MAX_PERSISTED_VALIDATION_RULES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -61,6 +62,7 @@ pub struct Worksheet {
     #[serde(default)] column_widths: BTreeMap<u32, f32>,
     #[serde(default)] hidden_rows: BTreeSet<u32>,
     #[serde(default)] hidden_columns: BTreeSet<u32>,
+    #[serde(default)] validation_rules: BTreeMap<String, crate::validation::ValidationRule>,
     #[serde(skip)] formula_cache: RefCell<HashMap<CellCoord, f64>>,
     #[serde(skip)] dependencies: RefCell<HashMap<CellCoord, Vec<CellCoord>>>,
     #[serde(skip)] dependants: RefCell<HashMap<CellCoord, HashSet<CellCoord>>>,
@@ -78,6 +80,7 @@ impl Clone for Worksheet {
             column_widths: self.column_widths.clone(),
             hidden_rows: self.hidden_rows.clone(),
             hidden_columns: self.hidden_columns.clone(),
+            validation_rules: self.validation_rules.clone(),
             formula_cache: RefCell::new(HashMap::new()),
             dependencies: RefCell::new(HashMap::new()),
             dependants: RefCell::new(HashMap::new()),
@@ -97,6 +100,7 @@ impl PartialEq for Worksheet {
             && self.column_widths == other.column_widths
             && self.hidden_rows == other.hidden_rows
             && self.hidden_columns == other.hidden_columns
+            && self.validation_rules == other.validation_rules
     }
 }
 
@@ -125,7 +129,17 @@ impl Worksheet {
             .saturating_add(self.cells.len().saturating_mul(std::mem::size_of::<(CellCoord, Cell)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add(self.row_heights.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
             .saturating_add(self.column_widths.len().saturating_mul(std::mem::size_of::<(u32, f32)>() + 3 * std::mem::size_of::<usize>()))
-            .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()));
+            .saturating_add((self.hidden_rows.len() + self.hidden_columns.len()).saturating_mul(4 + 3 * std::mem::size_of::<usize>()))
+            .saturating_add(self.validation_rules.len().saturating_mul(std::mem::size_of::<(String, crate::validation::ValidationRule)>() + 3 * std::mem::size_of::<usize>()));
+        for (address, rule) in &self.validation_rules {
+            bytes = bytes.saturating_add(address.capacity());
+            if let crate::validation::ValidationRule::List { values, .. } = rule {
+                bytes = bytes.saturating_add(values.iter().map(String::capacity).sum::<usize>());
+            }
+            if let crate::validation::ValidationRule::Text { pattern, .. } = rule {
+                bytes = bytes.saturating_add(pattern.capacity());
+            }
+        }
         bytes = bytes.saturating_add(self.formula_cache.borrow().len().saturating_mul(std::mem::size_of::<(CellCoord, f64)>() + 3 * std::mem::size_of::<usize>()));
         let dependency_edges = self.dependencies.borrow().values().map(Vec::len).sum::<usize>();
         let reverse_edges = self.dependants.borrow().values().map(HashSet::len).sum::<usize>();
@@ -146,7 +160,7 @@ impl Worksheet {
     }
 
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true), dependency_edge_count: FlagCell::new(0) }
+        Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), validation_rules: BTreeMap::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true), dependency_edge_count: FlagCell::new(0) }
     }
 
     pub fn set(&mut self, address: &str, input: CellInput) -> Result<(), FormulaError> {
@@ -167,6 +181,22 @@ impl Worksheet {
             let coordinate = parse_cell_coord(address.as_ref())?;
             validate_cell_input(&input)?;
             prepared.insert(coordinate, input);
+        }
+
+        // Enforce persisted validation at the model boundary so paste, imports,
+        // undo/redo and data tools cannot bypass the UI's preflight checks.
+        for (coordinate, input) in &prepared {
+            let key = format!("{}{}", column_label(coordinate.column), coordinate.row);
+            if let Some(rule) = self.validation_rules.get(&key) {
+                let value = match input {
+                    CellInput::Blank => String::new(),
+                    CellInput::Number(number) => number.to_string(),
+                    CellInput::Text(text) | CellInput::Formula(text) => text.clone(),
+                };
+                if !rule.evaluate(&value).accepted {
+                    return Err(FormulaError::ValidationRejected);
+                }
+            }
         }
 
         let mut new_cells = 0usize;
@@ -242,6 +272,34 @@ impl Worksheet {
     }
 
     pub fn cells(&self) -> &BTreeMap<CellCoord, Cell> { &self.cells }
+
+    /// Returns the persisted validation rule attached to a cell.
+    pub fn validation_rule(&self, address: &str) -> Result<Option<&crate::validation::ValidationRule>, FormulaError> {
+        let coordinate = parse_cell_coord(address)?;
+        let key = format!("{}{}", column_label(coordinate.column), coordinate.row);
+        Ok(self.validation_rules.get(&key))
+    }
+
+    /// Stores a validated cell rule in the worksheet model so it survives save/reopen.
+    pub fn set_validation_rule(&mut self, address: &str, rule: crate::validation::ValidationRule) -> Result<(), FormulaError> {
+        let coordinate = parse_cell_coord(address)?;
+        rule.validate_definition().map_err(|_| FormulaError::InvalidFormat)?;
+        let key = format!("{}{}", column_label(coordinate.column), coordinate.row);
+        if !self.validation_rules.contains_key(&key)
+            && self.validation_rules.len() >= MAX_PERSISTED_VALIDATION_RULES {
+            return Err(FormulaError::ResourceLimit);
+        }
+        self.validation_rules.insert(key, rule);
+        Ok(())
+    }
+
+    pub fn remove_validation_rule(&mut self, address: &str) -> Result<bool, FormulaError> {
+        let coordinate = parse_cell_coord(address)?;
+        let key = format!("{}{}", column_label(coordinate.column), coordinate.row);
+        Ok(self.validation_rules.remove(&key).is_some())
+    }
+
+    pub fn validation_rule_count(&self) -> usize { self.validation_rules.len() }
     pub fn format(&self, address: &str) -> Result<CellFormat, FormulaError> {
         let key = parse_cell_coord(address)?;
         Ok(self.cells.get(&key).map(|cell| cell.format.clone()).unwrap_or_default())
@@ -781,6 +839,16 @@ impl Workbook {
                 || sheet.hidden_columns.iter().any(|c| *c==0 || *c>16_384) {
                 return Err(WorkbookError::InvalidData("worksheet dimensions or hidden indices are invalid".into()));
             }
+            if sheet.validation_rules.len() > MAX_PERSISTED_VALIDATION_RULES {
+                return Err(WorkbookError::TooLarge);
+            }
+            for (address, rule) in &sheet.validation_rules {
+                let coordinate = parse_cell_coord(address).map_err(|_| WorkbookError::InvalidData("worksheet contains an invalid cell validation address".into()))?;
+                if address != &format!("{}{}", column_label(coordinate.column), coordinate.row)
+                    || rule.validate_definition().is_err() {
+                    return Err(WorkbookError::InvalidData("worksheet contains an invalid cell validation rule".into()));
+                }
+            }
             for (coordinate, cell) in &sheet.cells {
                 total_text_bytes = total_text_bytes.saturating_add(cell_input_text_bytes(&cell.input));
                 if total_text_bytes > MAX_TOTAL_CELL_TEXT_BYTES
@@ -836,6 +904,7 @@ pub enum FormulaError {
     InvalidFormat,
     ResourceLimit,
     CalculationLimit,
+    ValidationRejected,
 }
 
 impl std::fmt::Display for FormulaError {
@@ -1469,6 +1538,40 @@ fn column_label(mut column: u32) -> String {
 }
 
 #[cfg(test)]
+mod validation_enforcement_tests {
+    use super::*;
+    #[test]fn persisted_validation_is_enforced_by_atomic_model_writes(){
+        let mut sheet=Worksheet::new("Sheet1");
+        sheet.set_validation_rule("A1",crate::validation::ValidationRule::WholeNumber{
+            constraint:crate::validation::NumberConstraint::Between,minimum:1,maximum:5,blank:crate::validation::BlankPolicy::Reject
+        }).unwrap();
+        assert_eq!(sheet.set("A1",CellInput::Text("8".into())),Err(FormulaError::ValidationRejected));
+        assert_eq!(sheet.input("A1").unwrap(),CellInput::Blank);
+        assert!(sheet.set("A1",CellInput::Number(3.0)).is_ok());
+    }
+}
+
+mod persisted_validation_tests {
+    use super::*;
+    #[test]fn persisted_validation_rules_round_trip_and_reject_invalid_values(){
+        let mut workbook=Workbook::default();
+        workbook.active_sheet_mut().set_validation_rule("B2",crate::validation::ValidationRule::WholeNumber{
+            constraint:crate::validation::NumberConstraint::Between,minimum:1,maximum:9,blank:crate::validation::BlankPolicy::Reject
+        }).unwrap();
+        let encoded=workbook.encode().unwrap();
+        let decoded=Workbook::decode(&encoded).unwrap();
+        let rule=decoded.active_sheet().validation_rule("B2").unwrap().unwrap();
+        assert!(rule.evaluate("5").accepted);
+        assert!(!rule.evaluate("10").accepted);
+        assert_eq!(decoded.active_sheet().validation_rule_count(),1);
+    }
+    #[test]fn legacy_workbook_without_validation_metadata_still_loads(){
+        let json=serde_json::json!({"format_version":WORKBOOK_FORMAT_VERSION,"name":"Legacy","sheets":[{"name":"Sheet1","cells":{},"row_heights":{},"column_widths":{},"hidden_rows":[],"hidden_columns":[]}],"active_sheet":0});
+        let decoded=Workbook::decode(&serde_json::to_vec(&json).unwrap()).unwrap();
+        assert_eq!(decoded.active_sheet().validation_rule_count(),0);
+    }
+}
+
 mod tests {
     use super::*;
 

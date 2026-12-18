@@ -78,7 +78,6 @@ pub struct SheetsApp {
     validation_maximum: String,
     validation_list: String,
     validation_pattern: String,
-    validation_rules: std::collections::BTreeMap<(usize, String), crate::validation::ValidationRule>,
     validation_status: String,
     autosave: office_ui::autosave::AutosaveScheduler,
     recovery: office_ui::recovery::RecoveryStore,
@@ -179,8 +178,7 @@ impl SheetsApp {
             validation_maximum: "100".into(),
             validation_list: "Yes,No".into(),
             validation_pattern: String::new(),
-            validation_rules: std::collections::BTreeMap::new(),
-            validation_status: "Rules apply to this session and selected cell; persistence is not implemented yet.".into(),
+            validation_status: "Validation rules are stored in the workbook.".into(),
         }
     }
 
@@ -189,7 +187,6 @@ impl SheetsApp {
 
     fn apply_cell_validation(&mut self) {
         let address = self.address();
-        let key = (self.workbook.active_sheet, address.clone());
         let rule = match make_validation_rule(
             self.validation_kind,
             &self.validation_minimum,
@@ -212,20 +209,24 @@ impl SheetsApp {
             self.validation_status = "The current cell value does not satisfy this rule; correct it before applying validation.".into();
             return;
         }
-        if !self.validation_rules.contains_key(&key) && self.validation_rules.len() >= 10_000 {
-            self.validation_status = "The session validation-rule limit (10,000 cells) has been reached.".into();
-            return;
+        match self.workbook.sheets[self.workbook.active_sheet].set_validation_rule(&address, rule) {
+            Ok(()) => {
+                self.dirty = true;
+                self.validation_status = format!("Validation applied to {address} and saved with the workbook.");
+            }
+            Err(error) => self.validation_status = error.to_string(),
         }
-        self.validation_rules.insert(key, rule);
-        self.validation_status = format!("Validation applied to {address} for this session.");
     }
 
     fn clear_cell_validation(&mut self) {
-        let key = (self.workbook.active_sheet, self.address());
-        if self.validation_rules.remove(&key).is_some() {
-            self.validation_status = "Validation removed from the selected cell.".into();
-        } else {
-            self.validation_status = "The selected cell has no validation rule.".into();
+        let address = self.address();
+        match self.workbook.sheets[self.workbook.active_sheet].remove_validation_rule(&address) {
+            Ok(true) => {
+                self.dirty = true;
+                self.validation_status = "Validation removed from the selected cell.".into();
+            }
+            Ok(false) => self.validation_status = "The selected cell has no validation rule.".into(),
+            Err(error) => self.validation_status = error.to_string(),
         }
     }
 
@@ -664,7 +665,7 @@ impl SheetsApp {
     fn set_input_inner(&mut self, row: u32, column: u32, text: String, trim: bool) {
         let address = cell_address(row, column);
         let sheet = self.workbook.active_sheet;
-        if let Some(rule) = self.validation_rules.get(&(sheet, address.clone())) {
+        if let Some(rule) = self.workbook.sheets[sheet].validation_rule(&address).ok().flatten() {
             let outcome = rule.evaluate(&text);
             if !outcome.accepted {
                 self.status = outcome.message.map(|message| message.message)
@@ -722,7 +723,7 @@ impl SheetsApp {
                     start_row + row_offset as u32,
                     start_column + column_offset as u32,
                 );
-                if let Some(rule) = self.validation_rules.get(&(sheet_index, address.clone())) {
+                if let Some(rule) = self.workbook.sheets[sheet_index].validation_rule(&address).ok().flatten() {
                     if !rule.evaluate(&value).accepted {
                         self.status = format!("Paste rejected: {address} does not satisfy its validation rule.");
                         return;
@@ -1403,8 +1404,7 @@ impl eframe::App for SheetsApp {
                         if ui.button("Apply to selected cell").clicked() { self.apply_cell_validation(); }
                         if ui.button("Clear rule").clicked() { self.clear_cell_validation(); }
                     });
-                    let key = (self.workbook.active_sheet, self.address());
-                    if self.validation_rules.contains_key(&key) {
+                    if self.workbook.active_sheet().validation_rule(&self.address()).ok().flatten().is_some() {
                         ui.label(egui::RichText::new("A validation rule is active for this cell.").strong());
                     }
                     ui.label(egui::RichText::new(&self.validation_status).weak());

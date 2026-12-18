@@ -515,3 +515,11 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Connect workbook validation and protection to the Sheets editor, file persistence and import/paste transactions.
 - [ ] Connect table layout to the Text pagination/editor pipeline and native format.
 - [ ] Connect master layouts to Slides master view, editor UI and native presentation persistence.
+
+
+## 2026-12-18 — Persisted spreadsheet validation
+- [x] Serialize bounded cell validation definitions as part of each worksheet, with backward-compatible defaults for existing workbooks.
+- [x] Validate persisted rule definitions and cell coordinates during workbook decoding; reject malformed or excessive metadata.
+- [x] Replace session-only validation state with workbook-backed rules used by direct edits and TSV paste checks.
+- [ ] Extend validation enforcement to every data transformation, import, fill, undo/redo and external automation path.
+- [ ] Add runtime verification on the pinned Rust toolchain before marking the persistence workflow production-ready.
