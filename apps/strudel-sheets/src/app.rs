@@ -69,6 +69,8 @@ pub struct SheetsApp {
     table_snapshot: Option<crate::table::TableSnapshot>,
     table_view: Option<crate::table::TableView>,
     table_status: String,
+    table_name_edit: String,
+    table_selected_name: String,
     audit_open: bool,
     audit_options: crate::audit::AuditOptions,
     audit_report: Option<crate::audit::AuditReport>,
@@ -175,6 +177,8 @@ impl SheetsApp {
             table_snapshot: None,
             table_view: None,
             table_status: "Choose a range and build a table view.".into(),
+            table_name_edit: "Table1".into(),
+            table_selected_name: String::new(),
             audit_open: false,
             audit_options: crate::audit::AuditOptions::default(),
             audit_report: None,
@@ -275,6 +279,57 @@ impl SheetsApp {
 
 
 
+
+    fn save_table_definition(&mut self) {
+        let definition = crate::workbook::TableDefinition {
+            name: self.table_name_edit.trim().to_owned(),
+            sheet_index: self.workbook.active_sheet,
+            first_row: self.table_first_row,
+            last_row: self.table_last_row,
+            first_column: self.table_first_column,
+            last_column: self.table_last_column,
+            has_header: self.table_has_header,
+            style: crate::workbook::TableStyle::BandedRows,
+        };
+        match self.workbook.add_table_definition(definition) {
+            Ok(_) => {
+                self.table_selected_name = self.table_name_edit.trim().to_owned();
+                self.dirty = true;
+                self.table_status = format!("Saved table '{}' in this workbook.", self.table_selected_name);
+            }
+            Err(error) => self.table_status = error,
+        }
+    }
+
+    fn load_table_definition(&mut self) {
+        let Some(definition) = self.workbook.table_definition(&self.table_selected_name).cloned() else {
+            self.table_status = "Choose a saved table first.".into();
+            return;
+        };
+        self.workbook.active_sheet = definition.sheet_index;
+        self.table_first_row = definition.first_row;
+        self.table_last_row = definition.last_row;
+        self.table_first_column = definition.first_column;
+        self.table_last_column = definition.last_column;
+        self.table_has_header = definition.has_header;
+        self.table_name_edit = definition.name.clone();
+        self.build_table_view();
+        self.table_status = format!("Loaded saved table '{}'.", definition.name);
+    }
+
+    fn remove_table_definition(&mut self) {
+        if self.table_selected_name.trim().is_empty() {
+            self.table_status = "Choose a saved table first.".into();
+            return;
+        }
+        if self.workbook.remove_table_definition(&self.table_selected_name) {
+            self.dirty = true;
+            self.table_status = format!("Removed saved table '{}'.", self.table_selected_name);
+            self.table_selected_name.clear();
+        } else {
+            self.table_status = "Saved table was not found.".into();
+        }
+    }
 
     fn build_table_view(&mut self) {
         use crate::table::{Comparison, FilterJoin, FilterValue, FilterTerm, SortDirection, SortRule, SortType, TableFilter, TableRange, TableSnapshot};
@@ -1324,6 +1379,22 @@ impl eframe::App for SheetsApp {
                 .resizable(true)
                 .show(ctx, |ui| {
                     ui.label("A bounded, read-only view over the active worksheet. Sorting and filtering never rewrite source cells.");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Saved table");
+                        let names: Vec<String> = self.workbook.table_definitions().iter().map(|table| table.name.clone()).collect();
+                        egui::ComboBox::from_id_salt("saved_table_selector")
+                            .selected_text(if self.table_selected_name.is_empty() { "Select…" } else { &self.table_selected_name })
+                            .show_ui(ui, |ui| {
+                                for name in &names {
+                                    ui.selectable_value(&mut self.table_selected_name, name.clone(), name);
+                                }
+                            });
+                        ui.add_sized([140.0, 24.0], egui::TextEdit::singleline(&mut self.table_name_edit).hint_text("Table name"));
+                        if ui.button("Save definition").clicked() { self.save_table_definition(); }
+                        if ui.button("Load").clicked() { self.load_table_definition(); }
+                        if ui.button("Remove").clicked() { self.remove_table_definition(); }
+                    });
+                    ui.label(format!("{} saved table definition(s) in this workbook.", self.workbook.table_definitions().len()));
                     ui.horizontal_wrapped(|ui| {
                         ui.add(egui::DragValue::new(&mut self.table_first_row).range(1..=1_000_000).prefix("First row "));
                         ui.add(egui::DragValue::new(&mut self.table_last_row).range(1..=1_000_000).prefix("Last row "));

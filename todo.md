@@ -570,3 +570,5 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Keep table-to-worksheet references correct when a worksheet is removed.
 - [ ] Connect saved definitions to the table ribbon, filters, sorting, structured references and automatic range expansion.
 - [ ] Add renderer support for persisted table styles and validate workbook migration on the pinned Rust toolchain.
+
+- [x] Add table-definition management to the Sheets table window: save the current range, load a saved definition (including its worksheet), and remove definitions.
