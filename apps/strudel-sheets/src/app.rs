@@ -1578,6 +1578,15 @@ impl eframe::App for SheetsApp {
                                     crate::conditional_formatting::ConditionalCondition::TopPercent { percent, highest } => format!("{} {percent}%", if *highest { "Top" } else { "Bottom" }),
                                 });
                                 if let Some(fill) = &rule.style.fill_color { ui.colored_label(parse_hex_color(fill).unwrap_or(egui::Color32::WHITE), fill); }
+                                let mut enabled = rule.enabled;
+                                if ui.checkbox(&mut enabled, "Enabled").changed() {
+                                    if self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::ManageProtection, &[]) {
+                                        match self.workbook.set_conditional_format_enabled(rule.id, enabled) {
+                                            Ok(()) => self.dirty = true,
+                                            Err(error) => self.conditional_status = error.to_string(),
+                                        }
+                                    }
+                                }
                                 if ui.button("Remove").clicked() { self.remove_conditional_rule(rule.id); }
                             });
                         }

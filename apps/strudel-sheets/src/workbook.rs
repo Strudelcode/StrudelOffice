@@ -673,9 +673,13 @@ impl Workbook {
             .saturating_add(self.tables.capacity().saturating_mul(std::mem::size_of::<TableDefinition>()))
             .saturating_add(self.tables.iter().map(|table| table.name.capacity()).sum::<usize>())
             .saturating_add(self.conditional_formats.rules.capacity().saturating_mul(std::mem::size_of::<crate::conditional_formatting::ConditionalRule>()))
-            .saturating_add(self.conditional_formats.rules.iter().map(|rule| match &rule.condition {
+            .saturating_add(self.conditional_formats.rules.iter().map(|rule| {
+                rule.style.text_color.as_ref().map_or(0, String::capacity)
+                    .saturating_add(rule.style.fill_color.as_ref().map_or(0, String::capacity))
+                    .saturating_add(match &rule.condition {
                 crate::conditional_formatting::ConditionalCondition::Text { pattern, .. } => pattern.capacity(),
                 _ => 0,
+            })
             }).sum::<usize>())
     }
 
@@ -693,6 +697,10 @@ impl Workbook {
 
     pub fn remove_conditional_format_rule(&mut self, id: u64) -> bool {
         self.conditional_formats.remove(id)
+    }
+
+    pub fn set_conditional_format_enabled(&mut self, id: u64, enabled: bool) -> Result<(), crate::conditional_formatting::ConditionalError> {
+        self.conditional_formats.set_enabled(id, enabled)
     }
 
     pub fn table_definitions(&self) -> &[TableDefinition] { &self.tables }
@@ -2448,6 +2456,24 @@ mod tests {
         let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
         assert_eq!(decoded.table_definitions(), workbook.table_definitions());
         assert!(decoded.table_definition("sales").is_some());
+    }
+
+    #[test]
+    fn saved_table_view_settings_survive_reopen_and_validate_limits() {
+        let mut workbook = Workbook::default();
+        workbook.add_table_definition(TableDefinition {
+            name: "Metrics".into(), sheet_index: 0, first_row: 1, last_row: 10,
+            first_column: 1, last_column: 4, has_header: true, style: TableStyle::BandedColumns,
+            sort_column: 2, sort_descending: true, filter_column: 1, filter_text: "active".into(),
+        }).unwrap();
+        assert!(workbook.update_table_view_settings("metrics", 3, false, 0, "paid".into()).unwrap());
+        let reopened = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        let table = reopened.table_definition("Metrics").unwrap();
+        assert_eq!(table.sort_column, 3);
+        assert!(!table.sort_descending);
+        assert_eq!(table.filter_column, 0);
+        assert_eq!(table.filter_text, "paid");
+        assert_eq!(table.style, TableStyle::BandedColumns);
     }
 
     #[test]

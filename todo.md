@@ -589,3 +589,8 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Persist per-table sort column/direction and filter column/text in the workbook; loading a saved table restores its view settings and applying changes marks the workbook dirty.
 - [x] Expose Plain, Banded rows and Banded columns table styles in the saved-table editor.
 - [ ] Add filter operators, multi-key sort persistence and structured references for table formulas.
+
+- [x] Add per-rule enable/disable controls with workbook protection authorization and dirty-state persistence.
+- [x] Recover generated conditional-format IDs from the highest persisted rule ID, even when older metadata has a missing or stale counter.
+- [x] Include conditional style color allocations in the workbook's retained-memory estimate.
+- [x] Persist and test named-table sort/filter state and banding style across save/reopen.
