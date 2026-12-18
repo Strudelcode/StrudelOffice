@@ -80,14 +80,36 @@ pub struct SheetsApp {
     validation_pattern: String,
     validation_rules: std::collections::BTreeMap<(usize, String), crate::validation::ValidationRule>,
     validation_status: String,
+    autosave: office_ui::autosave::AutosaveScheduler,
+    recovery: office_ui::recovery::RecoveryStore,
+    autosave_seen_dirty: bool,
+    last_recovery_fingerprint: Option<u64>,
 }
 
 impl SheetsApp {
     fn new(report: office_ui::runtime::StartupReport) -> Self {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
+        let recovery = office_ui::recovery::RecoveryStore::new(
+            report.paths.data.join("recovery"),
+            office_ui::recovery::RecoveryPolicy::default(),
+        ).expect("default recovery policy is valid");
+        let (workbook, recovered) = recovery
+            .load_latest::<Workbook>(Some("sheets-active"))
+            .map(|(_, workbook)| (workbook, true))
+            .unwrap_or_else(|_| (Workbook::default(), false));
+        let interval_ms = u64::from(report.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
+        let autosave = office_ui::autosave::AutosaveScheduler::new(
+            office_ui::autosave::AutosavePolicy {
+                enabled: report.settings.autosave_enabled,
+                debounce_ms: interval_ms,
+                max_delay_ms: interval_ms,
+                minimum_interval_ms: interval_ms,
+                ..Default::default()
+            },
+        ).expect("settings-derived autosave policy is valid");
         Self {
-            workbook: Workbook::default(),
+            workbook,
             current_path: None,
             selected_cell: (1, 1),
             formula_edit: String::new(),
@@ -96,8 +118,12 @@ impl SheetsApp {
             name_box: "A1".into(),
             sheet_name_edit: "Sheet1".into(),
             sheet_name_edit_index: 0,
-            dirty: false,
-            status: "Ready · Stored locally".into(),
+            dirty: recovered,
+            status: if recovered { "Recovered an unsaved workbook".into() } else { "Ready · Stored locally".into() },
+            autosave,
+            recovery,
+            autosave_seen_dirty: false,
+            last_recovery_fingerprint: None,
             locale: report.settings.language,
             settings: report.settings.clone(),
             settings_path: report.paths.settings_file,
@@ -443,6 +469,72 @@ impl SheetsApp {
         }
     }
 
+    fn process_autosave(&mut self, now_ms: u64) {
+        let interval_ms = u64::from(self.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
+        self.autosave.policy.debounce_ms = interval_ms;
+        self.autosave.policy.max_delay_ms = interval_ms;
+        self.autosave.policy.minimum_interval_ms = interval_ms;
+        self.autosave.set_enabled(self.settings.autosave_enabled);
+
+        if !self.dirty {
+            self.autosave.mark_clean();
+            self.autosave_seen_dirty = false;
+            return;
+        }
+        if !self.autosave_seen_dirty {
+            if let Err(error) = self.autosave.mark_dirty(now_ms, office_ui::autosave::DirtyReason::UserEdit) {
+                self.status = format!("Autosave scheduling failed: {error}");
+                return;
+            }
+            self.autosave_seen_dirty = true;
+        }
+        let Some(ticket) = self.autosave.begin_if_due(now_ms) else { return; };
+        let mut success = false;
+        match serde_json::to_vec(&self.workbook) {
+            Ok(encoded) => {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                encoded.hash(&mut hasher);
+                let fingerprint = hasher.finish();
+                if let Some(path) = self.current_path.clone() {
+                    match self.recovery.write("sheets-active", &self.workbook) {
+                        Ok(_) => match self.workbook.save_atomic(&path) {
+                            Ok(()) => {
+                                let _ = self.recovery.remove_document("sheets-active");
+                                self.dirty = false;
+                                self.last_recovery_fingerprint = Some(fingerprint);
+                                self.status = format!("Autosaved {}", path.display());
+                                self.record_recent(&path);
+                                success = true;
+                            }
+                            Err(error) => {
+                                self.status = format!("Autosave failed; recovery checkpoint retained: {error}");
+                            }
+                        },
+                        Err(error) => self.status = format!("Recovery checkpoint failed: {error}"),
+                    }
+                } else if self.last_recovery_fingerprint != Some(fingerprint) {
+                    match self.recovery.write("sheets-active", &self.workbook) {
+                        Ok(_) => {
+                            self.last_recovery_fingerprint = Some(fingerprint);
+                            self.status = "Recovery checkpoint saved · Use Save as to create a workbook file".into();
+                            success = true;
+                            self.autosave_seen_dirty = false;
+                        }
+                        Err(error) => self.status = format!("Recovery checkpoint failed: {error}"),
+                    }
+                } else {
+                    success = true;
+                    self.autosave_seen_dirty = false;
+                }
+            }
+            Err(error) => self.status = format!("Autosave serialization failed: {error}"),
+        }
+        if let Err(error) = self.autosave.complete(ticket, success, now_ms) {
+            self.status = format!("Autosave state error: {error}");
+        }
+    }
+
     fn save(&mut self, save_as: bool) {
         let path = if save_as { None } else { self.current_path.clone() }.or_else(|| {
             rfd::FileDialog::new().add_filter("StrudelSheets workbook", &["sheets"])
@@ -453,6 +545,9 @@ impl SheetsApp {
             Ok(()) => {
                 self.current_path = Some(path.clone());
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                let _ = self.recovery.remove_document("sheets-active");
                 self.status = format!("Saved {}", path.display());
                 self.record_recent(&path);
             }
@@ -480,6 +575,10 @@ impl SheetsApp {
                 self.sheet_name_edit_index = self.workbook.active_sheet;
                 self.sheet_name_edit = self.workbook.active_sheet().name.clone();
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("sheets-active");
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
             }
@@ -1375,11 +1474,16 @@ impl eframe::App for SheetsApp {
         if undo_shortcut { self.undo_edit(); }
         if redo_shortcut { self.redo_edit(); }
 
+        let now_ms = (ctx.input(|input| input.time).max(0.0) * 1000.0) as u64;
+        self.process_autosave(now_ms);
+
         egui::TopBottomPanel::bottom("sheets_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.status);
                 ui.separator();
                 ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
+                ui.separator();
+                ui.label(if self.settings.autosave_enabled { "Autosave on" } else { "Autosave off" });
                 ui.separator();
                 ui.label("Offline · Local file");
                 ui.separator();

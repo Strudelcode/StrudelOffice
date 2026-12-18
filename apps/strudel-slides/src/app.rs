@@ -107,14 +107,102 @@ pub struct SlidesApp {
     export_profile: crate::export_profiles::ExportProfile,
     export_plan: Option<crate::export_profiles::ExportPlan>,
     export_error: Option<String>,
+    autosave: office_ui::autosave::AutosaveScheduler,
+    recovery: office_ui::recovery::RecoveryStore,
+    autosave_seen_dirty: bool,
+    last_recovery_fingerprint: Option<u64>,
 }
 
 impl SlidesApp {
     fn new(report: office_ui::runtime::StartupReport) -> Self {
         let recent_path = report.paths.data.join("recent.json");
         let recent = office_ui::recent::RecentFiles::load(&recent_path).unwrap_or_default();
-        Self { presentation: Presentation::default(), current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
-            status: "Ready · Stored locally".into(), recent_path, recent, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), export_open: false, export_profile: crate::export_profiles::ExportProfile::default(), export_plan: None, export_error: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+        let recovery = office_ui::recovery::RecoveryStore::new(
+            report.paths.data.join("recovery"),
+            office_ui::recovery::RecoveryPolicy::default(),
+        ).expect("default recovery policy is valid");
+        let (presentation, recovered) = recovery
+            .load_latest::<Presentation>(Some("slides-active"))
+            .map(|(_, presentation)| (presentation, true))
+            .unwrap_or_else(|_| (Presentation::default(), false));
+        let interval_ms = u64::from(report.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
+        let autosave = office_ui::autosave::AutosaveScheduler::new(
+            office_ui::autosave::AutosavePolicy {
+                enabled: report.settings.autosave_enabled,
+                debounce_ms: interval_ms,
+                max_delay_ms: interval_ms,
+                minimum_interval_ms: interval_ms,
+                ..Default::default()
+            },
+        ).expect("settings-derived autosave policy is valid");
+        Self { presentation, current_path: None, selected_object: None, selected_objects: Vec::new(), dirty: false,
+            status: if recovered { "Recovered an unsaved presentation".into() } else { "Ready · Stored locally".into() }, recent_path, recent, autosave, recovery, autosave_seen_dirty: false, last_recovery_fingerprint: None, undo: Vec::new(), redo: Vec::new(), inspector_baseline: None, metadata_baseline: None, spatial_index: SpatialIndex::default(), spatial_index_dirty: true, accessibility_open: false, accessibility_issues: Vec::new(), export_open: false, export_profile: crate::export_profiles::ExportProfile::default(), export_plan: None, export_error: None, settings: report.settings.clone(), settings_path: report.paths.settings_file, locale: report.settings.language, persisted_language: report.settings.language, persisted_theme: report.settings.theme }
+    }
+
+    fn process_autosave(&mut self, now_ms: u64) {
+        let interval_ms = u64::from(self.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
+        self.autosave.policy.debounce_ms = interval_ms;
+        self.autosave.policy.max_delay_ms = interval_ms;
+        self.autosave.policy.minimum_interval_ms = interval_ms;
+        self.autosave.set_enabled(self.settings.autosave_enabled);
+
+        if !self.dirty {
+            self.autosave.mark_clean();
+            self.autosave_seen_dirty = false;
+            return;
+        }
+        if !self.autosave_seen_dirty {
+            if let Err(error) = self.autosave.mark_dirty(now_ms, office_ui::autosave::DirtyReason::UserEdit) {
+                self.status = format!("Autosave scheduling failed: {error}");
+                return;
+            }
+            self.autosave_seen_dirty = true;
+        }
+        let Some(ticket) = self.autosave.begin_if_due(now_ms) else { return; };
+        let mut success = false;
+        match serde_json::to_vec(&self.presentation) {
+            Ok(encoded) => {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                encoded.hash(&mut hasher);
+                let fingerprint = hasher.finish();
+                if let Some(path) = self.current_path.clone() {
+                    match self.recovery.write("slides-active", &self.presentation) {
+                        Ok(_) => match self.presentation.save_atomic(&path) {
+                            Ok(()) => {
+                                let _ = self.recovery.remove_document("slides-active");
+                                self.dirty = false;
+                                self.last_recovery_fingerprint = Some(fingerprint);
+                                self.status = format!("Autosaved {}", path.display());
+                                self.record_recent(&path);
+                                success = true;
+                            }
+                            Err(error) => {
+                                self.status = format!("Autosave failed; recovery checkpoint retained: {error}");
+                            }
+                        },
+                        Err(error) => self.status = format!("Recovery checkpoint failed: {error}"),
+                    }
+                } else if self.last_recovery_fingerprint != Some(fingerprint) {
+                    match self.recovery.write("slides-active", &self.presentation) {
+                        Ok(_) => {
+                            self.last_recovery_fingerprint = Some(fingerprint);
+                            self.status = "Recovery checkpoint saved · Use Save as to create a presentation file".into();
+                            success = true;
+                            self.autosave_seen_dirty = false;
+                        }
+                        Err(error) => self.status = format!("Recovery checkpoint failed: {error}"),
+                    }
+                } else {
+                    success = true;
+                    self.autosave_seen_dirty = false;
+                }
+            }
+            Err(error) => self.status = format!("Autosave serialization failed: {error}"),
+        }
+        if let Err(error) = self.autosave.complete(ticket, success, now_ms) {
+            self.status = format!("Autosave state error: {error}");
+        }
     }
 
     fn save(&mut self, save_as: bool) {
@@ -127,6 +215,9 @@ impl SlidesApp {
             Ok(()) => {
                 self.current_path = Some(path.clone());
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                let _ = self.recovery.remove_document("slides-active");
                 self.status = format!("Saved {}", path.display());
                 self.record_recent(&path);
             }
@@ -151,6 +242,10 @@ impl SlidesApp {
                 self.current_path = Some(path.clone());
                 self.selected_object = None; self.selected_objects.clear();
                 self.dirty = false;
+                self.autosave.mark_clean();
+                self.autosave_seen_dirty = false;
+                self.last_recovery_fingerprint = None;
+                let _ = self.recovery.remove_document("slides-active");
                 self.status = format!("Opened {}", path.display());
                 self.record_recent(&path);
             }
@@ -994,11 +1089,16 @@ impl eframe::App for SlidesApp {
         if undo_shortcut { self.undo_edit(); }
         if redo_shortcut { self.redo_edit(); }
 
+        let now_ms = (ctx.input(|input| input.time).max(0.0) * 1000.0) as u64;
+        self.process_autosave(now_ms);
+
         egui::TopBottomPanel::bottom("slides_status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.status);
                 ui.separator();
                 ui.label(if self.dirty { "Unsaved changes" } else { "All changes saved" });
+                ui.separator();
+                ui.label(if self.settings.autosave_enabled { "Autosave on" } else { "Autosave off" });
                 ui.separator();
                 ui.label("Offline · Local file");
                 ui.separator();
