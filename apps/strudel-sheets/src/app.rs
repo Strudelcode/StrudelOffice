@@ -67,6 +67,8 @@ pub struct SheetsApp {
     table_has_header: bool,
     table_filter_column: usize,
     table_filter_text: String,
+    table_filter_comparison: crate::table::Comparison,
+    table_summary_column: usize,
     table_sort_column: usize,
     table_sort_descending: bool,
     table_secondary_sort_enabled: bool,
@@ -206,6 +208,8 @@ impl SheetsApp {
             table_has_header: true,
             table_filter_column: 0,
             table_filter_text: String::new(),
+            table_filter_comparison: crate::table::Comparison::Contains,
+            table_summary_column: 0,
             table_sort_column: 0,
             table_sort_descending: false,
             table_secondary_sort_enabled: false,
@@ -649,8 +653,13 @@ impl SheetsApp {
                     TableFilter {
                         terms: vec![FilterTerm {
                             column: self.table_filter_column,
-                            comparison: Comparison::Contains,
-                            value: FilterValue::Text(self.table_filter_text.clone()),
+                            comparison: self.table_filter_comparison,
+                            value: match self.table_filter_comparison {
+                                Comparison::Less | Comparison::LessOrEqual | Comparison::Greater | Comparison::GreaterOrEqual => {
+                                    FilterValue::Number(self.table_filter_text.trim().parse::<f64>().map_err(|_| crate::table::TableError::InvalidFilter)?)
+                                }
+                                _ => FilterValue::Text(self.table_filter_text.clone()),
+                            },
                             case_sensitive: false,
                         }],
                         join: FilterJoin::All,
@@ -1850,10 +1859,48 @@ impl eframe::App for SheetsApp {
                         ui.checkbox(&mut self.table_secondary_sort_descending, "Second descending");
                         ui.add(egui::DragValue::new(&mut self.table_filter_column).range(0..=255).prefix("Filter column index "));
                         ui.add_sized([180.0, 24.0], egui::TextEdit::singleline(&mut self.table_filter_text).hint_text("Contains…"));
+                        egui::ComboBox::from_id_salt("table_filter_comparison")
+                            .selected_text(match self.table_filter_comparison {
+                                crate::table::Comparison::Contains => "Contains",
+                                crate::table::Comparison::Equal => "Equals",
+                                crate::table::Comparison::NotEqual => "Does not equal",
+                                crate::table::Comparison::StartsWith => "Starts with",
+                                crate::table::Comparison::EndsWith => "Ends with",
+                                crate::table::Comparison::Less => "Less than",
+                                crate::table::Comparison::LessOrEqual => "At most",
+                                crate::table::Comparison::Greater => "Greater than",
+                                crate::table::Comparison::GreaterOrEqual => "At least",
+                            }).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::Contains, "Contains");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::Equal, "Equals");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::NotEqual, "Does not equal");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::StartsWith, "Starts with");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::EndsWith, "Ends with");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::Less, "Less than");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::LessOrEqual, "At most");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::Greater, "Greater than");
+                                ui.selectable_value(&mut self.table_filter_comparison, crate::table::Comparison::GreaterOrEqual, "At least");
+                            });
                         if ui.button("Apply").clicked() { self.build_table_view(); }
                         if ui.button("Clear filter").clicked() { self.table_filter_text.clear(); self.build_table_view(); }
                     });
                     ui.label(egui::RichText::new(&self.table_status).weak());
+                    if let Some(snapshot) = &self.table_snapshot {
+                        if !snapshot.headers.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Column summary");
+                                ui.add(egui::DragValue::new(&mut self.table_summary_column).range(0..=snapshot.headers.len()-1));
+                                ui.label(snapshot.headers.get(self.table_summary_column).map(String::as_str).unwrap_or("—"));
+                                if let Ok(summary) = snapshot.summary(self.table_summary_column.min(snapshot.headers.len()-1)) {
+                                    ui.label(format!("{} numbers · {} text · {} blank", summary.numeric, summary.text, summary.blank));
+                                    ui.label(format!("Sum {}", format_number(summary.sum)));
+                                    ui.label(format!("Average {}", summary.mean.map(format_number).unwrap_or_else(|| "—".into())));
+                                    ui.label(format!("Min {}", summary.minimum.map(format_number).unwrap_or_else(|| "—".into())));
+                                    ui.label(format!("Max {}", summary.maximum.map(format_number).unwrap_or_else(|| "—".into())));
+                                }
+                            });
+                        }
+                    }
                     if let (Some(snapshot), Some(view)) = (&self.table_snapshot, &mut self.table_view) {
                         ui.horizontal(|ui| {
                             if ui.add_enabled(view.page > 0, egui::Button::new("Previous")).clicked() { view.previous_page(); }

@@ -1,3 +1,10 @@
+## 2026-12-18 — Table analysis controls and numeric safety
+- Replaced the table viewer's fixed contains-only filter with a selectable operator: contains, equals, not-equals, starts-with, ends-with, less-than, at-most, greater-than and at-least.
+- Numeric comparison operators parse a finite numeric threshold and reject invalid input rather than silently treating it as text.
+- Added per-column source statistics to the table viewer: numeric/text/blank counts, sum, average, minimum and maximum.
+- Hardened column summaries against floating-point overflow; an unrepresentable sum or average now returns a visible table-operation error instead of exposing infinity.
+- Added a regression test for numeric summary overflow.
+
 ## 2026-12-18 — Multi-key table sorting and pivot field labels
 - Extended the saved-table viewer with an optional secondary sort key and independent ascending/descending direction. The existing stable sort engine now receives both keys.
 - Added regression coverage proving that secondary keys resolve primary-key ties without disturbing deterministic source-row ordering.

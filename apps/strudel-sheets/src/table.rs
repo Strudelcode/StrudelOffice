@@ -127,13 +127,17 @@ impl TableSnapshot{
                 FilterValue::Blank=>summary.blank+=1,
                 FilterValue::Text(_)=>summary.text+=1,
                 FilterValue::Number(value)=>{
-                    summary.numeric+=1;summary.sum+=value;
+                    let next_sum = summary.sum + value;
+                    if !next_sum.is_finite() {
+                        return Err(TableError::Formula("column summary exceeds the finite numeric range".into()));
+                    }
+                    summary.numeric+=1;summary.sum=next_sum;
                     summary.minimum=Some(summary.minimum.map_or(*value,|current|current.min(*value)));
                     summary.maximum=Some(summary.maximum.map_or(*value,|current|current.max(*value)));
                 }
             }
         }
-        if summary.numeric>0{summary.mean=Some(summary.sum/summary.numeric as f64);}
+        if summary.numeric>0{let mean=summary.sum/summary.numeric as f64;if !mean.is_finite(){return Err(TableError::Formula("column average is not finite".into()));}summary.mean=Some(mean);}
         Ok(summary)
     }
 }
@@ -200,6 +204,7 @@ mod tests{
     #[test]fn filter_supports_any_and_all_logic(){let source=table();let terms=vec![FilterTerm{column:0,comparison:Comparison::StartsWith,value:FilterValue::Text("A".into()),case_sensitive:false},FilterTerm{column:1,comparison:Comparison::Greater,value:FilterValue::Number(25.0),case_sensitive:false}];assert_eq!(source.apply_filter(&TableFilter{terms:terms.clone(),join:FilterJoin::Any}).unwrap().visible_rows,vec![0,1]);assert!(source.apply_filter(&TableFilter{terms,join:FilterJoin::All}).unwrap().visible_rows.is_empty());}
     #[test]fn filter_rejects_invalid_columns_and_too_many_terms(){let source=table();assert_eq!(source.apply_filter(&TableFilter{terms:vec![FilterTerm{column:5,comparison:Comparison::Equal,value:FilterValue::Blank,case_sensitive:false}],join:FilterJoin::All}),Err(TableError::InvalidFilter));}
     #[test]fn stable_sort_orders_numbers_and_preserves_source_order_for_ties(){let mut source=table();source.sort(&[SortRule{column:1,direction:SortDirection::Descending,kind:SortType::Numeric}]).unwrap();assert_eq!(source.rows[0].source_row,3);assert_eq!(source.rows[1].source_row,4);}
+    #[test]fn summary_rejects_numeric_overflow_instead_of_returning_infinity(){let source=TableSnapshot{headers:vec!["Value".into()],rows:vec![TableRow{source_row:1,values:vec![FilterValue::Number(f64::MAX)]},TableRow{source_row:2,values:vec![FilterValue::Number(f64::MAX)]}]};assert!(matches!(source.summary(0),Err(TableError::Formula(_))));}
     #[test]fn unique_values_and_summary_ignore_blanks(){let source=table();assert_eq!(source.unique_values(0).unwrap().len(),4);let summary=source.summary(1).unwrap();assert_eq!(summary.numeric,3);assert_eq!(summary.blank,1);assert_eq!(summary.mean,Some(20.0));}
     #[test]fn paging_is_bounded_and_clamps_indices(){let mut view=table().apply_filter(&TableFilter::default()).unwrap();view.set_page_size(2).unwrap();assert_eq!(view.total_pages,2);view.next_page();assert_eq!(view.current_rows(),&[2,3]);view.next_page();assert_eq!(view.page,1);view.set_page_size(MAX_PAGE_SIZE+1).unwrap_err();}
     #[test]fn text_filters_can_be_case_sensitive(){let source=table();let view=source.apply_filter(&TableFilter{terms:vec![FilterTerm{column:0,comparison:Comparison::StartsWith,value:FilterValue::Text("d".into()),case_sensitive:true}],join:FilterJoin::All}).unwrap();assert_eq!(view.visible_rows,vec![3]);}
