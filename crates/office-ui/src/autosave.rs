@@ -2,6 +2,7 @@
 pub const MIN_DEBOUNCE_MS:u64=100;
 pub const MAX_DEBOUNCE_MS:u64=60_000;
 pub const MAX_RETRY_BACKOFF_MS:u64=10*60*1000;
+pub const MAX_MINIMUM_INTERVAL_MS:u64=60*60*1000;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub struct AutosavePolicy{
     pub enabled:bool,
@@ -18,7 +19,7 @@ impl AutosavePolicy{
     pub fn validate(self)->Result<Self,AutosaveError>{
         if self.debounce_ms<MIN_DEBOUNCE_MS||self.debounce_ms>MAX_DEBOUNCE_MS
             ||self.max_delay_ms<self.debounce_ms||self.max_delay_ms>10*60*1000
-            ||self.minimum_interval_ms>10*60*1000||self.retry_backoff_ms>MAX_RETRY_BACKOFF_MS
+            ||self.minimum_interval_ms>MAX_MINIMUM_INTERVAL_MS||self.retry_backoff_ms>MAX_RETRY_BACKOFF_MS
             ||self.maximum_retries>20{return Err(AutosaveError::InvalidPolicy);}
         Ok(self)
     }
@@ -183,4 +184,21 @@ mod tests{
     #[test]fn validates_policy_bounds(){
         assert_eq!(AutosaveScheduler::new(AutosavePolicy{debounce_ms:1,..AutosavePolicy::default()}).err(),Some(AutosaveError::InvalidPolicy));
     }
+    #[test]
+    fn supports_long_user_save_intervals_without_delaying_the_first_checkpoint() {
+        let policy = AutosavePolicy {
+            debounce_ms: 1_500,
+            max_delay_ms: 15_000,
+            minimum_interval_ms: 60 * 60 * 1000,
+            ..AutosavePolicy::default()
+        };
+        let mut scheduler = AutosaveScheduler::new(policy).unwrap();
+        scheduler.mark_dirty(0, DirtyReason::UserEdit).unwrap();
+        assert_eq!(scheduler.due_at_ms(), Some(1_500));
+        let ticket = scheduler.begin_if_due(1_500).unwrap();
+        scheduler.complete(ticket, true, 2_000).unwrap();
+        scheduler.mark_dirty(3_000, DirtyReason::UserEdit).unwrap();
+        assert_eq!(scheduler.due_at_ms(), Some(3_602_000));
+    }
+
 }

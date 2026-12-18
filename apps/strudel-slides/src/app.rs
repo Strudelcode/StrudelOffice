@@ -129,8 +129,8 @@ impl SlidesApp {
         let autosave = office_ui::autosave::AutosaveScheduler::new(
             office_ui::autosave::AutosavePolicy {
                 enabled: report.settings.autosave_enabled,
-                debounce_ms: interval_ms,
-                max_delay_ms: interval_ms,
+                debounce_ms: 1_500,
+                max_delay_ms: 15_000,
                 minimum_interval_ms: interval_ms,
                 ..Default::default()
             },
@@ -141,8 +141,6 @@ impl SlidesApp {
 
     fn process_autosave(&mut self, now_ms: u64) {
         let interval_ms = u64::from(self.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
-        self.autosave.policy.debounce_ms = interval_ms;
-        self.autosave.policy.max_delay_ms = interval_ms;
         self.autosave.policy.minimum_interval_ms = interval_ms;
         self.autosave.set_enabled(self.settings.autosave_enabled);
 
