@@ -1594,14 +1594,9 @@ fn parse_input(text: String) -> CellInput {
     else { CellInput::Text(text) }
 }
 
-fn column_name(mut column: u32) -> String {
-    let mut name = String::new();
-    while column > 0 {
-        let remainder = (column - 1) % 26;
-        name.insert(0, char::from(b'A' + remainder as u8));
-        column = (column - 1) / 26;
-    }
-    name
+fn column_name(column: u32) -> String {
+    crate::cell_address::column_label(column)
+        .expect("worksheet column is within supported A1 limits")
 }
 fn cell_address(row: u32, column: u32) -> String {
     crate::cell_address::format_a1(column, row)

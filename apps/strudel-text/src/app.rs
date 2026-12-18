@@ -236,6 +236,7 @@ struct StrudelTextApp {
     recent_files: RecentFiles,
     recent_path: PathBuf,
     recovery_path: PathBuf,
+    recovery_store: office_ui::recovery::RecoveryStore,
     last_recovery_save: f64,
     recovery_pending: bool,
     last_recovery_failure: Option<f64>,
@@ -290,6 +291,10 @@ impl Default for StrudelTextApp {
             recent_files: RecentFiles::default(),
             recent_path: PathBuf::new(),
             recovery_path: PathBuf::new(),
+            recovery_store: office_ui::recovery::RecoveryStore::new(
+                PathBuf::new(),
+                office_ui::recovery::RecoveryPolicy { max_snapshot_bytes: 32 * 1024 * 1024, ..Default::default() },
+            ).expect("default recovery policy is valid"),
             last_recovery_save: 0.0,
             recovery_pending: false,
             last_recovery_failure: None,
@@ -318,7 +323,12 @@ impl StrudelTextApp {
         };
         let recent_path = report.paths.data.join("recent.json");
         let recovery_path = report.paths.data.join("recovery.stext");
-        let show_recovery_dialog = recovery_path.is_file();
+        let recovery_store = office_ui::recovery::RecoveryStore::new(
+            report.paths.data.join("recovery"),
+            office_ui::recovery::RecoveryPolicy { max_snapshot_bytes: 32 * 1024 * 1024, ..Default::default() },
+        ).expect("default recovery policy is valid");
+        let shared_recovery_available = recovery_store.list().map(|entries| !entries.is_empty()).unwrap_or(false);
+        let show_recovery_dialog = recovery_path.is_file() || shared_recovery_available;
         let recent_files = RecentFiles::load(&recent_path).unwrap_or_default();
         Self {
             locale,
@@ -329,6 +339,7 @@ impl StrudelTextApp {
             recent_files,
             recent_path,
             recovery_path,
+            recovery_store,
             show_recovery_dialog,
             ..Self::default()
         }
@@ -520,9 +531,12 @@ impl StrudelTextApp {
         if !self.recovery_path.as_os_str().is_empty() {
             if let Err(error) = std::fs::remove_file(&self.recovery_path) {
                 if error.kind() != std::io::ErrorKind::NotFound {
-                    self.status = format!("Could not remove recovery file: {error}");
+                    self.status = format!("Could not remove legacy recovery file: {error}");
                 }
             }
+        }
+        if let Err(error) = self.recovery_store.remove_document("text-active") {
+            self.status = format!("Could not remove recovery snapshots: {error}");
         }
     }
 
@@ -530,14 +544,14 @@ impl StrudelTextApp {
         // Recovery is event-driven: one write per edit burst, not a periodic
         // rewrite of the same dirty document every two seconds.
         if !self.recovery_pending
-            || self.recovery_path.as_os_str().is_empty()
+            || self.recovery_store.directory().as_os_str().is_empty()
             || now - self.last_edit_time < 1.5
             || now - self.last_recovery_save < 2.0
             || self.last_recovery_failure.is_some_and(|failed_at| now - failed_at < 10.0)
         {
             return;
         }
-        match self.document.save_atomic(&self.recovery_path) {
+        match self.recovery_store.write("text-active", &self.document) {
             Ok(()) => {
                 self.last_recovery_save = now;
                 self.recovery_pending = false;
@@ -552,7 +566,10 @@ impl StrudelTextApp {
     }
 
     fn recover_document(&mut self) {
-        match Document::load(&self.recovery_path) {
+        let recovered = self.recovery_store.load_latest::<Document>(Some("text-active"))
+            .map(|(_, document)| document)
+            .or_else(|_| Document::load(&self.recovery_path));
+        match recovered {
             Ok(document) => {
                 self.document = document;
                 self.current_path = None;
@@ -1720,5 +1737,27 @@ mod tests {
         assert_eq!(app.replace_all(1.0), 0);
         assert_eq!(app.document.body, "keep this");
         assert!(!app.dirty);
+    }
+}
+
+#[cfg(test)]
+mod shared_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn text_recovery_store_round_trip_preserves_document_metadata_and_body() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = office_ui::recovery::RecoveryStore::new(
+            directory.path(),
+            office_ui::recovery::RecoveryPolicy { max_snapshot_bytes: 32 * 1024 * 1024, ..Default::default() },
+        ).unwrap();
+        let document = Document {
+            title: "Recovered report".into(),
+            body: "A recovered paragraph with UTF-8: Grüße.".into(),
+            ..Document::default()
+        };
+        store.write("text-active", &document).unwrap();
+        let (_, restored) = store.load_latest::<Document>(Some("text-active")).unwrap();
+        assert_eq!(restored, document);
     }
 }
