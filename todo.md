@@ -523,3 +523,11 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Replace session-only validation state with workbook-backed rules used by direct edits and TSV paste checks.
 - [ ] Extend validation enforcement to every data transformation, import, fill, undo/redo and external automation path.
 - [ ] Add runtime verification on the pinned Rust toolchain before marking the persistence workflow production-ready.
+
+
+## 2026-12-18 — Workbook protection persistence
+- [x] Serialize worksheet protection policies, access grants, unlocked-cell exceptions, editable ranges and bounded audit history in the workbook.
+- [x] Add one-time owner bootstrap and validate protection metadata, sheet references, ranges and resource limits during workbook load.
+- [x] Include protection metadata in workbook memory estimates and explicitly keep protection separate from encryption.
+- [ ] Integrate protection decisions into every editing, formatting, structural, import and export command path and expose the controls in the Sheets UI.
+- [ ] Run serialization and authorization tests on the pinned Rust toolchain.

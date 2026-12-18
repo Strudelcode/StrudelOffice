@@ -48,7 +48,7 @@ pub struct Cell {
     #[serde(default)] pub format: CellFormat,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CellCoord {
     pub row: u32,
     pub column: u32,
@@ -572,6 +572,7 @@ pub struct Workbook {
     pub name: String,
     pub sheets: Vec<Worksheet>,
     pub active_sheet: usize,
+    #[serde(default)] pub protection: crate::workbook_protection::ProtectionManager,
 }
 
 impl Default for Workbook {
@@ -581,6 +582,7 @@ impl Default for Workbook {
             name: "Untitled workbook".to_owned(),
             sheets: vec![Worksheet::new("Sheet1")],
             active_sheet: 0,
+            protection: crate::workbook_protection::ProtectionManager::default(),
         }
     }
 }
@@ -592,6 +594,7 @@ impl Workbook {
             .saturating_add(self.name.capacity())
             .saturating_add(self.sheets.capacity().saturating_mul(std::mem::size_of::<Worksheet>()))
             .saturating_add(self.sheets.iter().map(Worksheet::estimated_heap_bytes).sum::<usize>())
+            .saturating_add(self.protection.estimated_heap_bytes())
     }
 
     pub fn add_sheet(&mut self, name: impl Into<String>) -> Result<usize, FormulaError> {
@@ -815,6 +818,7 @@ impl Workbook {
             return Err(WorkbookError::InvalidData("workbook must contain a valid active worksheet".into()));
         }
         if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
+        workbook.protection.validate(workbook.sheets.len()).map_err(|error| WorkbookError::InvalidData(format!("workbook protection metadata is invalid: {error}")))?;
         let mut total_cells = 0usize;
         let mut total_text_bytes = 0usize;
         let mut total_metadata_entries = 0usize;
@@ -924,6 +928,7 @@ impl std::fmt::Display for FormulaError {
             Self::InvalidFormat => "cell colour must use the #RRGGBB format",
             Self::ResourceLimit => "worksheet has reached its populated-cell resource limit",
             Self::CalculationLimit => "formula exceeded the supported calculation depth or nesting limit",
+            Self::ValidationRejected => "cell value does not satisfy its persisted validation rule",
         };
         f.write_str(message)
     }
@@ -1538,6 +1543,25 @@ fn column_label(mut column: u32) -> String {
 }
 
 #[cfg(test)]
+mod protection_persistence_tests {
+    use super::*;
+    #[test]fn protection_metadata_round_trips_with_workbook_and_validates_sheet_indices(){
+        let mut workbook=Workbook::default();
+        workbook.protection.bootstrap_owner("owner").unwrap();
+        workbook.protection.configure_sheet(0,crate::workbook_protection::SheetProtection{
+            enabled:true,..Default::default()
+        },"owner").unwrap();
+        workbook.protection.set_cell_locked(0,CellCoord{row:2,column:3},false,"owner").unwrap();
+        let encoded=workbook.encode().unwrap();
+        let decoded=Workbook::decode(&encoded).unwrap();
+        assert!(decoded.protection.sheet_policy(0).enabled);
+        assert_eq!(decoded.protection.revision(),2);
+        let mut invalid=decoded;
+        invalid.protection.configure_sheet(2,crate::workbook_protection::SheetProtection::default(),"owner").unwrap();
+        assert!(Workbook::decode(&invalid.encode().unwrap()).is_err());
+    }
+}
+
 mod validation_enforcement_tests {
     use super::*;
     #[test]fn persisted_validation_is_enforced_by_atomic_model_writes(){

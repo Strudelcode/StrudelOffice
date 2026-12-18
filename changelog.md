@@ -281,3 +281,9 @@ All notable repository-wide changes are recorded here. Application-specific chan
 - Added strict load-time validation for rule definitions, canonical A1 addresses and metadata limits.
 - Replaced transient UI-only rules with workbook-backed definitions and enforced them in the worksheet batch-write boundary, covering direct edits and model-level paste/import/transform callers.
 - Added round-trip, legacy-file and atomic-write rejection regression tests; execution remains pending a Rust toolchain.
+
+
+## 2026-12-18 — Persisted workbook protection
+- Persisted worksheet protection policies, grants, unlocked cells, editable ranges and bounded audit history in the native workbook model.
+- Added first-owner bootstrap, strict metadata validation on load and explicit documentation that protection is an editing guard, not encryption.
+- Added bounded unlocked-cell storage, memory accounting and workbook round-trip coverage for protected sheets and editable ranges.

@@ -5,6 +5,7 @@
 use crate::workbook::CellCoord;
 
 use std::collections::{BTreeMap,BTreeSet};
+use serde::{Deserialize, Serialize};
 
 pub const MAX_PROTECTED_RANGES:usize=20_000;
 
@@ -13,29 +14,31 @@ pub const MAX_PROTECTION_GRANTS:usize=10_000;
 pub const MAX_PRINCIPAL_BYTES:usize=256;
 
 pub const MAX_AUDIT_EVENTS:usize=50_000;
+pub const MAX_UNLOCKED_CELLS:usize=250_000;
 
-#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Serialize,Deserialize)]
 pub enum AccessLevel{Viewer,Commenter,Editor,Owner}
-#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum WorkbookAction{Read,EditValues,EditFormulas,FormatCells,InsertRows,DeleteRows,InsertColumns,DeleteColumns,Sort,Filter,EditObjects,InsertSheets,DeleteSheets,RenameSheets,ManageProtection,Export,Comment}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum ProtectionScope{Workbook,Worksheet(usize)}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum RangeMode{Locked,Unlocked}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub struct ProtectionFlags{
  pub select_locked:bool,pub select_unlocked:bool,pub format_cells:bool,pub format_rows:bool,pub format_columns:bool,
  pub insert_rows:bool,pub insert_columns:bool,pub delete_rows:bool,pub delete_columns:bool,
  pub sort:bool,pub filter:bool,pub edit_objects:bool,pub insert_hyperlinks:bool,pub use_pivot_tables:bool,
 }
 impl Default for ProtectionFlags{fn default()->Self{Self{select_locked:true,select_unlocked:true,format_cells:false,format_rows:false,format_columns:false,insert_rows:false,insert_columns:false,delete_rows:false,delete_columns:false,sort:false,filter:false,edit_objects:false,insert_hyperlinks:false,use_pivot_tables:false}}}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct SheetProtection{pub enabled:bool,pub flags:ProtectionFlags,pub locked_by_default:bool,pub revision:u64}
 impl Default for SheetProtection{fn default()->Self{Self{enabled:false,flags:ProtectionFlags::default(),locked_by_default:true,revision:0}}}
-#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Serialize,Deserialize)]
+#[serde(transparent)]
 pub struct ProtectedRangeId(pub u64);
 
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub struct CellRange{pub first:CellCoord,pub last:CellCoord}
 impl CellRange{
  pub fn normalized(self)->Self{Self{first:CellCoord{row:self.first.row.min(self.last.row),column:self.first.column.min(self.last.column)},last:CellCoord{row:self.first.row.max(self.last.row),column:self.first.column.max(self.last.column)}}}
@@ -47,24 +50,25 @@ if r.first.row==0||r.first.column==0||r.last.row>1_000_000||r.last.column>16_384
 if cells>250_000{return Err(ProtectionError::ResourceLimit);
 }Ok(r)}
 }
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct EditableRange{pub id:ProtectedRangeId,pub sheet_index:usize,pub range:CellRange,pub principals:BTreeSet<String>,pub description:String}
 impl EditableRange{pub fn allows(&self,principal:&str)->bool{self.principals.contains(principal)}}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct PrincipalGrant{pub principal:String,pub level:AccessLevel,pub can_export:bool,pub can_manage_protection:bool}
 impl PrincipalGrant{pub fn validate(&self)->Result<(),ProtectionError>{if self.principal.trim().is_empty()||self.principal.len()>MAX_PRINCIPAL_BYTES{return Err(ProtectionError::InvalidPrincipal);
 }Ok(())}}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct ProtectionRequest{pub principal:String,pub sheet_index:usize,pub action:WorkbookAction,pub cells:Vec<CellCoord>}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct ProtectionDecision{pub allowed:bool,pub reason:Option<String>,pub scope:ProtectionScope}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct ProtectionAuditEvent{pub principal:String,pub sheet_index:usize,pub action:WorkbookAction,pub affected_cells:usize,pub allowed:bool,pub revision:u64}
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub enum ProtectionError{InvalidPrincipal,InvalidRange,InvalidSheet,InvalidGrant,DuplicateRange,MissingRange,ResourceLimit,PermissionDenied,ProtectedCell,OperationDisabled}
 impl std::fmt::Display for ProtectionError{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::InvalidPrincipal=>"principal identifier is invalid",Self::InvalidRange=>"protected cell range is invalid",Self::InvalidSheet=>"worksheet index is invalid",Self::InvalidGrant=>"principal grant is invalid",Self::DuplicateRange=>"protected range identifier already exists",Self::MissingRange=>"protected range does not exist",Self::ResourceLimit=>"protection registry resource limit exceeded",Self::PermissionDenied=>"principal does not have permission for this action",Self::ProtectedCell=>"one or more selected cells are locked",Self::OperationDisabled=>"worksheet protection disables this operation"})}}
 impl std::error::Error for ProtectionError{}
-#[derive(Debug,Clone,PartialEq,Eq,Default)]
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize,Default)]
+#[serde(default)]
 pub struct ProtectionManager{
  workbook_protected:bool,
  grants:BTreeMap<String,PrincipalGrant>,
@@ -76,6 +80,58 @@ pub struct ProtectionManager{
  audit:Vec<ProtectionAuditEvent>,
 }
 impl ProtectionManager{
+ pub fn bootstrap_owner(&mut self, principal: impl Into<String>) -> Result<(),ProtectionError> {
+  if !self.grants.is_empty() { return Err(ProtectionError::PermissionDenied); }
+  let grant=PrincipalGrant{principal:principal.into(),level:AccessLevel::Owner,can_export:true,can_manage_protection:true};
+  grant.validate()?;
+  self.grants.insert(grant.principal.clone(),grant);
+  self.bump();
+  Ok(())
+ }
+ pub fn validate(&self,sheet_count:usize)->Result<(),ProtectionError>{
+  if self.grants.len()>MAX_PROTECTION_GRANTS || self.sheets.len()>sheet_count
+   || self.editable_ranges.len()>MAX_PROTECTED_RANGES || self.unlocked_cells.len()>MAX_UNLOCKED_CELLS
+   || self.audit.len()>MAX_AUDIT_EVENTS { return Err(ProtectionError::ResourceLimit); }
+  for (principal,grant) in &self.grants {
+   grant.validate()?;
+   if principal!=&grant.principal { return Err(ProtectionError::InvalidGrant); }
+  }
+  if self.sheets.keys().any(|index|*index>=sheet_count) { return Err(ProtectionError::InvalidSheet); }
+  for (id,range) in &self.editable_ranges {
+   if *id!=range.id || range.sheet_index>=sheet_count { return Err(ProtectionError::InvalidRange); }
+   range.range.validate()?;
+   if range.description.len()>4096 || range.principals.len()>MAX_PROTECTION_GRANTS
+    || range.principals.iter().any(|name|name.trim().is_empty()||name.len()>MAX_PRINCIPAL_BYTES) {
+    return Err(ProtectionError::ResourceLimit);
+   }
+  }
+  if !self.editable_ranges.is_empty()
+   && self.next_range_id<=self.editable_ranges.keys().map(|id|id.0).max().unwrap_or(0) {
+   return Err(ProtectionError::InvalidRange);
+  }
+  if self.unlocked_cells.iter().any(|(sheet,cell)|*sheet>=sheet_count||cell.row==0||cell.row>1_000_000||cell.column==0||cell.column>16_384) {
+   return Err(ProtectionError::InvalidRange);
+  }
+  if self.audit.iter().any(|event|event.sheet_index>=sheet_count||event.principal.trim().is_empty()||event.principal.len()>MAX_PRINCIPAL_BYTES||event.affected_cells>250_000) {
+   return Err(ProtectionError::InvalidPrincipal);
+  }
+  Ok(())
+ }
+ pub fn estimated_heap_bytes(&self)->usize{
+  let mut bytes=std::mem::size_of::<Self>()
+   .saturating_add(self.grants.len().saturating_mul(std::mem::size_of::<(String,PrincipalGrant)>()))
+   .saturating_add(self.sheets.len().saturating_mul(std::mem::size_of::<(usize,SheetProtection)>()))
+   .saturating_add(self.editable_ranges.len().saturating_mul(std::mem::size_of::<(ProtectedRangeId,EditableRange)>()))
+   .saturating_add(self.unlocked_cells.len().saturating_mul(std::mem::size_of::<(usize,CellCoord)>()))
+   .saturating_add(self.audit.len().saturating_mul(std::mem::size_of::<ProtectionAuditEvent>()));
+  for (name,grant) in &self.grants { bytes=bytes.saturating_add(name.capacity()).saturating_add(grant.principal.capacity()); }
+  for range in self.editable_ranges.values() {
+   bytes=bytes.saturating_add(range.description.capacity())
+    .saturating_add(range.principals.iter().map(String::capacity).sum::<usize>());
+  }
+  for event in &self.audit { bytes=bytes.saturating_add(event.principal.capacity()); }
+  bytes
+ }
  pub fn revision(&self)->u64{self.revision}
  pub fn is_workbook_protected(&self)->bool{self.workbook_protected}
  pub fn grants(&self)->impl Iterator<Item=&PrincipalGrant>{self.grants.values()}
@@ -104,7 +160,7 @@ Ok(())}
  pub fn set_cell_locked(&mut self,sheet:usize,cell:CellCoord,locked:bool,actor:&str)->Result<(),ProtectionError>{self.require_protection_manager(actor)?;
 if cell.row==0||cell.column==0{return Err(ProtectionError::InvalidRange);
 }if locked{self.unlocked_cells.remove(&(sheet,cell));
-}else{self.unlocked_cells.insert((sheet,cell));
+}else{if !self.unlocked_cells.contains(&(sheet,cell))&&self.unlocked_cells.len()>=MAX_UNLOCKED_CELLS{return Err(ProtectionError::ResourceLimit);}self.unlocked_cells.insert((sheet,cell));
 }self.bump();
 Ok(())}
  pub fn add_editable_range(&mut self,sheet_index:usize,range:CellRange,principals:BTreeSet<String>,description:String,actor:&str)->Result<ProtectedRangeId,ProtectionError>{self.require_protection_manager(actor)?;
