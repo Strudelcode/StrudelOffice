@@ -1,3 +1,10 @@
+## 2026-12-18 — Multi-condition table filtering
+- Exposed the existing filter engine's two-condition AND/OR behavior in the table viewer.
+- Added a second independently configured column, comparison operator and value; both conditions support all nine existing text/numeric operators.
+- Numeric conditions require finite numeric thresholds. An enabled but empty second condition is ignored, and the first condition may be left blank to use only the second.
+- Added explicit Match all (AND) / Match any (OR) selection and a dedicated Apply conditions action.
+- Kept filter construction bounded to two terms in the UI; the underlying engine retains its broader 64-term limit.
+
 ## 2026-12-18 — Filtered table export
 - Added an action to export every row in the current filtered/sorted table snapshot into a new worksheet; it exports the full result, not only the current page.
 - Source formulas are exported as their evaluated snapshot values, while blank cells remain sparse and text/numeric values retain their types.

@@ -68,6 +68,11 @@ pub struct SheetsApp {
     table_filter_column: usize,
     table_filter_text: String,
     table_filter_comparison: crate::table::Comparison,
+    table_second_filter_enabled: bool,
+    table_second_filter_column: usize,
+    table_second_filter_text: String,
+    table_second_filter_comparison: crate::table::Comparison,
+    table_filter_join: crate::table::FilterJoin,
     table_summary_column: usize,
     table_sort_column: usize,
     table_sort_descending: bool,
@@ -209,6 +214,11 @@ impl SheetsApp {
             table_filter_column: 0,
             table_filter_text: String::new(),
             table_filter_comparison: crate::table::Comparison::Contains,
+            table_second_filter_enabled: false,
+            table_second_filter_column: 1,
+            table_second_filter_text: String::new(),
+            table_second_filter_comparison: crate::table::Comparison::Contains,
+            table_filter_join: crate::table::FilterJoin::All,
             table_summary_column: 0,
             table_sort_column: 0,
             table_sort_descending: false,
@@ -727,27 +737,36 @@ impl SheetsApp {
                     }
                     snapshot.sort(&sort_rules)?;
                 }
-                let filter = if self.table_filter_text.trim().is_empty() {
-                    TableFilter::default()
-                } else {
+                let mut terms = Vec::<FilterTerm>::with_capacity(2);
+                if !self.table_filter_text.trim().is_empty() {
                     if self.table_filter_column >= snapshot.headers.len() {
                         return Err(crate::table::TableError::InvalidFilter);
                     }
-                    TableFilter {
-                        terms: vec![FilterTerm {
-                            column: self.table_filter_column,
-                            comparison: self.table_filter_comparison,
-                            value: match self.table_filter_comparison {
-                                Comparison::Less | Comparison::LessOrEqual | Comparison::Greater | Comparison::GreaterOrEqual => {
-                                    FilterValue::Number(self.table_filter_text.trim().parse::<f64>().map_err(|_| crate::table::TableError::InvalidFilter)?)
-                                }
-                                _ => FilterValue::Text(self.table_filter_text.clone()),
-                            },
-                            case_sensitive: false,
-                        }],
-                        join: FilterJoin::All,
+                    let value = match self.table_filter_comparison {
+                        Comparison::Less | Comparison::LessOrEqual | Comparison::Greater | Comparison::GreaterOrEqual => {
+                            let number = self.table_filter_text.trim().parse::<f64>().map_err(|_| crate::table::TableError::InvalidFilter)?;
+                            if !number.is_finite() { return Err(crate::table::TableError::InvalidFilter); }
+                            FilterValue::Number(number)
+                        }
+                        _ => FilterValue::Text(self.table_filter_text.clone()),
+                    };
+                    terms.push(FilterTerm { column: self.table_filter_column, comparison: self.table_filter_comparison, value, case_sensitive: false });
+                }
+                if self.table_second_filter_enabled && !self.table_second_filter_text.trim().is_empty() {
+                    if self.table_second_filter_column >= snapshot.headers.len() {
+                        return Err(crate::table::TableError::InvalidFilter);
                     }
-                };
+                    let value = match self.table_second_filter_comparison {
+                        Comparison::Less | Comparison::LessOrEqual | Comparison::Greater | Comparison::GreaterOrEqual => {
+                            let number = self.table_second_filter_text.trim().parse::<f64>().map_err(|_| crate::table::TableError::InvalidFilter)?;
+                            if !number.is_finite() { return Err(crate::table::TableError::InvalidFilter); }
+                            FilterValue::Number(number)
+                        }
+                        _ => FilterValue::Text(self.table_second_filter_text.clone()),
+                    };
+                    terms.push(FilterTerm { column: self.table_second_filter_column, comparison: self.table_second_filter_comparison, value, case_sensitive: false });
+                }
+                let filter = TableFilter { terms, join: self.table_filter_join };
                 let mut view = snapshot.apply_filter(&filter)?;
                 view.set_page_size(25).map_err(|_| crate::table::TableError::ResourceLimit)?;
                 Ok((snapshot, view))
@@ -1967,6 +1986,25 @@ impl eframe::App for SheetsApp {
                         if ui.button("Apply").clicked() { self.build_table_view(); }
                         if ui.button("Clear filter").clicked() { self.table_filter_text.clear(); self.build_table_view(); }
                     });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut self.table_second_filter_enabled, "Add second condition");
+                        ui.add(egui::DragValue::new(&mut self.table_second_filter_column).range(0..=255).prefix("Second filter column "));
+                        ui.add_sized([150.0, 24.0], egui::TextEdit::singleline(&mut self.table_second_filter_text).hint_text("Second condition…"));
+                        egui::ComboBox::from_id_salt("table_second_filter_comparison")
+                            .selected_text(comparison_label(self.table_second_filter_comparison))
+                            .show_ui(ui, |ui| {
+                                for (comparison, label) in comparison_options() {
+                                    ui.selectable_value(&mut self.table_second_filter_comparison, comparison, label);
+                                }
+                            });
+                        egui::ComboBox::from_id_salt("table_filter_join")
+                            .selected_text(if self.table_filter_join == crate::table::FilterJoin::All { "Match all (AND)" } else { "Match any (OR)" })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.table_filter_join, crate::table::FilterJoin::All, "Match all (AND)");
+                                ui.selectable_value(&mut self.table_filter_join, crate::table::FilterJoin::Any, "Match any (OR)");
+                            });
+                        if ui.button("Apply conditions").clicked() { self.build_table_view(); }
+                    });
                     ui.label(egui::RichText::new(&self.table_status).weak());
                     if let Some(snapshot) = &self.table_snapshot {
                         if !snapshot.headers.is_empty() {
@@ -2489,6 +2527,25 @@ fn column_name(column: u32) -> String {
     crate::cell_address::column_label(column)
         .expect("worksheet column is within supported A1 limits")
 }
+fn comparison_label(comparison: crate::table::Comparison) -> &'static str {
+    match comparison {
+        crate::table::Comparison::Contains => "Contains",
+        crate::table::Comparison::Equal => "Equals",
+        crate::table::Comparison::NotEqual => "Does not equal",
+        crate::table::Comparison::StartsWith => "Starts with",
+        crate::table::Comparison::EndsWith => "Ends with",
+        crate::table::Comparison::Less => "Less than",
+        crate::table::Comparison::LessOrEqual => "At most",
+        crate::table::Comparison::Greater => "Greater than",
+        crate::table::Comparison::GreaterOrEqual => "At least",
+    }
+}
+
+fn comparison_options() -> [(crate::table::Comparison, &'static str); 9] {
+    use crate::table::Comparison::*;
+    [(Contains,"Contains"),(Equal,"Equals"),(NotEqual,"Does not equal"),(StartsWith,"Starts with"),(EndsWith,"Ends with"),(Less,"Less than"),(LessOrEqual,"At most"),(Greater,"Greater than"),(GreaterOrEqual,"At least")]
+}
+
 fn cell_address(row: u32, column: u32) -> String {
     crate::cell_address::format_a1(column, row)
         .expect("internal worksheet coordinates must stay within A1 limits")
