@@ -171,11 +171,23 @@ impl RecoveryStore {
         }
         let destination = self.directory.join(snapshot_name(sequence));
         let temporary = self.directory.join(format!(".{FILE_PREFIX}{sequence}.tmp"));
-        let mut file = File::create(&temporary).map_err(io_error)?;
-        file.write_all(&encoded).map_err(io_error)?;
-        file.sync_all().map_err(io_error)?;
-        drop(file);
-        replace_file(&temporary, &destination).map_err(io_error)?;
+        let write_result = (|| -> io::Result<()> {
+            let mut file = File::create(&temporary)?;
+            file.write_all(&encoded)?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temporary);
+            return Err(io_error(error));
+        }
+        if let Err(error) = replace_file(&temporary, &destination) {
+            let _ = fs::remove_file(&temporary);
+            return Err(io_error(error));
+        }
+        if let Ok(directory) = File::open(&self.directory) {
+            let _ = directory.sync_all();
+        }
         let entry = RecoveryEntry {
             sequence,
             created_unix_seconds,
