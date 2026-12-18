@@ -1,9 +1,10 @@
-## 2026-12-18 — Editor primitives and deterministic stress coverage
-- [x] Add UTF-8-safe byte-range normalization, line/paragraph boundaries and interval semantics for text selection/layout.
-- [x] Add checked spreadsheet A1 address parsing/formatting with explicit Excel row/column limits and round-trip regression matrices.
-- [x] Add finite, bounded slide geometry validation, clipping/intersection and normalized canvas coordinates.
-- [x] Add 1,560 deterministic data-driven regression scenarios across the three new modules.
-- [ ] Execute the new regression matrices and full workspace suite with the pinned Rust toolchain before marking them verified.
+## 2026-12-18 — Editor primitive cleanup and integration
+- [x] Replace generated Text/Sheets fixture matrices with compact regression tests and bounded round-trip loops.
+- [x] Route StrudelSheets name-box navigation and address formatting through the shared checked A1 parser.
+- [x] Remove the redundant Slides geometry-constraints module in favor of the existing vector geometry engine.
+- [x] Rename Unicode character-boundary helpers so they do not claim grapheme-cluster semantics.
+- [ ] Run the focused tests and full workspace suite with the pinned Rust toolchain before marking the changes verified.
+
 
 ## 2026-12-18 — Shared lifecycle and file-safety primitives
 - [x] Add conservative, bounded file-kind detection with signature-over-extension precedence and native-format mismatch checks.

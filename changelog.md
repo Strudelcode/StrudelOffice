@@ -1,8 +1,10 @@
-## 2026-12-18 — Text, spreadsheet and slide editor primitives
-- Added UTF-8-safe text byte-range normalization, line/paragraph boundary helpers and interval intersection semantics, with a deterministic 520-case Unicode boundary matrix.
-- Added checked A1 spreadsheet address parsing and formatting, case-insensitive column labels, row/column bounds and a 520-case column round-trip matrix plus boundary/invalid-input checks.
-- Added slide geometry validation, rectangle intersection, canvas clipping and normalized coordinate conversion, with a 520-case clipping matrix and invariant tests.
-- Registered all three modules in their respective Rust application crates. Tests are authored but not executed because this environment has no Rust toolchain.
+## 2026-12-18 — Editor primitive cleanup and integration
+- Replaced large mechanically generated test-fixture tables in Text and Sheets with compact boundary/invariant tests; the Sheets tests exercise the complete supported column range in a loop.
+- Integrated the shared checked A1 parser and formatter into StrudelSheets' name box so cell navigation and address formatting use one implementation.
+- Removed the redundant Slides geometry-constraints module; the existing vector geometry engine already owns bounds validation and geometry operations.
+- Clarified Text cursor helpers as Unicode character-boundary helpers rather than grapheme-cluster navigation.
+- Tests remain authored but unexecuted; no build or test success is claimed.
+
 
 ## 2026-12-18 — Shared document lifecycle and file safety
 - Added a shared file-kind detector that uses bounded content sniffing, prioritizes recognized signatures over extensions and flags misleading native-file extensions.
