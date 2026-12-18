@@ -617,7 +617,7 @@ impl SheetsApp {
     fn export_table_view_to_sheet(&mut self) {
         use crate::table::FilterValue;
 
-        let (headers, rows) = match (&self.table_snapshot, &self.table_view) {
+        let rows = match (&self.table_snapshot, &self.table_view) {
             (Some(snapshot), Some(view)) => {
                 let cell_count = snapshot.headers.len().saturating_mul(view.visible_rows.len().saturating_add(1));
                 if snapshot.headers.is_empty() || cell_count > 250_000 {
@@ -633,6 +633,10 @@ impl SheetsApp {
                         self.table_status = "The filtered table snapshot is inconsistent; rebuild the view before exporting.".into();
                         return;
                     };
+                    if row.values.len() != snapshot.headers.len() {
+                        self.table_status = "A table row does not match the header width; rebuild the view before exporting.".into();
+                        return;
+                    }
                     let output_row = output_index as u32 + 2;
                     for (column, value) in row.values.iter().enumerate() {
                         let input = match value {
@@ -643,14 +647,13 @@ impl SheetsApp {
                         writes.push((cell_address(output_row, column as u32 + 1), input));
                     }
                 }
-                (snapshot.headers.clone(), writes)
+                writes
             }
             _ => {
                 self.table_status = "Build a table view before exporting.".into();
                 return;
             }
         };
-        let _ = headers;
         if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::InsertSheets, &[]) {
             self.table_status = self.status.clone();
             return;
