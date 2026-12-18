@@ -226,26 +226,50 @@ impl RecoveryStore {
         document_id: Option<&str>,
     ) -> Result<(RecoveryEntry, T), RecoveryError> {
         let entries = self.list()?;
+        let mut last_error = None;
         for entry in entries {
             if document_id.is_some_and(|expected| expected != entry.document_id) {
                 continue;
             }
-            let bytes = fs::read(&entry.path).map_err(io_error)?;
-            let envelope: RecoveryEnvelope =
-                serde_json::from_slice(&bytes).map_err(|_| RecoveryError::CorruptEnvelope)?;
+            let bytes = match fs::read(&entry.path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    last_error = Some(io_error(error));
+                    continue;
+                }
+            };
+            let envelope: RecoveryEnvelope = match serde_json::from_slice(&bytes) {
+                Ok(envelope) => envelope,
+                Err(_) => {
+                    last_error = Some(RecoveryError::CorruptEnvelope);
+                    continue;
+                }
+            };
             if envelope.schema_version != RECOVERY_SCHEMA_VERSION {
-                return Err(RecoveryError::UnsupportedVersion(envelope.schema_version));
+                last_error = Some(RecoveryError::UnsupportedVersion(envelope.schema_version));
+                continue;
             }
-            let payload_bytes = serde_json::to_vec(&envelope.payload)
-                .map_err(|error| RecoveryError::Serialization(error.to_string()))?;
+            let payload_bytes = match serde_json::to_vec(&envelope.payload) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    last_error = Some(RecoveryError::Serialization(error.to_string()));
+                    continue;
+                }
+            };
             if crc32(&payload_bytes) != envelope.checksum {
-                return Err(RecoveryError::ChecksumMismatch);
+                last_error = Some(RecoveryError::ChecksumMismatch);
+                continue;
             }
-            let payload = serde_json::from_value(envelope.payload)
-                .map_err(|error| RecoveryError::Serialization(error.to_string()))?;
+            let payload = match serde_json::from_value(envelope.payload) {
+                Ok(payload) => payload,
+                Err(error) => {
+                    last_error = Some(RecoveryError::Serialization(error.to_string()));
+                    continue;
+                }
+            };
             return Ok((entry, payload));
         }
-        Err(RecoveryError::NoSnapshots)
+        Err(last_error.unwrap_or(RecoveryError::NoSnapshots))
     }
 
     pub fn remove_document(&self, document_id: &str) -> Result<usize, RecoveryError> {
@@ -459,4 +483,22 @@ mod tests {
     fn crc32_matches_the_standard_check_vector() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
     }
+    #[test]
+    fn corrupted_newest_snapshot_falls_back_to_the_previous_valid_generation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::new(directory.path(), RecoveryPolicy::default()).unwrap();
+        let older = store.write("document", &vec![1_u8, 2, 3]).unwrap();
+        let newest = store.write("document", &vec![9_u8, 8, 7]).unwrap();
+
+        let mut envelope: serde_json::Value =
+            serde_json::from_slice(&fs::read(&newest.path).unwrap()).unwrap();
+        envelope["checksum"] = serde_json::json!(0);
+        fs::write(&newest.path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+
+        let (entry, recovered): (RecoveryEntry, Vec<u8>) =
+            store.load_latest(Some("document")).unwrap();
+        assert_eq!(entry.sequence, older.sequence);
+        assert_eq!(recovered, vec![1, 2, 3]);
+    }
+
 }
