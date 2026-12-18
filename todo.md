@@ -6,6 +6,7 @@
 - [x] Add focused serialization/recovery round-trip regression tests for Text documents, workbook formulas and slide objects.
 - [x] Make recovery loading skip corrupt/checksum-invalid generations and fall back to the newest older valid snapshot.
 - [x] Remove failed temporary recovery files and sync the recovery directory after writing a snapshot.
+- [x] Support the full configured 15-second to 60-minute autosave interval range without invalid scheduler policies.
 - [x] Move new StrudelText recovery writes to the shared bounded recovery store while retaining read fallback for existing `recovery.stext` files.
 - [ ] Execute all recovery/autosave tests and verify crash/restart behavior on Windows and Linux.
 
