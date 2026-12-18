@@ -1462,17 +1462,9 @@ fn bounded_range_addresses(start: &str, end: &str) -> Result<Vec<String>, String
 }
 
 fn parse_cell_address(address: &str) -> Option<(u32, u32)> {
-    let split = address.bytes().position(|byte| byte.is_ascii_digit())?;
-    if split == 0 || !address[..split].bytes().all(|byte| byte.is_ascii_alphabetic())
-        || !address[split..].bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let column = address[..split].bytes().try_fold(0u32, |value, byte| {
-        value.checked_mul(26)?.checked_add((byte.to_ascii_uppercase() - b'A' + 1) as u32)
-    })?;
-    let row = address[split..].parse::<u32>().ok()?;
-    if row == 0 || column == 0 || column > 16_384 || row > 1_000_000 { return None; }
-    Some((row, column))
+    crate::cell_address::parse_a1(address)
+        .ok()
+        .map(|(column, row)| (row, column))
 }
 
 fn parse_tsv(text: &str) -> Vec<Vec<String>> {
@@ -1499,7 +1491,11 @@ fn column_name(mut column: u32) -> String {
     }
     name
 }
-fn cell_address(row: u32, column: u32) -> String { format!("{}{}", column_name(column), row) }
+fn cell_address(row: u32, column: u32) -> String {
+    crate::cell_address::format_a1(column, row)
+        .expect("internal worksheet coordinates must stay within A1 limits")
+}
+
 fn parse_hex_color(value: &str) -> Option<egui::Color32> {
     let raw = value.strip_prefix("#")?;
     if raw.len() != 6 { return None; }

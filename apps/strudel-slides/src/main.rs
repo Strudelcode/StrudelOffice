@@ -22,7 +22,6 @@ pub mod speaker_notes;
 pub mod theme_engine;
 pub mod export_profiles;
 pub mod master_layout;
-pub mod geometry_constraints;
 
 fn main() {
     app::launch().expect("StrudelSlides failed to start");
