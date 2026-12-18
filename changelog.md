@@ -1,3 +1,10 @@
+## 2026-12-18 — Sheets and Slides autosave/recovery integration
+- Connected StrudelSheets and StrudelSlides to the shared bounded recovery store and autosave scheduler.
+- Both apps restore the latest valid unsaved recovery snapshot at startup, preserve dirty state, and create periodic checkpoints without requiring a destination file.
+- When a document already has a path, autosave checkpoints the document first and then uses the app's atomic native save; successful manual saves, opens and new-document transitions clear the app's stale recovery snapshots and reset the scheduler.
+- Autosave cadence follows the persisted per-app interval and enabled setting. Checkpoint payloads are fingerprinted to avoid rewriting identical unsaved recovery snapshots.
+- Added focused recovery round-trip tests for workbook values/formulas and editable slide objects. Tests remain authored but unexecuted because no Rust toolchain is available here.
+
 ## 2026-12-18 — Editor primitive cleanup and integration
 - Replaced large mechanically generated test-fixture tables in Text and Sheets with compact boundary/invariant tests; the Sheets tests exercise the complete supported column range in a loop.
 - Integrated the shared checked A1 parser and formatter into StrudelSheets' name box so cell navigation and address formatting use one implementation.

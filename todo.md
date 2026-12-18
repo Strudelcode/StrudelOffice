@@ -1,3 +1,12 @@
+## 2026-12-18 — Shared autosave and crash recovery
+- [x] Integrate the shared autosave scheduler into StrudelSheets and StrudelSlides using the persisted enabled/interval settings.
+- [x] Add bounded recovery checkpoints before native autosaves and periodic recovery snapshots for unsaved workbooks/presentations.
+- [x] Restore the latest valid unsaved workbook or presentation snapshot at startup and preserve its dirty state.
+- [x] Clear stale recovery generations and reset autosave state on successful save, open, recent-file open and new-document transitions.
+- [x] Add focused serialization/recovery round-trip regression tests for workbook formulas and slide objects.
+- [ ] Migrate StrudelText's legacy recovery file to the shared recovery store and scheduler without losing compatibility with existing recovery files.
+- [ ] Execute all recovery/autosave tests and verify crash/restart behavior on Windows and Linux.
+
 ## 2026-12-18 — Editor primitive cleanup and integration
 - [x] Replace generated Text/Sheets fixture matrices with compact regression tests and bounded round-trip loops.
 - [x] Route StrudelSheets name-box navigation and address formatting through the shared checked A1 parser.

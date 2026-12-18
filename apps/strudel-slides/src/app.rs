@@ -1231,3 +1231,32 @@ mod history_tests {
     }
 }
 
+
+#[cfg(test)]
+mod autosave_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn slide_recovery_round_trip_preserves_the_editable_presentation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = office_ui::recovery::RecoveryStore::new(
+            directory.path(),
+            office_ui::recovery::RecoveryPolicy::default(),
+        ).unwrap();
+        let mut presentation = Presentation::default();
+        presentation.title = "Crash recovery".into();
+        presentation.slides[0].add_object(
+            Rect { x: 24.0, y: 32.0, width: 240.0, height: 80.0 },
+            SlideObject::TextBox {
+                text: "Recovered text".into(),
+                font_size: 24.0,
+                bold: true,
+                italic: false,
+            },
+        ).unwrap();
+
+        store.write("slides-active", &presentation).unwrap();
+        let (_, restored) = store.load_latest::<Presentation>(Some("slides-active")).unwrap();
+        assert_eq!(restored, presentation);
+    }
+}

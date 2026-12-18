@@ -1796,3 +1796,25 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod autosave_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn workbook_recovery_round_trip_preserves_values_and_formulas() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = office_ui::recovery::RecoveryStore::new(
+            directory.path(),
+            office_ui::recovery::RecoveryPolicy::default(),
+        ).unwrap();
+        let mut workbook = Workbook::default();
+        workbook.sheets[0].set("A1", CellInput::Number(42.0)).unwrap();
+        workbook.sheets[0].set("A2", CellInput::Formula("=A1*2".into())).unwrap();
+
+        store.write("sheets-active", &workbook).unwrap();
+        let (_, restored) = store.load_latest::<Workbook>(Some("sheets-active")).unwrap();
+        assert_eq!(restored, workbook);
+        assert_eq!(restored.sheets[0].value("A2").unwrap(), CellValue::Number(84.0));
+    }
+}
