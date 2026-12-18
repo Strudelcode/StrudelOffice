@@ -523,6 +523,84 @@ impl SheetsApp {
         }
     }
 
+    fn export_pivot_to_sheet(&mut self) {
+        let Some(pivot) = self.pivot_result.clone() else {
+            self.pivot_status = "Build a pivot table before exporting.".into();
+            return;
+        };
+        let source_sheet = self.workbook.active_sheet;
+        if !self.authorize_cells_action(source_sheet, crate::workbook_protection::WorkbookAction::InsertSheets, &[]) {
+            self.pivot_status = self.status.clone();
+            return;
+        }
+        let mut suffix = 1usize;
+        let name = loop {
+            let candidate = if suffix == 1 { "Pivot".to_owned() } else { format!("Pivot {suffix}") };
+            if !self.workbook.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&candidate)) {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        let sheet_index = match self.workbook.add_sheet(name.clone()) {
+            Ok(index) => index,
+            Err(error) => { self.pivot_status = error.to_string(); return; }
+        };
+        let mut writes = Vec::<(String, CellInput)>::new();
+        let mut headers = vec!["Group".to_owned()];
+        headers.extend(pivot.column_labels.iter().cloned());
+        headers.push("Row total".into());
+        for (column, header) in headers.into_iter().enumerate() {
+            writes.push((cell_address(1, column as u32 + 1), CellInput::Text(header)));
+        }
+        for (row_index, row_label) in pivot.row_labels.iter().enumerate() {
+            let row = row_index as u32 + 2;
+            writes.push((cell_address(row, 1), CellInput::Text(row_label.clone())));
+            for column in 0..pivot.column_count() {
+                if let Some(value) = pivot.value(row_index, column) {
+                    writes.push((cell_address(row, column as u32 + 2), CellInput::Number(value)));
+                }
+            }
+            if let Some(value) = pivot.row_totals.get(row_index).and_then(|cell| cell.value) {
+                writes.push((cell_address(row, pivot.column_count() as u32 + 2), CellInput::Number(value)));
+            }
+        }
+        let total_row = pivot.row_count() as u32 + 2;
+        writes.push((cell_address(total_row, 1), CellInput::Text("Column total".into())));
+        for column in 0..pivot.column_count() {
+            if let Some(value) = pivot.column_totals.get(column).and_then(|cell| cell.value) {
+                writes.push((cell_address(total_row, column as u32 + 2), CellInput::Number(value)));
+            }
+        }
+        if let Some(value) = pivot.grand_total.value {
+            writes.push((cell_address(total_row, pivot.column_count() as u32 + 2), CellInput::Number(value)));
+        }
+        let addresses = writes.iter().map(|(address, _)| address.clone()).collect::<Vec<_>>();
+        if !self.authorize_cells_action(sheet_index, crate::workbook_protection::WorkbookAction::EditValues, &addresses) {
+            let _ = self.workbook.remove_sheet(sheet_index);
+            self.pivot_status = self.status.clone();
+            return;
+        }
+        match self.workbook.set_many(sheet_index, writes) {
+            Ok(count) => {
+                self.workbook.active_sheet = sheet_index;
+                self.selected_cell = (1, 1);
+                self.name_box = "A1".into();
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = sheet_index;
+                self.formula_edit = self.input_text(1, 1);
+                self.sheet_name_edit_index = sheet_index;
+                self.sheet_name_edit = name.clone();
+                self.dirty = true;
+                self.pivot_status = format!("Exported {count} pivot cells to the new '{name}' worksheet. Values are exported as raw aggregates.");
+                self.status = format!("Pivot results exported to {name}");
+            }
+            Err(error) => {
+                let _ = self.workbook.remove_sheet(sheet_index);
+                self.pivot_status = format!("Export failed; the temporary worksheet was removed: {error}");
+            }
+        }
+    }
+
     fn build_table_view(&mut self) {
         use crate::table::{Comparison, FilterJoin, FilterValue, FilterTerm, SortDirection, SortRule, SortType, TableFilter, TableRange, TableSnapshot};
         let range = TableRange {
@@ -1834,6 +1912,7 @@ impl eframe::App for SheetsApp {
                             ui.selectable_value(&mut self.pivot_value_display, crate::pivot::PivotValueDisplay::PercentOfGrandTotal, "% of grand total");
                         });
                     if ui.button("Build / refresh").clicked() { self.build_pivot_table(); }
+                    if ui.button("Export raw results to new sheet").clicked() { self.export_pivot_to_sheet(); }
                 });
                 ui.label(egui::RichText::new(&self.pivot_status).weak());
                 if let Some(pivot) = &self.pivot_result {

@@ -1,3 +1,10 @@
+## 2026-12-18 — Pivot result export
+- Added an export action that writes the current pivot snapshot into a newly created worksheet as real editable cell values.
+- The output includes row and column labels, row totals, column totals and the grand total.
+- Worksheet names are generated without collisions. Insert-sheet and destination-cell protection checks run before writing.
+- If authorization or the atomic batch write fails, the temporary worksheet is removed instead of leaving a partial export.
+- Export intentionally writes raw aggregate values even when the preview is displayed as percentages.
+
 ## 2026-12-18 — Pivot filters and percentage analysis
 - Added a case-insensitive contains filter to the pivot source pipeline, with source/filtered row counts in the result status.
 - Added value display modes for raw values, percentage of row, percentage of column and percentage of grand total.
