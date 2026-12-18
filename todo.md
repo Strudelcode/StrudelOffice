@@ -4,7 +4,7 @@
 - [x] Restore the latest valid unsaved workbook or presentation snapshot at startup and preserve its dirty state.
 - [x] Clear stale recovery generations and reset autosave state on successful save, open, recent-file open and new-document transitions.
 - [x] Add focused serialization/recovery round-trip regression tests for workbook formulas and slide objects.
-- [ ] Migrate StrudelText's legacy recovery file to the shared recovery store and scheduler without losing compatibility with existing recovery files.
+- [x] Move new StrudelText recovery writes to the shared bounded recovery store while retaining read fallback for existing `recovery.stext` files.
 - [ ] Execute all recovery/autosave tests and verify crash/restart behavior on Windows and Linux.
 
 ## 2026-12-18 — Editor primitive cleanup and integration
