@@ -70,7 +70,8 @@ mod tests {
     fn character_boundaries_do_not_claim_to_be_grapheme_boundaries() {
         let text = "e\u{301}🙂";
         assert_eq!(previous_char_boundary(text, text.len()), 3);
-        assert_eq!(next_char_boundary(text, 0), 3);
+        assert_eq!(next_char_boundary(text, 0), 1);
+        assert_eq!(next_char_boundary(text, 1), 3);
         assert_eq!(next_char_boundary(text, 3), text.len());
     }
 
