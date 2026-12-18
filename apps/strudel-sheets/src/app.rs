@@ -75,6 +75,19 @@ pub struct SheetsApp {
     table_name_edit: String,
     table_selected_name: String,
     table_style: crate::workbook::TableStyle,
+    pivot_open: bool,
+    pivot_first_row: u32,
+    pivot_last_row: u32,
+    pivot_first_column: u32,
+    pivot_last_column: u32,
+    pivot_has_header: bool,
+    pivot_row_field: usize,
+    pivot_column_field: usize,
+    pivot_use_columns: bool,
+    pivot_value_field: usize,
+    pivot_aggregation: crate::pivot::PivotAggregation,
+    pivot_result: Option<crate::pivot::PivotTable>,
+    pivot_status: String,
     conditional_open: bool,
     conditional_kind: ConditionalEditorKind,
     conditional_start: String,
@@ -194,6 +207,19 @@ impl SheetsApp {
             table_name_edit: "Table1".into(),
             table_selected_name: String::new(),
             table_style: crate::workbook::TableStyle::BandedRows,
+            pivot_open: false,
+            pivot_first_row: 1,
+            pivot_last_row: 40,
+            pivot_first_column: 1,
+            pivot_last_column: 3,
+            pivot_has_header: true,
+            pivot_row_field: 0,
+            pivot_column_field: 1,
+            pivot_use_columns: true,
+            pivot_value_field: 2,
+            pivot_aggregation: crate::pivot::PivotAggregation::Sum,
+            pivot_result: None,
+            pivot_status: "Choose a source range and build a pivot summary.".into(),
             conditional_open: false,
             conditional_kind: ConditionalEditorKind::GreaterOrEqual,
             conditional_start: "A1".into(),
@@ -432,6 +458,45 @@ impl SheetsApp {
             self.table_selected_name.clear();
         } else {
             self.table_status = "Saved table was not found.".into();
+        }
+    }
+
+    fn build_pivot_table(&mut self) {
+        use crate::pivot::{PivotConfig, PivotTable};
+        use crate::table::{TableRange, TableSnapshot};
+        let range = TableRange {
+            first_row: self.pivot_first_row,
+            last_row: self.pivot_last_row,
+            first_column: self.pivot_first_column,
+            last_column: self.pivot_last_column,
+            header_row: self.pivot_has_header.then_some(self.pivot_first_row),
+        };
+        let result = TableSnapshot::from_worksheet(self.workbook.active_sheet(), &range)
+            .and_then(|snapshot| {
+                let field_count = snapshot.headers.len();
+                if field_count == 0 || self.pivot_row_field >= field_count
+                    || self.pivot_value_field >= field_count
+                    || (self.pivot_use_columns && self.pivot_column_field >= field_count) {
+                    return Err(crate::table::TableError::InvalidRange);
+                }
+                PivotTable::build(&snapshot, &PivotConfig {
+                    row_field: self.pivot_row_field,
+                    column_field: self.pivot_use_columns.then_some(self.pivot_column_field),
+                    value_field: self.pivot_value_field,
+                    aggregation: self.pivot_aggregation,
+                    row_totals: true,
+                    column_totals: true,
+                }).map_err(|error| crate::table::TableError::Formula(error.to_string()))
+            });
+        match result {
+            Ok(pivot) => {
+                self.pivot_status = format!("{} row groups × {} column groups · aggregation: {:?}", pivot.row_count(), pivot.column_count(), self.pivot_aggregation);
+                self.pivot_result = Some(pivot);
+            }
+            Err(error) => {
+                self.pivot_result = None;
+                self.pivot_status = format!("Could not build pivot table: {error}");
+            }
         }
     }
 
@@ -1088,6 +1153,7 @@ impl eframe::App for SheetsApp {
                 if ui.button("Chart builder").clicked() { self.chart_open = true; }
                 if ui.button("Data tools").clicked() { self.data_tools_open = true; }
                 if ui.button("Table view").clicked() { self.table_open = true; self.build_table_view(); }
+                if ui.button("Pivot table").clicked() { self.pivot_open = true; self.build_pivot_table(); }
                 if ui.button("Conditional formatting").clicked() { self.conditional_open = true; }
                 if ui.button("Audit").clicked() { self.audit_open = true; }
                 if ui.button("Validation").clicked() { self.validation_open = true; }
@@ -1696,6 +1762,69 @@ impl eframe::App for SheetsApp {
             self.table_open = table_open;
         }
 
+        if self.pivot_open {
+            let mut pivot_open = self.pivot_open;
+            egui::Window::new("Pivot table").open(&mut pivot_open).default_width(760.0).resizable(true).show(ctx, |ui| {
+                ui.label("Create a read-only grouped summary from a worksheet range. Source cells are never modified.");
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::DragValue::new(&mut self.pivot_first_row).range(1..=1_000_000).prefix("First row "));
+                    ui.add(egui::DragValue::new(&mut self.pivot_last_row).range(1..=1_000_000).prefix("Last row "));
+                    ui.add(egui::DragValue::new(&mut self.pivot_first_column).range(1..=16_384).prefix("First column "));
+                    ui.add(egui::DragValue::new(&mut self.pivot_last_column).range(1..=16_384).prefix("Last column "));
+                    ui.checkbox(&mut self.pivot_has_header, "Header row");
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::DragValue::new(&mut self.pivot_row_field).range(0..=255).prefix("Row field index "));
+                    ui.checkbox(&mut self.pivot_use_columns, "Group by column");
+                    if self.pivot_use_columns { ui.add(egui::DragValue::new(&mut self.pivot_column_field).range(0..=255).prefix("Column field index ")); }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::DragValue::new(&mut self.pivot_value_field).range(0..=255).prefix("Value field index "));
+                    egui::ComboBox::from_id_salt("pivot_aggregation")
+                        .selected_text(match self.pivot_aggregation {
+                            crate::pivot::PivotAggregation::Sum => "Sum",
+                            crate::pivot::PivotAggregation::Count => "Count",
+                            crate::pivot::PivotAggregation::Average => "Average",
+                            crate::pivot::PivotAggregation::Minimum => "Minimum",
+                            crate::pivot::PivotAggregation::Maximum => "Maximum",
+                            crate::pivot::PivotAggregation::Product => "Product",
+                        }).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Sum, "Sum");
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Count, "Count");
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Average, "Average");
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Minimum, "Minimum");
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Maximum, "Maximum");
+                            ui.selectable_value(&mut self.pivot_aggregation, crate::pivot::PivotAggregation::Product, "Product");
+                        });
+                    if ui.button("Build / refresh").clicked() { self.build_pivot_table(); }
+                });
+                ui.label(egui::RichText::new(&self.pivot_status).weak());
+                if let Some(pivot) = &self.pivot_result {
+                    egui::ScrollArea::both().max_height(420.0).show(ui, |ui| {
+                        egui::Grid::new("pivot_result_grid").striped(true).show(ui, |ui| {
+                            ui.label(egui::RichText::new("Group").strong());
+                            for label in &pivot.column_labels { ui.label(egui::RichText::new(label).strong()); }
+                            ui.label(egui::RichText::new("Row total").strong());
+                            ui.end_row();
+                            for (row_index, row_label) in pivot.row_labels.iter().enumerate() {
+                                ui.label(egui::RichText::new(row_label).strong());
+                                for cell in &pivot.cells[row_index] { ui.label(cell.value.map(format_number).unwrap_or_else(|| "—".into())); }
+                                ui.label(pivot.row_totals.get(row_index).and_then(|cell| cell.value).map(format_number).unwrap_or_else(|| "—".into()));
+                                ui.end_row();
+                            }
+                            ui.label(egui::RichText::new("Column total").strong());
+                            for index in 0..pivot.column_labels.len() {
+                                ui.label(pivot.column_totals.get(index).and_then(|cell| cell.value).map(format_number).unwrap_or_else(|| "—".into()));
+                            }
+                            ui.label(pivot.grand_total.value.map(format_number).unwrap_or_else(|| "—".into()));
+                            ui.end_row();
+                        });
+                    });
+                    ui.label("Pivot results are a snapshot. Rebuild after changing source cells.");
+                }
+            });
+            self.pivot_open = pivot_open;
+        }
 
         if self.audit_open {
             let mut audit_open = self.audit_open;

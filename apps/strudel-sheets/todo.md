@@ -90,6 +90,8 @@ Follow this order: first make the application start and load correctly, then pro
 - [ ] Charts, print setup and PDF export.
 
 ## Phase 4 — Advanced analysis and compatibility
+- [x] Add an interactive pivot-table workflow with row/column grouping, six aggregations, totals and refreshable snapshot results (verification pending).
+- [ ] Add persistent pivot definitions, calculated fields, report filters and drill-through to source rows.
 - [ ] Benchmark blank workbook, million-row sparse sheet, 100k populated cells, formula-heavy workbook, large sort/filter and close/release.
 - [ ] Enforce the shared RAM, recalculation-latency, scroll-frame and idle-CPU budgets on low-memory hardware.
 - [ ] Ensure closing a workbook releases formula graphs, import buffers and workbook-specific caches.

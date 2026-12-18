@@ -1,3 +1,9 @@
+## 2026-12-18 — Interactive pivot-table workflow
+- Connected the existing bounded pivot aggregation engine to the StrudelSheets interface.
+- Added source-range and header selection, row/column grouping fields, and Sum, Count, Average, Minimum, Maximum and Product aggregations.
+- Added a refreshable pivot result grid with row totals, column totals and grand total. The operation reads a worksheet snapshot and never rewrites source cells.
+- Added validation/error feedback for invalid field selections and source ranges; results are explicitly identified as snapshots that must be refreshed after source edits.
+
 ## 2026-12-17 — Multi-criteria aggregate formulas
 - Added bounded COUNTIFS, SUMIFS and AVERAGEIFS with up to 32 criteria pairs, per-range shape checks and finite-result validation.
 - Criteria ranges are evaluated through the worksheet resolver and compared numerically without materializing a second workbook copy.
