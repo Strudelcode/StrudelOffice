@@ -19,7 +19,7 @@ pub const MAX_UNLOCKED_CELLS:usize=250_000;
 #[derive(Debug,Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Serialize,Deserialize)]
 pub enum AccessLevel{Viewer,Commenter,Editor,Owner}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
-pub enum WorkbookAction{Read,EditValues,EditFormulas,FormatCells,InsertRows,DeleteRows,InsertColumns,DeleteColumns,Sort,Filter,EditObjects,InsertSheets,DeleteSheets,RenameSheets,ManageProtection,Export,Comment}
+pub enum WorkbookAction{Read,EditValues,EditFormulas,FormatCells,FormatRows,FormatColumns,InsertRows,DeleteRows,InsertColumns,DeleteColumns,Sort,Filter,EditObjects,InsertSheets,DeleteSheets,RenameSheets,ManageProtection,Export,Comment}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum ProtectionScope{Workbook,Worksheet(usize)}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
@@ -206,7 +206,7 @@ return self.record(request,decision);
   if !policy.enabled{decision.allowed=true;
 return self.record(request,decision);
 }
-  let flag_allowed=match request.action{WorkbookAction::FormatCells=>policy.flags.format_cells,WorkbookAction::InsertRows=>policy.flags.insert_rows,WorkbookAction::DeleteRows=>policy.flags.delete_rows,WorkbookAction::InsertColumns=>policy.flags.insert_columns,WorkbookAction::DeleteColumns=>policy.flags.delete_columns,WorkbookAction::Sort=>policy.flags.sort,WorkbookAction::Filter=>policy.flags.filter,WorkbookAction::EditObjects=>policy.flags.edit_objects,WorkbookAction::InsertSheets=>!self.workbook_protected,WorkbookAction::DeleteSheets|WorkbookAction::RenameSheets=>!self.workbook_protected,_=>true};
+  let flag_allowed=match request.action{WorkbookAction::FormatCells=>policy.flags.format_cells,WorkbookAction::FormatRows=>policy.flags.format_rows,WorkbookAction::FormatColumns=>policy.flags.format_columns,WorkbookAction::InsertRows=>policy.flags.insert_rows,WorkbookAction::DeleteRows=>policy.flags.delete_rows,WorkbookAction::InsertColumns=>policy.flags.insert_columns,WorkbookAction::DeleteColumns=>policy.flags.delete_columns,WorkbookAction::Sort=>policy.flags.sort,WorkbookAction::Filter=>policy.flags.filter,WorkbookAction::EditObjects=>policy.flags.edit_objects,WorkbookAction::InsertSheets=>!self.workbook_protected,WorkbookAction::DeleteSheets|WorkbookAction::RenameSheets=>!self.workbook_protected,_=>true};
 
   if !flag_allowed{decision.reason=Some(ProtectionError::OperationDisabled.to_string());
 return self.record(request,decision);
