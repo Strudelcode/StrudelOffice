@@ -198,22 +198,26 @@ impl SheetsApp {
             .map(|grant| grant.principal.clone())
     }
 
-    fn authorize_cell_edit(&mut self, sheet: usize, addresses: &[String]) -> bool {
-        use crate::workbook_protection::{ProtectionRequest, WorkbookAction};
+    fn authorize_cells_action(&mut self, sheet: usize, action: crate::workbook_protection::WorkbookAction, addresses: &[String]) -> bool {
+        use crate::workbook_protection::ProtectionRequest;
         let Some(principal) = self.protection_actor() else {
             self.status = "Workbook protection has no owner identity; editing is blocked until an owner is configured.".into();
             return false;
         };
         let cells = addresses.iter().filter_map(|address| parse_cell_address(address))
             .map(|(row, column)| crate::workbook::CellCoord { row, column }).collect();
-        let request = ProtectionRequest { principal, sheet_index: sheet, action: WorkbookAction::EditValues, cells };
+        let request = ProtectionRequest { principal, sheet_index: sheet, action, cells };
         let decision = self.workbook.protection.authorize(&request);
         if !decision.allowed {
-            self.dirty = true; // Persist the denied-action audit event on the next save.
-            self.status = decision.reason.unwrap_or_else(|| "Workbook protection denied this edit.".into());
+            self.dirty = true;
+            self.status = decision.reason.unwrap_or_else(|| "Workbook protection denied this operation.".into());
             return false;
         }
         true
+    }
+
+    fn authorize_cell_edit(&mut self, sheet: usize, addresses: &[String]) -> bool {
+        self.authorize_cells_action(sheet, crate::workbook_protection::WorkbookAction::EditValues, addresses)
     }
 
     fn apply_cell_validation(&mut self) {
@@ -375,6 +379,8 @@ impl SheetsApp {
                     Ok(hits) => hits.into_iter().map(|hit| (hit.address, hit.input)).collect(),
                     Err(error) => { self.data_status = error.to_string(); return; }
                 };
+                let addresses: Vec<String> = before.iter().map(|(address, _)| address.clone()).collect();
+                if !self.authorize_cell_edit(sheet, &addresses) { return; }
                 match data_tools::replace_text(
                     &mut self.workbook.sheets[sheet], &self.data_query, &self.data_replacement, false,
                 ) {
@@ -391,6 +397,8 @@ impl SheetsApp {
                     Ok(snapshot) => snapshot,
                     Err(error) => { self.data_status = error; return; }
                 };
+                let addresses: Vec<String> = before.iter().map(|(address, _)| address.clone()).collect();
+                if !self.authorize_cell_edit(sheet, &addresses) { return; }
                 let result = match self.data_tool_action {
                     DataToolAction::Transpose => data_tools::transpose(&mut self.workbook.sheets[sheet], &self.data_start, &self.data_end),
                     DataToolAction::RemoveDuplicates => data_tools::remove_duplicate_rows(&mut self.workbook.sheets[sheet], &self.data_start, &self.data_end),
@@ -450,6 +458,8 @@ impl SheetsApp {
                     Ok(snapshot) => snapshot,
                     Err(error) => { self.data_status = error; return; }
                 };
+                let addresses: Vec<String> = before.iter().map(|(address, _)| address.clone()).collect();
+                if !self.authorize_cell_edit(sheet, &addresses) { return; }
                 match data_tools::split_text_to_columns(
                     &mut self.workbook.sheets[sheet], self.data_source_column, first, last,
                     &self.data_delimiter, self.data_destination_column,
@@ -790,6 +800,10 @@ impl SheetsApp {
 
     fn undo_edit(&mut self) {
         if let Some(edit) = self.undo.pop() {
+            if !self.authorize_cell_edit(edit.sheet, std::slice::from_ref(&edit.address)) {
+                self.undo.push(edit);
+                return;
+            }
             if self.workbook.set_cell(edit.sheet, &edit.address, edit.before.clone()).is_ok() {
                 self.redo.push(edit);
                 self.dirty = true;
@@ -799,6 +813,10 @@ impl SheetsApp {
 
     fn redo_edit(&mut self) {
         if let Some(edit) = self.redo.pop() {
+            if !self.authorize_cell_edit(edit.sheet, std::slice::from_ref(&edit.address)) {
+                self.redo.push(edit);
+                return;
+            }
             if self.workbook.set_cell(edit.sheet, &edit.address, edit.after.clone()).is_ok() {
                 self.undo.push(edit);
                 self.dirty = true;
@@ -993,6 +1011,9 @@ impl eframe::App for SheetsApp {
                     cell_format.text_color = (!text_color.is_empty() && text_color != "#202020").then_some(text_color);
                     cell_format.fill_color = (!fill_color.is_empty() && fill_color != "#FFFFFF").then_some(fill_color);
                     let active_sheet = self.workbook.active_sheet;
+                    if !self.authorize_cells_action(active_sheet, crate::workbook_protection::WorkbookAction::FormatCells, std::slice::from_ref(&selected_address)) {
+                        return;
+                    }
                     if let Err(error) = self.workbook.set_format(active_sheet, &selected_address, cell_format) {
                         self.status = error.to_string();
                     } else { self.dirty = true; self.status = format!("Formatting applied to {selected_address}"); }
