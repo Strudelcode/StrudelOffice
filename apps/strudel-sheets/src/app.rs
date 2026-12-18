@@ -614,6 +614,86 @@ impl SheetsApp {
         }
     }
 
+    fn export_table_view_to_sheet(&mut self) {
+        use crate::table::FilterValue;
+
+        let (headers, rows) = match (&self.table_snapshot, &self.table_view) {
+            (Some(snapshot), Some(view)) => {
+                let cell_count = snapshot.headers.len().saturating_mul(view.visible_rows.len().saturating_add(1));
+                if snapshot.headers.is_empty() || cell_count > 250_000 {
+                    self.table_status = "Export exceeds the 250,000-cell worksheet limit.".into();
+                    return;
+                }
+                let mut writes = Vec::<(String, CellInput)>::with_capacity(cell_count.min(250_000));
+                for (column, header) in snapshot.headers.iter().enumerate() {
+                    writes.push((cell_address(1, column as u32 + 1), CellInput::Text(header.clone())));
+                }
+                for (output_index, source_index) in view.visible_rows.iter().enumerate() {
+                    let Some(row) = snapshot.rows.get(*source_index) else {
+                        self.table_status = "The filtered table snapshot is inconsistent; rebuild the view before exporting.".into();
+                        return;
+                    };
+                    let output_row = output_index as u32 + 2;
+                    for (column, value) in row.values.iter().enumerate() {
+                        let input = match value {
+                            FilterValue::Blank => continue,
+                            FilterValue::Number(number) => CellInput::Number(*number),
+                            FilterValue::Text(text) => CellInput::Text(text.clone()),
+                        };
+                        writes.push((cell_address(output_row, column as u32 + 1), input));
+                    }
+                }
+                (snapshot.headers.clone(), writes)
+            }
+            _ => {
+                self.table_status = "Build a table view before exporting.".into();
+                return;
+            }
+        };
+        let _ = headers;
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::InsertSheets, &[]) {
+            self.table_status = self.status.clone();
+            return;
+        }
+        let mut suffix = 1usize;
+        let name = loop {
+            let candidate = if suffix == 1 { "Table View".to_owned() } else { format!("Table View {suffix}") };
+            if !self.workbook.sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(&candidate)) {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        let sheet_index = match self.workbook.add_sheet(name.clone()) {
+            Ok(index) => index,
+            Err(error) => { self.table_status = error.to_string(); return; }
+        };
+        let addresses = rows.iter().map(|(address, _)| address.clone()).collect::<Vec<_>>();
+        if !self.authorize_cells_action(sheet_index, crate::workbook_protection::WorkbookAction::EditValues, &addresses) {
+            let _ = self.workbook.remove_sheet(sheet_index);
+            self.table_status = self.status.clone();
+            return;
+        }
+        match self.workbook.set_many(sheet_index, rows) {
+            Ok(count) => {
+                self.workbook.active_sheet = sheet_index;
+                self.selected_cell = (1, 1);
+                self.name_box = "A1".into();
+                self.formula_edit_address = "A1".into();
+                self.formula_edit_sheet = sheet_index;
+                self.formula_edit = self.input_text(1, 1);
+                self.sheet_name_edit_index = sheet_index;
+                self.sheet_name_edit = name.clone();
+                self.dirty = true;
+                self.table_status = format!("Exported {count} cells from all {} filtered row(s) to '{name}'. Source cells were not changed.", self.table_view.as_ref().map_or(0, |view| view.visible_rows.len()));
+                self.status = format!("Filtered table exported to {name}");
+            }
+            Err(error) => {
+                let _ = self.workbook.remove_sheet(sheet_index);
+                self.table_status = format!("Export failed; the temporary worksheet was removed: {error}");
+            }
+        }
+    }
+
     fn build_table_view(&mut self) {
         use crate::table::{Comparison, FilterJoin, FilterValue, FilterTerm, SortDirection, SortRule, SortType, TableFilter, TableRange, TableSnapshot};
         let range = TableRange {
@@ -1899,6 +1979,11 @@ impl eframe::App for SheetsApp {
                                     ui.label(format!("Max {}", summary.maximum.map(format_number).unwrap_or_else(|| "—".into())));
                                 }
                             });
+                        }
+                    }
+                    if self.table_snapshot.is_some() && self.table_view.is_some() {
+                        if ui.button("Export all filtered rows to new worksheet").clicked() {
+                            self.export_table_view_to_sheet();
                         }
                     }
                     if let (Some(snapshot), Some(view)) = (&self.table_snapshot, &mut self.table_view) {

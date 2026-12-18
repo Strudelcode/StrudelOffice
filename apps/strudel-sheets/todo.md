@@ -92,9 +92,11 @@ Follow this order: first make the application start and load correctly, then pro
 ## Phase 4 — Advanced analysis and compatibility
 - [x] Add an interactive pivot-table workflow with row/column grouping, six aggregations, totals and refreshable snapshot results (verification pending).
 - [ ] Add persistent pivot definitions, calculated fields, report filters and drill-through to source rows.
+- [x] Export all filtered/sorted table-view rows to a new worksheet with sparse blanks, typed values, protection checks and atomic batch writes (verification pending).
 - [x] Add selectable text/numeric table filter operators and per-column summary statistics; reject numeric summary overflow (verification pending).
 - [x] Add an optional second sort key to the saved-table viewer and expose pivot source-field names beside field indices (verification pending).
 - [x] Export pivot snapshots into a new worksheet with labels and totals using an atomic, protection-checked batch write (verification pending).
+- [x] Export the complete filtered/sorted table-view snapshot—not only its current page—to a new worksheet with bounded, protection-checked atomic writes (verification pending).
 - [x] Add source contains filtering and percentage-of-row/column/grand-total display modes to interactive pivot tables (verification pending).
 - [ ] Benchmark blank workbook, million-row sparse sheet, 100k populated cells, formula-heavy workbook, large sort/filter and close/release.
 - [ ] Enforce the shared RAM, recalculation-latency, scroll-frame and idle-CPU budgets on low-memory hardware.

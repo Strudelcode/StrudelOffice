@@ -1,3 +1,9 @@
+## 2026-12-18 — Filtered table export
+- Added an action to export every row in the current filtered/sorted table snapshot into a new worksheet; it exports the full result, not only the current page.
+- Source formulas are exported as their evaluated snapshot values, while blank cells remain sparse and text/numeric values retain their types.
+- Enforced the 250,000-cell export ceiling before creating the destination sheet. Sheet insertion and every destination cell are checked against workbook protection.
+- Writes use the workbook's atomic batch mutation; failed authorization or writes remove the temporary worksheet, and successful exports switch to the new sheet without modifying the source.
+
 ## 2026-12-18 — Table analysis controls and numeric safety
 - Replaced the table viewer's fixed contains-only filter with a selectable operator: contains, equals, not-equals, starts-with, ends-with, less-than, at-most, greater-than and at-least.
 - Numeric comparison operators parse a finite numeric threshold and reject invalid input rather than silently treating it as text.
