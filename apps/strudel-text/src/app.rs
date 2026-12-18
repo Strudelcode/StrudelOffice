@@ -552,7 +552,7 @@ impl StrudelTextApp {
             return;
         }
         match self.recovery_store.write("text-active", &self.document) {
-            Ok(()) => {
+            Ok(_) => {
                 self.last_recovery_save = now;
                 self.recovery_pending = false;
                 self.last_recovery_failure = None;
