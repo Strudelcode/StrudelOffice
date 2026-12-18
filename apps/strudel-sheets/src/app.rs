@@ -73,6 +73,8 @@ pub struct SheetsApp {
     audit_options: crate::audit::AuditOptions,
     audit_report: Option<crate::audit::AuditReport>,
     validation_open: bool,
+    protection_open: bool,
+    protection_status: String,
     validation_kind: ValidationEditorKind,
     validation_minimum: String,
     validation_maximum: String,
@@ -93,10 +95,15 @@ impl SheetsApp {
             report.paths.data.join("recovery"),
             office_ui::recovery::RecoveryPolicy::default(),
         ).expect("default recovery policy is valid");
-        let (workbook, recovered) = recovery
+        let (mut workbook, recovered) = recovery
             .load_latest::<Workbook>(Some("sheets-active"))
             .map(|(_, workbook)| (workbook, true))
             .unwrap_or_else(|_| (Workbook::default(), false));
+        // A newly created local workbook gets a one-time owner identity. Existing
+        // workbooks retain their saved owner/grants; this is not an account system.
+        if workbook.protection.grants().next().is_none() {
+            let _ = workbook.protection.bootstrap_owner("local-owner");
+        }
         let interval_ms = u64::from(report.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
         let autosave = office_ui::autosave::AutosaveScheduler::new(
             office_ui::autosave::AutosavePolicy {
@@ -173,6 +180,8 @@ impl SheetsApp {
             audit_options: crate::audit::AuditOptions::default(),
             audit_report: None,
             validation_open: false,
+            protection_open: false,
+            protection_status: "Protection is an editing guard, not encryption.".into(),
             validation_kind: ValidationEditorKind::Decimal,
             validation_minimum: "0".into(),
             validation_maximum: "100".into(),
@@ -184,6 +193,29 @@ impl SheetsApp {
 
     fn address(&self) -> String { cell_address(self.selected_cell.0, self.selected_cell.1) }
 
+    fn protection_actor(&self) -> Option<String> {
+        self.workbook.protection.grants()
+            .find(|grant| grant.level == crate::workbook_protection::AccessLevel::Owner)
+            .map(|grant| grant.principal.clone())
+    }
+
+    fn authorize_cell_edit(&mut self, sheet: usize, addresses: &[String]) -> bool {
+        use crate::workbook_protection::{ProtectionRequest, WorkbookAction};
+        let Some(principal) = self.protection_actor() else {
+            self.status = "Workbook protection has no owner identity; editing is blocked until an owner is configured.".into();
+            return false;
+        };
+        let cells = addresses.iter().filter_map(|address| parse_cell_address(address))
+            .map(|(row, column)| crate::workbook::CellCoord { row, column }).collect();
+        let request = ProtectionRequest { principal, sheet_index: sheet, action: WorkbookAction::EditValues, cells };
+        let decision = self.workbook.protection.authorize(&request);
+        if !decision.allowed {
+            self.dirty = true; // Persist the denied-action audit event on the next save.
+            self.status = decision.reason.unwrap_or_else(|| "Workbook protection denied this edit.".into());
+            return false;
+        }
+        true
+    }
 
     fn apply_cell_validation(&mut self) {
         let address = self.address();
@@ -673,6 +705,7 @@ impl SheetsApp {
                 return;
             }
         }
+        if !self.authorize_cell_edit(sheet, std::slice::from_ref(&address)) { return; }
         let input = parse_input(text);
         let before = self.workbook.sheets[sheet].input(&address).unwrap_or(CellInput::Blank);
         if before == input { return; }
@@ -738,6 +771,8 @@ impl SheetsApp {
                 }
             }
         }
+        let addresses: Vec<String> = writes.iter().map(|(address, _)| address.clone()).collect();
+        if !self.authorize_cell_edit(sheet_index, &addresses) { return; }
         match self.workbook.set_many(sheet_index, writes) {
             Ok(changed) => {
                 self.undo.extend(edits);
@@ -852,6 +887,7 @@ impl eframe::App for SheetsApp {
                 if ui.button("Table view").clicked() { self.table_open = true; self.build_table_view(); }
                 if ui.button("Audit").clicked() { self.audit_open = true; }
                 if ui.button("Validation").clicked() { self.validation_open = true; }
+                if ui.button("Protection").clicked() { self.protection_open = true; }
                 if ui.button("Save").clicked() { self.save(false); }
                 if ui.button("Save as").clicked() { self.save(true); }
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
@@ -1355,6 +1391,64 @@ impl eframe::App for SheetsApp {
         }
 
 
+        if self.protection_open {
+            let mut protection_open = self.protection_open;
+            egui::Window::new("Worksheet protection")
+                .open(&mut protection_open)
+                .default_width(480.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    let sheet_index = self.workbook.active_sheet;
+                    let actor = self.protection_actor();
+                    ui.label(format!("Worksheet: {}", self.workbook.active_sheet().name));
+                    ui.label("Protection blocks edits in locked cells. It does not encrypt the workbook file.");
+                    if let Some(principal) = actor {
+                        let mut policy = self.workbook.protection.sheet_policy(sheet_index);
+                        let mut changed = false;
+                        changed |= ui.checkbox(&mut policy.enabled, "Protect this worksheet").changed();
+                        changed |= ui.checkbox(&mut policy.locked_by_default, "Lock cells by default").changed();
+                        ui.separator();
+                        ui.label("Allowed operations while protected");
+                        changed |= ui.checkbox(&mut policy.flags.format_cells, "Format cells").changed();
+                        changed |= ui.checkbox(&mut policy.flags.insert_rows, "Insert rows").changed();
+                        changed |= ui.checkbox(&mut policy.flags.delete_rows, "Delete rows").changed();
+                        changed |= ui.checkbox(&mut policy.flags.insert_columns, "Insert columns").changed();
+                        changed |= ui.checkbox(&mut policy.flags.delete_columns, "Delete columns").changed();
+                        changed |= ui.checkbox(&mut policy.flags.sort, "Sort").changed();
+                        changed |= ui.checkbox(&mut policy.flags.filter, "Filter").changed();
+                        if changed {
+                            match self.workbook.protection.configure_sheet(sheet_index, policy, &principal) {
+                                Ok(()) => {
+                                    self.dirty = true;
+                                    self.protection_status = "Worksheet protection settings updated.".into();
+                                }
+                                Err(error) => self.protection_status = error.to_string(),
+                            }
+                        }
+                        ui.separator();
+                        let cell = crate::workbook::CellCoord {
+                            row: self.selected_cell.0,
+                            column: self.selected_cell.1,
+                        };
+                        let mut unlocked = self.workbook.protection.is_cell_unlocked(sheet_index, cell);
+                        if ui.checkbox(&mut unlocked, format!("Allow edits in {}", self.address())).changed() {
+                            match self.workbook.protection.set_cell_locked(sheet_index, cell, !unlocked, &principal) {
+                                Ok(()) => {
+                                    self.dirty = true;
+                                    self.protection_status = format!("{} is now {}.", self.address(), if unlocked { "unlocked" } else { "locked" });
+                                }
+                                Err(error) => self.protection_status = error.to_string(),
+                            }
+                        }
+                        ui.label(format!("Recorded protection events: {}", self.workbook.protection.audit_events().len()));
+                    } else {
+                        ui.colored_label(egui::Color32::RED, "No owner grant exists in this workbook. Protection controls are unavailable.");
+                    }
+                    ui.label(egui::RichText::new(&self.protection_status).weak());
+                });
+            self.protection_open = protection_open;
+        }
+
         if self.validation_open {
             let mut validation_open = self.validation_open;
             egui::Window::new("Cell validation")
@@ -1363,7 +1457,7 @@ impl eframe::App for SheetsApp {
                 .resizable(true)
                 .show(ctx, |ui| {
                     ui.label(format!("Selected cell: {}", self.address()));
-                    ui.label("Rules are enforced for direct cell edits and TSV paste. They currently remain in memory for this session only.");
+                    ui.label("Rules are stored in the workbook and enforced for direct edits and TSV paste.");
                     egui::ComboBox::from_id_salt("validation_kind")
                         .selected_text(match self.validation_kind {
                             ValidationEditorKind::Decimal => "Decimal range",

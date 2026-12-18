@@ -531,3 +531,13 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Include protection metadata in workbook memory estimates and explicitly keep protection separate from encryption.
 - [ ] Integrate protection decisions into every editing, formatting, structural, import and export command path and expose the controls in the Sheets UI.
 - [ ] Run serialization and authorization tests on the pinned Rust toolchain.
+
+
+## 2026-12-18 — Sheets protection UI and edit enforcement
+- [x] Add a worksheet-protection window with persisted protection toggles, default locked-cell behavior and operation permissions.
+- [x] Add a selected-cell unlock control backed by the workbook protection registry.
+- [x] Enforce protection authorization before direct edits and TSV paste; rejected edits are recorded in the bounded protection audit log.
+- [x] Bootstrap a one-time local owner for new local workbooks while retaining saved owner grants in existing files.
+- [ ] Extend authorization to formatting, sheet structure, CSV import/export, data transforms, undo/redo and external automation; keep each operation atomic.
+- [ ] Add multi-user identity selection only when a real account/identity provider exists; do not present local owner selection as authentication.
+- [ ] Compile and run protection/UI regression tests on the pinned Rust toolchain.

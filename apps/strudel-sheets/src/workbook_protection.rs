@@ -135,6 +135,7 @@ impl ProtectionManager{
  pub fn revision(&self)->u64{self.revision}
  pub fn is_workbook_protected(&self)->bool{self.workbook_protected}
  pub fn grants(&self)->impl Iterator<Item=&PrincipalGrant>{self.grants.values()}
+ pub fn is_cell_unlocked(&self,sheet:usize,cell:CellCoord)->bool{self.cell_is_unlocked(sheet,cell)}
  pub fn sheet_policy(&self,index:usize)->SheetProtection{self.sheets.get(&index).cloned().unwrap_or_default()}
  pub fn audit_events(&self)->&[ProtectionAuditEvent]{&self.audit}
  pub fn set_workbook_protected(&mut self,enabled:bool,principal:&str)->Result<(),ProtectionError>{self.require_owner(principal)?;
