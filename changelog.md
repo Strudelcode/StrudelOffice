@@ -1,3 +1,9 @@
+## 2026-12-18 — Text, spreadsheet and slide editor primitives
+- Added UTF-8-safe text byte-range normalization, line/paragraph boundary helpers and interval intersection semantics, with a deterministic 520-case Unicode boundary matrix.
+- Added checked A1 spreadsheet address parsing and formatting, case-insensitive column labels, row/column bounds and a 520-case column round-trip matrix plus boundary/invalid-input checks.
+- Added slide geometry validation, rectangle intersection, canvas clipping and normalized coordinate conversion, with a 520-case clipping matrix and invariant tests.
+- Registered all three modules in their respective Rust application crates. Tests are authored but not executed because this environment has no Rust toolchain.
+
 ## 2026-12-18 — Shared document lifecycle and file safety
 - Added a shared file-kind detector that uses bounded content sniffing, prioritizes recognized signatures over extensions and flags misleading native-file extensions.
 - Added a reusable document-session state machine for open/save/save-as operations, revision tracking, stale async-operation rejection, external-change conflicts and explicit close decisions.

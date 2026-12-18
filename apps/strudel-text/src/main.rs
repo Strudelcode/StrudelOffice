@@ -25,6 +25,7 @@ pub mod footnotes;
 pub mod bibliography;
 pub mod tables;
 pub mod table_layout;
+pub mod typography;
 
 #[cfg(test)]
 mod merge_fields_matrix;

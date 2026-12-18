@@ -1,3 +1,10 @@
+## 2026-12-18 — Editor primitives and deterministic stress coverage
+- [x] Add UTF-8-safe byte-range normalization, line/paragraph boundaries and interval semantics for text selection/layout.
+- [x] Add checked spreadsheet A1 address parsing/formatting with explicit Excel row/column limits and round-trip regression matrices.
+- [x] Add finite, bounded slide geometry validation, clipping/intersection and normalized canvas coordinates.
+- [x] Add 1,560 deterministic data-driven regression scenarios across the three new modules.
+- [ ] Execute the new regression matrices and full workspace suite with the pinned Rust toolchain before marking them verified.
+
 ## 2026-12-18 — Shared lifecycle and file-safety primitives
 - [x] Add conservative, bounded file-kind detection with signature-over-extension precedence and native-format mismatch checks.
 - [x] Add a shared document-session state machine for open/save/save-as, stale-operation tokens, dirty revisions, external-change conflicts and explicit close decisions.

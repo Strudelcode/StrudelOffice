@@ -23,6 +23,7 @@ pub mod lookup_engine;
 pub mod calc_scheduler;
 pub mod dependency_graph;
 pub mod date_time;
+pub mod cell_address;
 
 #[cfg(test)]
 mod dependency_graph_matrix;
