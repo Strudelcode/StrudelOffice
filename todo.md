@@ -3,7 +3,9 @@
 - [x] Add bounded recovery checkpoints before native autosaves and periodic recovery snapshots for unsaved workbooks/presentations.
 - [x] Restore the latest valid unsaved workbook or presentation snapshot at startup and preserve its dirty state.
 - [x] Clear stale recovery generations and reset autosave state on successful save, open, recent-file open and new-document transitions.
-- [x] Add focused serialization/recovery round-trip regression tests for workbook formulas and slide objects.
+- [x] Add focused serialization/recovery round-trip regression tests for Text documents, workbook formulas and slide objects.
+- [x] Make recovery loading skip corrupt/checksum-invalid generations and fall back to the newest older valid snapshot.
+- [x] Remove failed temporary recovery files and sync the recovery directory after writing a snapshot.
 - [x] Move new StrudelText recovery writes to the shared bounded recovery store while retaining read fallback for existing `recovery.stext` files.
 - [ ] Execute all recovery/autosave tests and verify crash/restart behavior on Windows and Linux.
 

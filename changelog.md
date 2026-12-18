@@ -3,7 +3,8 @@
 - StrudelSheets and StrudelSlides automatically load their latest valid unsaved recovery snapshot at startup and preserve dirty state. StrudelText presents a recovery prompt and loads the snapshot only after the user confirms; it also retains read compatibility with existing `recovery.stext` files while writing new checksummed, bounded snapshots.
 - When a document already has a path, autosave checkpoints the document first and then uses the app's atomic native save; successful manual saves, opens and new-document transitions clear the app's stale recovery snapshots and reset the scheduler.
 - Autosave cadence follows the persisted per-app interval and enabled setting. Checkpoint payloads are fingerprinted to avoid rewriting identical unsaved recovery snapshots.
-- Added focused recovery round-trip tests for Text documents, workbook values/formulas and editable slide objects. Tests remain authored but unexecuted because no Rust toolchain is available here.
+- Hardened the shared recovery store to skip corrupt/checksum-invalid newest generations and fall back to an older valid snapshot; failed temporary writes are cleaned up and the recovery directory is synced after commit.
+- Added focused recovery round-trip and corrupt-newest fallback tests. Tests remain authored but unexecuted because no Rust toolchain is available here.
 
 ## 2026-12-18 — Editor primitive cleanup and integration
 - Replaced large mechanically generated test-fixture tables in Text and Sheets with compact boundary/invariant tests; the Sheets tests exercise the complete supported column range in a loop.
