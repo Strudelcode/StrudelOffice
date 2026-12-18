@@ -2420,7 +2420,7 @@ mod tests {
         let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
         assert_eq!(decoded.conditional_format_rules().len(), 1);
         let style = decoded.conditional_formats.evaluate(
-            CellCoord { row: 3, column: 2 },
+            0, CellCoord { row: 3, column: 2 },
             &CellInput::Number(12.0),
             Some(&CellValue::Number(12.0)),
             &ConditionalContext::default(),
