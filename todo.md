@@ -541,3 +541,15 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Extend authorization to formatting, sheet structure, CSV import/export, data transforms, undo/redo and external automation; keep each operation atomic.
 - [ ] Add multi-user identity selection only when a real account/identity provider exists; do not present local owner selection as authentication.
 - [ ] Compile and run protection/UI regression tests on the pinned Rust toolchain.
+
+
+## 2026-12-18 — Protection enforcement and controls
+- [x] Add an interactive worksheet-protection window for enable/disable, locked-by-default behavior and per-operation allowances.
+- [x] Add a selected-cell unlock control and persist it in workbook protection metadata.
+- [x] Enforce authorization before direct edits, TSV paste, formatting, undo/redo, replace, transpose, duplicate removal, fill and split-to-columns.
+- [x] Enforce protection on CSV import/export and worksheet add, rename and removal.
+- [x] Record allowed and rejected editing attempts in the bounded protection audit history.
+- [x] Initialize a local owner grant for new and legacy workbooks without grants; mark the workbook dirty so the bootstrap is saved.
+- [ ] Add an actual user/account identity provider before exposing multi-user grants as authenticated access.
+- [ ] Add workbook-wide protection controls and expose grant/range management in the UI.
+- [ ] Cover every remaining command and automation entry point with authorization tests; compile and run the suite on the pinned Rust toolchain.
