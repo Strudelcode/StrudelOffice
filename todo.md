@@ -553,3 +553,12 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Add an actual user/account identity provider before exposing multi-user grants as authenticated access.
 - [ ] Add workbook-wide protection controls and expose grant/range management in the UI.
 - [ ] Cover every remaining command and automation entry point with authorization tests; compile and run the suite on the pinned Rust toolchain.
+
+
+## 2026-12-18 — Protection coverage expansion
+- [x] Add workbook-wide structure protection to the Protection window.
+- [x] Expose row-format and column-format permissions in worksheet protection settings.
+- [x] Enforce row/column permissions before resizing or hiding rows and columns.
+- [x] Require protection-management authorization before creating or removing cell-validation rules.
+- [ ] Extend protection checks into every future row/column structural command and every import/automation route.
+- [ ] Add owner-managed editable-range and grant administration only alongside a real identity provider.

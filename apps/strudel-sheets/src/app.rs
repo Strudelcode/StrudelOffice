@@ -222,6 +222,10 @@ impl SheetsApp {
 
     fn apply_cell_validation(&mut self) {
         let address = self.address();
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::ManageProtection, std::slice::from_ref(&address)) {
+            self.validation_status = self.status.clone();
+            return;
+        }
         let rule = match make_validation_rule(
             self.validation_kind,
             &self.validation_minimum,
@@ -255,6 +259,10 @@ impl SheetsApp {
 
     fn clear_cell_validation(&mut self) {
         let address = self.address();
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::ManageProtection, std::slice::from_ref(&address)) {
+            self.validation_status = self.status.clone();
+            return;
+        }
         match self.workbook.sheets[self.workbook.active_sheet].remove_validation_rule(&address) {
             Ok(true) => {
                 self.dirty = true;
@@ -1034,19 +1042,27 @@ impl eframe::App for SheetsApp {
                 let mut column_hidden = self.workbook.active_sheet().is_column_hidden(column);
                 if ui.add(egui::Slider::new(&mut row_height, 8.0..=80.0).text(format!("Row {row} height"))).changed() {
                     let active_sheet = self.workbook.active_sheet;
-                    if let Err(error) = self.workbook.set_row_height(active_sheet, row, row_height) { self.status = error.to_string(); } else { self.dirty = true; }
+                    if self.authorize_cells_action(active_sheet, crate::workbook_protection::WorkbookAction::FormatRows, &[]) {
+                        if let Err(error) = self.workbook.set_row_height(active_sheet, row, row_height) { self.status = error.to_string(); } else { self.dirty = true; }
+                    }
                 }
                 if ui.add(egui::Slider::new(&mut column_width, 40.0..=260.0).text(format!("Column {} width", column_name(column)))).changed() {
                     let active_sheet = self.workbook.active_sheet;
-                    if let Err(error) = self.workbook.set_column_width(active_sheet, column, column_width) { self.status = error.to_string(); } else { self.dirty = true; }
+                    if self.authorize_cells_action(active_sheet, crate::workbook_protection::WorkbookAction::FormatColumns, &[]) {
+                        if let Err(error) = self.workbook.set_column_width(active_sheet, column, column_width) { self.status = error.to_string(); } else { self.dirty = true; }
+                    }
                 }
                 if ui.checkbox(&mut row_hidden, "Hide row").changed() {
                     let active_sheet = self.workbook.active_sheet;
-                    if let Err(error) = self.workbook.set_row_hidden(active_sheet, row, row_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
+                    if self.authorize_cells_action(active_sheet, crate::workbook_protection::WorkbookAction::FormatRows, &[]) {
+                        if let Err(error) = self.workbook.set_row_hidden(active_sheet, row, row_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
+                    } else { row_hidden = !row_hidden; }
                 }
                 if ui.checkbox(&mut column_hidden, "Hide column").changed() {
                     let active_sheet = self.workbook.active_sheet;
-                    if let Err(error) = self.workbook.set_column_hidden(active_sheet, column, column_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
+                    if self.authorize_cells_action(active_sheet, crate::workbook_protection::WorkbookAction::FormatColumns, &[]) {
+                        if let Err(error) = self.workbook.set_column_hidden(active_sheet, column, column_hidden) { self.status = error.to_string(); } else { self.dirty = true; }
+                    } else { column_hidden = !column_hidden; }
                 }
             });
         });
@@ -1433,6 +1449,18 @@ impl eframe::App for SheetsApp {
                     ui.label(format!("Worksheet: {}", self.workbook.active_sheet().name));
                     ui.label("Protection blocks edits in locked cells. It does not encrypt the workbook file.");
                     if let Some(principal) = actor {
+                        let mut workbook_protected = self.workbook.protection.is_workbook_protected();
+                        if ui.checkbox(&mut workbook_protected, "Protect workbook structure").changed() {
+                            match self.workbook.protection.set_workbook_protected(workbook_protected, &principal) {
+                                Ok(()) => {
+                                    self.dirty = true;
+                                    self.protection_status = if workbook_protected { "Workbook structure is protected.".into() } else { "Workbook structure protection disabled.".into() };
+                                }
+                                Err(error) => self.protection_status = error.to_string(),
+                            }
+                        }
+                        ui.label("Workbook structure protection prevents non-owners from adding, removing or renaming worksheets.");
+                        ui.separator();
                         let mut policy = self.workbook.protection.sheet_policy(sheet_index);
                         let mut changed = false;
                         changed |= ui.checkbox(&mut policy.enabled, "Protect this worksheet").changed();
@@ -1440,6 +1468,8 @@ impl eframe::App for SheetsApp {
                         ui.separator();
                         ui.label("Allowed operations while protected");
                         changed |= ui.checkbox(&mut policy.flags.format_cells, "Format cells").changed();
+                        changed |= ui.checkbox(&mut policy.flags.format_rows, "Format rows (height / visibility)").changed();
+                        changed |= ui.checkbox(&mut policy.flags.format_columns, "Format columns (width / visibility)").changed();
                         changed |= ui.checkbox(&mut policy.flags.insert_rows, "Insert rows").changed();
                         changed |= ui.checkbox(&mut policy.flags.delete_rows, "Delete rows").changed();
                         changed |= ui.checkbox(&mut policy.flags.insert_columns, "Insert columns").changed();
