@@ -283,7 +283,7 @@ impl Worksheet {
     /// Stores a validated cell rule in the worksheet model so it survives save/reopen.
     pub fn set_validation_rule(&mut self, address: &str, rule: crate::validation::ValidationRule) -> Result<(), FormulaError> {
         let coordinate = parse_cell_coord(address)?;
-        rule.validate_definition().map_err(|_| FormulaError::InvalidFormat)?;
+        rule.validate_definition().map_err(|_| FormulaError::InvalidValidationRule)?;
         let key = format!("{}{}", column_label(coordinate.column), coordinate.row);
         if !self.validation_rules.contains_key(&key)
             && self.validation_rules.len() >= MAX_PERSISTED_VALIDATION_RULES {
@@ -909,6 +909,7 @@ pub enum FormulaError {
     ResourceLimit,
     CalculationLimit,
     ValidationRejected,
+    InvalidValidationRule,
 }
 
 impl std::fmt::Display for FormulaError {
@@ -929,6 +930,7 @@ impl std::fmt::Display for FormulaError {
             Self::ResourceLimit => "worksheet has reached its populated-cell resource limit",
             Self::CalculationLimit => "formula exceeded the supported calculation depth or nesting limit",
             Self::ValidationRejected => "cell value does not satisfy its persisted validation rule",
+            Self::InvalidValidationRule => "cell validation rule definition is invalid",
         };
         f.write_str(message)
     }
@@ -1548,20 +1550,31 @@ mod protection_persistence_tests {
     #[test]fn protection_metadata_round_trips_with_workbook_and_validates_sheet_indices(){
         let mut workbook=Workbook::default();
         workbook.protection.bootstrap_owner("owner").unwrap();
+        workbook.protection.grant(crate::workbook_protection::PrincipalGrant{
+            principal:"editor".into(),level:crate::workbook_protection::AccessLevel::Editor,
+            can_export:false,can_manage_protection:false
+        },"owner").unwrap();
         workbook.protection.configure_sheet(0,crate::workbook_protection::SheetProtection{
             enabled:true,..Default::default()
         },"owner").unwrap();
         workbook.protection.set_cell_locked(0,CellCoord{row:2,column:3},false,"owner").unwrap();
+        let mut editors=std::collections::BTreeSet::new();
+        editors.insert("editor".to_owned());
+        workbook.protection.add_editable_range(0,crate::workbook_protection::CellRange{
+            first:CellCoord{row:3,column:1},last:CellCoord{row:4,column:2}
+        },editors,"Input cells".into(),"owner").unwrap();
         let encoded=workbook.encode().unwrap();
         let decoded=Workbook::decode(&encoded).unwrap();
         assert!(decoded.protection.sheet_policy(0).enabled);
-        assert_eq!(decoded.protection.revision(),2);
+        assert_eq!(decoded.protection.revision(),5);
+        assert_eq!(decoded.protection.editable_ranges(0).count(),1);
         let mut invalid=decoded;
         invalid.protection.configure_sheet(2,crate::workbook_protection::SheetProtection::default(),"owner").unwrap();
         assert!(Workbook::decode(&invalid.encode().unwrap()).is_err());
     }
 }
 
+#[cfg(test)]
 mod validation_enforcement_tests {
     use super::*;
     #[test]fn persisted_validation_is_enforced_by_atomic_model_writes(){
@@ -1575,6 +1588,7 @@ mod validation_enforcement_tests {
     }
 }
 
+#[cfg(test)]
 mod persisted_validation_tests {
     use super::*;
     #[test]fn persisted_validation_rules_round_trip_and_reject_invalid_values(){
