@@ -2,7 +2,7 @@
 - Replaced large mechanically generated test-fixture tables in Text and Sheets with compact boundary/invariant tests; the Sheets tests exercise the complete supported column range in a loop.
 - Integrated the shared checked A1 parser and formatter into StrudelSheets' name box so cell navigation and address formatting use one implementation.
 - Removed the redundant Slides geometry-constraints module; the existing vector geometry engine already owns bounds validation and geometry operations.
-- Clarified Text cursor helpers as Unicode character-boundary helpers rather than grapheme-cluster navigation.
+- Removed the redundant Text typography helper module: the existing TextBuffer and editor navigation APIs already enforce UTF-8 character boundaries.
 - Tests remain authored but unexecuted; no build or test success is claimed.
 
 

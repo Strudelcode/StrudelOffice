@@ -2,7 +2,7 @@
 - [x] Replace generated Text/Sheets fixture matrices with compact regression tests and bounded round-trip loops.
 - [x] Route StrudelSheets name-box navigation and address formatting through the shared checked A1 parser.
 - [x] Remove the redundant Slides geometry-constraints module in favor of the existing vector geometry engine.
-- [x] Rename Unicode character-boundary helpers so they do not claim grapheme-cluster semantics.
+- [x] Remove the duplicate Text typography helper module in favor of the existing TextBuffer/editor boundary APIs.
 - [ ] Run the focused tests and full workspace suite with the pinned Rust toolchain before marking the changes verified.
 
 
