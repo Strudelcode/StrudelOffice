@@ -159,6 +159,10 @@ impl Worksheet {
         bytes
     }
 
+    pub fn populated_cell_addresses(&self) -> impl Iterator<Item = String> + '_ {
+        self.cells.keys().map(|coordinate| format!("{}{}", column_label(coordinate.column), coordinate.row))
+    }
+
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), cells: BTreeMap::new(), row_heights: BTreeMap::new(), column_widths: BTreeMap::new(), hidden_rows: BTreeSet::new(), hidden_columns: BTreeSet::new(), validation_rules: BTreeMap::new(), formula_cache: RefCell::new(HashMap::new()), dependencies: RefCell::new(HashMap::new()), dependants: RefCell::new(HashMap::new()), graph_complete: FlagCell::new(true), dependency_edge_count: FlagCell::new(0) }
     }

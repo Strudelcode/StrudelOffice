@@ -487,6 +487,8 @@ impl SheetsApp {
         match crate::csv::import_csv(&path, &name) {
             Ok(sheet) => {
                 let active = self.workbook.active_sheet;
+                let imported_addresses: Vec<String> = sheet.populated_cell_addresses().collect();
+                if !self.authorize_cell_edit(active, &imported_addresses) { return; }
                 match self.workbook.replace_sheet(active, sheet) {
                     Ok(()) => {
                         self.undo.clear();
@@ -503,6 +505,7 @@ impl SheetsApp {
     }
 
     fn export_csv(&mut self) {
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::Export, &[]) { return; }
         let Some(path) = rfd::FileDialog::new().add_filter("CSV files", &["csv"])
             .set_file_name("Sheet.csv").save_file() else { return; };
         match crate::csv::export_csv(&self.workbook, &path) {
@@ -914,6 +917,7 @@ impl eframe::App for SheetsApp {
                 if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo_edit(); }
                 if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo_edit(); }
                 if ui.button("Add sheet").clicked() {
+                    if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::InsertSheets, &[]) { return; }
                     let name = format!("Sheet{}", self.workbook.sheets.len() + 1);
                     match self.workbook.add_sheet(name) {
                         Ok(index) => { self.workbook.active_sheet = index; self.dirty = true; }
@@ -934,6 +938,7 @@ impl eframe::App for SheetsApp {
                 ui.add_sized([130.0, 24.0], egui::TextEdit::singleline(&mut self.sheet_name_edit).hint_text("Sheet name"));
                 if ui.button("Rename").clicked() {
                     let active_index = self.workbook.active_sheet;
+                    if !self.authorize_cells_action(active_index, crate::workbook_protection::WorkbookAction::RenameSheets, &[]) { return; }
                     match self.workbook.rename_sheet(active_index, self.sheet_name_edit.clone()) {
                         Ok(()) => { self.dirty = true; self.status = "Worksheet renamed".into(); }
                         Err(error) => self.status = error.to_string(),
@@ -941,6 +946,7 @@ impl eframe::App for SheetsApp {
                 }
                 if ui.button("Remove sheet").clicked() {
                     let active_index = self.workbook.active_sheet;
+                    if !self.authorize_cells_action(active_index, crate::workbook_protection::WorkbookAction::DeleteSheets, &[]) { return; }
                     match self.workbook.remove_sheet(active_index) {
                         Ok(()) => {
                             self.undo.clear();
