@@ -74,6 +74,7 @@ pub struct SheetsApp {
     table_status: String,
     table_name_edit: String,
     table_selected_name: String,
+    table_style: crate::workbook::TableStyle,
     conditional_open: bool,
     conditional_kind: ConditionalEditorKind,
     conditional_start: String,
@@ -192,6 +193,7 @@ impl SheetsApp {
             table_status: "Choose a range and build a table view.".into(),
             table_name_edit: "Table1".into(),
             table_selected_name: String::new(),
+            table_style: crate::workbook::TableStyle::BandedRows,
             conditional_open: false,
             conditional_kind: ConditionalEditorKind::GreaterOrEqual,
             conditional_start: "A1".into(),
@@ -382,7 +384,11 @@ impl SheetsApp {
             first_column: self.table_first_column,
             last_column: self.table_last_column,
             has_header: self.table_has_header,
-            style: crate::workbook::TableStyle::BandedRows,
+            style: self.table_style,
+            sort_column: self.table_sort_column,
+            sort_descending: self.table_sort_descending,
+            filter_column: self.table_filter_column,
+            filter_text: self.table_filter_text.clone(),
         };
         match self.workbook.add_table_definition(definition) {
             Ok(_) => {
@@ -405,6 +411,11 @@ impl SheetsApp {
         self.table_first_column = definition.first_column;
         self.table_last_column = definition.last_column;
         self.table_has_header = definition.has_header;
+        self.table_style = definition.style;
+        self.table_sort_column = definition.sort_column;
+        self.table_sort_descending = definition.sort_descending;
+        self.table_filter_column = definition.filter_column;
+        self.table_filter_text = definition.filter_text.clone();
         self.table_name_edit = definition.name.clone();
         self.build_table_view();
         self.table_status = format!("Loaded saved table '{}'.", definition.name);
@@ -471,6 +482,18 @@ impl SheetsApp {
                 );
                 self.table_snapshot = Some(snapshot);
                 self.table_view = Some(view);
+                if !self.table_selected_name.is_empty() {
+                    match self.workbook.update_table_view_settings(
+                        &self.table_selected_name,
+                        self.table_sort_column,
+                        self.table_sort_descending,
+                        self.table_filter_column,
+                        self.table_filter_text.clone(),
+                    ) {
+                        Ok(changed) => self.dirty |= changed,
+                        Err(error) => self.table_status = error,
+                    }
+                }
             }
             Err(error) => {
                 self.table_snapshot = None;
@@ -1584,6 +1607,17 @@ impl eframe::App for SheetsApp {
                                 }
                             });
                         ui.add_sized([140.0, 24.0], egui::TextEdit::singleline(&mut self.table_name_edit).hint_text("Table name"));
+                        egui::ComboBox::from_id_salt("saved_table_style")
+                            .selected_text(match self.table_style {
+                                crate::workbook::TableStyle::Plain => "Plain",
+                                crate::workbook::TableStyle::BandedRows => "Banded rows",
+                                crate::workbook::TableStyle::BandedColumns => "Banded columns",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.table_style, crate::workbook::TableStyle::Plain, "Plain");
+                                ui.selectable_value(&mut self.table_style, crate::workbook::TableStyle::BandedRows, "Banded rows");
+                                ui.selectable_value(&mut self.table_style, crate::workbook::TableStyle::BandedColumns, "Banded columns");
+                            });
                         if ui.button("Save definition").clicked() { self.save_table_definition(); }
                         if ui.button("Load").clicked() { self.load_table_definition(); }
                         if ui.button("Remove").clicked() { self.remove_table_definition(); }

@@ -585,3 +585,7 @@ A feature is not complete until it has representative small, medium and large fi
 
 - [x] Expand saved table ranges automatically when nonblank values are entered immediately below or to the right of a table, without allowing overlaps with other saved tables.
 - [x] Render persisted banded-row and banded-column styles in the live worksheet grid; direct cell fills and conditional-format overlays retain precedence.
+
+- [x] Persist per-table sort column/direction and filter column/text in the workbook; loading a saved table restores its view settings and applying changes marks the workbook dirty.
+- [x] Expose Plain, Banded rows and Banded columns table styles in the saved-table editor.
+- [ ] Add filter operators, multi-key sort persistence and structured references for table formulas.

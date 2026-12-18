@@ -590,6 +590,14 @@ pub struct TableDefinition {
     pub has_header: bool,
     #[serde(default)]
     pub style: TableStyle,
+    #[serde(default)]
+    pub sort_column: usize,
+    #[serde(default)]
+    pub sort_descending: bool,
+    #[serde(default)]
+    pub filter_column: usize,
+    #[serde(default)]
+    pub filter_text: String,
 }
 
 impl TableDefinition {
@@ -601,6 +609,9 @@ impl TableDefinition {
             || normalized.parse::<f64>().is_ok()
         {
             return Err("table name must start with a letter or underscore and contain only letters, numbers or underscores".into());
+        }
+        if self.filter_text.len() > 4096 || self.sort_column > 255 || self.filter_column > 255 {
+            return Err("saved table view settings exceed supported limits".into());
         }
         if self.sheet_index >= sheet_count
             || self.first_row == 0 || self.first_column == 0
@@ -704,6 +715,33 @@ impl Workbook {
         self.tables.push(definition);
         self.tables.sort_by(|left, right| left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()));
         Ok(self.tables.len() - 1)
+    }
+
+    pub fn update_table_view_settings(
+        &mut self,
+        name: &str,
+        sort_column: usize,
+        sort_descending: bool,
+        filter_column: usize,
+        filter_text: String,
+    ) -> Result<bool, String> {
+        if filter_text.len() > 4096 || sort_column > 255 || filter_column > 255 {
+            return Err("table view settings exceed supported limits".into());
+        }
+        let table = self.tables.iter_mut()
+            .find(|table| table.name.eq_ignore_ascii_case(name.trim()))
+            .ok_or_else(|| "saved table was not found".to_owned())?;
+        let changed = table.sort_column != sort_column
+            || table.sort_descending != sort_descending
+            || table.filter_column != filter_column
+            || table.filter_text != filter_text;
+        if changed {
+            table.sort_column = sort_column;
+            table.sort_descending = sort_descending;
+            table.filter_column = filter_column;
+            table.filter_text = filter_text;
+        }
+        Ok(changed)
     }
 
     pub fn remove_table_definition(&mut self, name: &str) -> bool {
@@ -2324,6 +2362,7 @@ mod tests {
         workbook.add_table_definition(TableDefinition {
             name: "Orders".into(), sheet_index: 0, first_row: 1, last_row: 3,
             first_column: 1, last_column: 2, has_header: true, style: TableStyle::BandedRows,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         }).unwrap();
         workbook.set_cell(0, "A4", CellInput::Text("New order".into())).unwrap();
         assert_eq!(workbook.table_definition("Orders").unwrap().last_row, 4);
@@ -2340,10 +2379,12 @@ mod tests {
         workbook.add_table_definition(TableDefinition {
             name: "Left".into(), sheet_index: 0, first_row: 1, last_row: 2,
             first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         }).unwrap();
         workbook.add_table_definition(TableDefinition {
             name: "Right".into(), sheet_index: 0, first_row: 3, last_row: 5,
             first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         }).unwrap();
         workbook.set_cell(0, "A3", CellInput::Text("belongs elsewhere".into())).unwrap();
         assert_eq!(workbook.table_definition("Left").unwrap().last_row, 2);
@@ -2396,10 +2437,12 @@ mod tests {
         workbook.add_table_definition(TableDefinition {
             name: "Sales".into(), sheet_index: 0, first_row: 1, last_row: 20,
             first_column: 1, last_column: 4, has_header: true, style: TableStyle::BandedRows,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         }).unwrap();
         let overlapping = TableDefinition {
             name: "Other".into(), sheet_index: 0, first_row: 10, last_row: 30,
             first_column: 3, last_column: 5, has_header: true, style: TableStyle::Plain,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         };
         assert!(workbook.add_table_definition(overlapping).is_err());
         let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
@@ -2414,6 +2457,7 @@ mod tests {
         workbook.add_table_definition(TableDefinition {
             name: "SecondData".into(), sheet_index: 1, first_row: 1, last_row: 2,
             first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+            sort_column: 0, sort_descending: false, filter_column: 0, filter_text: String::new(),
         }).unwrap();
         workbook.remove_sheet(0).unwrap();
         assert_eq!(workbook.table_definition("SecondData").unwrap().sheet_index, 0);
