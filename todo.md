@@ -562,3 +562,11 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Require protection-management authorization before creating or removing cell-validation rules.
 - [ ] Extend protection checks into every future row/column structural command and every import/automation route.
 - [ ] Add owner-managed editable-range and grant administration only alongside a real identity provider.
+
+
+## 2026-12-18 — Persisted spreadsheet table definitions
+- [x] Add workbook-persisted named table definitions with bounded worksheet ranges, stable names and banded-row/column style metadata.
+- [x] Reject duplicate names, overlapping table ranges, invalid worksheet references and oversized table definitions during save/load validation.
+- [x] Keep table-to-worksheet references correct when a worksheet is removed.
+- [ ] Connect saved definitions to the table ribbon, filters, sorting, structured references and automatic range expansion.
+- [ ] Add renderer support for persisted table styles and validate workbook migration on the pinned Rust toolchain.

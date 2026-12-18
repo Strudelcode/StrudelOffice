@@ -570,6 +570,62 @@ impl Worksheet {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TableStyle {
+    #[default]
+    Plain,
+    BandedRows,
+    BandedColumns,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableDefinition {
+    pub name: String,
+    pub sheet_index: usize,
+    pub first_row: u32,
+    pub last_row: u32,
+    pub first_column: u32,
+    pub last_column: u32,
+    pub has_header: bool,
+    #[serde(default)]
+    pub style: TableStyle,
+}
+
+impl TableDefinition {
+    pub fn validate(&self, sheet_count: usize) -> Result<(), String> {
+        let normalized = self.name.trim();
+        if normalized.is_empty() || normalized.len() > 255
+            || !normalized.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            || normalized.chars().any(|c| !(c.is_alphanumeric() || c == '_'))
+            || normalized.parse::<f64>().is_ok()
+        {
+            return Err("table name must start with a letter or underscore and contain only letters, numbers or underscores".into());
+        }
+        if self.sheet_index >= sheet_count
+            || self.first_row == 0 || self.first_column == 0
+            || self.last_row < self.first_row || self.last_column < self.first_column
+            || self.last_row > 1_000_000 || self.last_column > 16_384
+        {
+            return Err("table worksheet or range is outside supported bounds".into());
+        }
+        let rows = u64::from(self.last_row - self.first_row + 1);
+        let columns = u64::from(self.last_column - self.first_column + 1);
+        if rows > 100_000 || columns > 256 || rows.saturating_mul(columns) > 2_000_000 {
+            return Err("table range exceeds the supported resource limit".into());
+        }
+        Ok(())
+    }
+
+    pub fn contains(&self, sheet_index: usize, row: u32, column: u32) -> bool {
+        self.sheet_index == sheet_index
+            && (self.first_row..=self.last_row).contains(&row)
+            && (self.first_column..=self.last_column).contains(&column)
+    }
+}
+
+pub const MAX_TABLE_DEFINITIONS: usize = 10_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Workbook {
     pub format_version: u32,
@@ -577,6 +633,7 @@ pub struct Workbook {
     pub sheets: Vec<Worksheet>,
     pub active_sheet: usize,
     #[serde(default)] pub protection: crate::workbook_protection::ProtectionManager,
+    #[serde(default)] pub tables: Vec<TableDefinition>,
 }
 
 impl Default for Workbook {
@@ -587,6 +644,7 @@ impl Default for Workbook {
             sheets: vec![Worksheet::new("Sheet1")],
             active_sheet: 0,
             protection: crate::workbook_protection::ProtectionManager::default(),
+            tables: Vec::new(),
         }
     }
 }
@@ -599,6 +657,40 @@ impl Workbook {
             .saturating_add(self.sheets.capacity().saturating_mul(std::mem::size_of::<Worksheet>()))
             .saturating_add(self.sheets.iter().map(Worksheet::estimated_heap_bytes).sum::<usize>())
             .saturating_add(self.protection.estimated_heap_bytes())
+            .saturating_add(self.tables.capacity().saturating_mul(std::mem::size_of::<TableDefinition>()))
+            .saturating_add(self.tables.iter().map(|table| table.name.capacity()).sum::<usize>())
+    }
+
+    pub fn table_definitions(&self) -> &[TableDefinition] { &self.tables }
+
+    pub fn add_table_definition(&mut self, definition: TableDefinition) -> Result<usize, String> {
+        definition.validate(self.sheets.len())?;
+        if self.tables.len() >= MAX_TABLE_DEFINITIONS {
+            return Err("workbook has reached the saved-table limit".into());
+        }
+        if self.tables.iter().any(|table| table.name.eq_ignore_ascii_case(&definition.name)) {
+            return Err("a saved table with this name already exists".into());
+        }
+        if self.tables.iter().any(|table| {
+            table.sheet_index == definition.sheet_index
+                && table.first_row <= definition.last_row && definition.first_row <= table.last_row
+                && table.first_column <= definition.last_column && definition.first_column <= table.last_column
+        }) {
+            return Err("saved table ranges on the same worksheet may not overlap".into());
+        }
+        self.tables.push(definition);
+        self.tables.sort_by(|left, right| left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()));
+        Ok(self.tables.len() - 1)
+    }
+
+    pub fn remove_table_definition(&mut self, name: &str) -> bool {
+        let before = self.tables.len();
+        self.tables.retain(|table| !table.name.eq_ignore_ascii_case(name.trim()));
+        before != self.tables.len()
+    }
+
+    pub fn table_definition(&self, name: &str) -> Option<&TableDefinition> {
+        self.tables.iter().find(|table| table.name.eq_ignore_ascii_case(name.trim()))
     }
 
     pub fn add_sheet(&mut self, name: impl Into<String>) -> Result<usize, FormulaError> {
@@ -664,6 +756,8 @@ impl Workbook {
         if index >= self.sheets.len() { return Err(FormulaError::SheetNotFound); }
         if self.sheets.len() <= 1 { return Err(FormulaError::CannotRemoveLastSheet); }
         self.sheets.remove(index);
+        self.tables.retain(|table| table.sheet_index != index);
+        for table in &mut self.tables { if table.sheet_index > index { table.sheet_index -= 1; } }
         if self.active_sheet == index {
             self.active_sheet = index.min(self.sheets.len() - 1);
         } else if self.active_sheet > index {
@@ -823,6 +917,25 @@ impl Workbook {
         }
         if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
         workbook.protection.validate(workbook.sheets.len()).map_err(|error| WorkbookError::InvalidData(format!("workbook protection metadata is invalid: {error}")))?;
+        if workbook.tables.len() > MAX_TABLE_DEFINITIONS {
+            return Err(WorkbookError::TooLarge);
+        }
+        let mut table_names = HashSet::new();
+        for table in &workbook.tables {
+            table.validate(workbook.sheets.len()).map_err(WorkbookError::InvalidData)?;
+            if !table_names.insert(table.name.to_ascii_lowercase()) {
+                return Err(WorkbookError::InvalidData("saved table names must be unique".into()));
+            }
+        }
+        for (index, table) in workbook.tables.iter().enumerate() {
+            if workbook.tables.iter().skip(index + 1).any(|other| {
+                table.sheet_index == other.sheet_index
+                    && table.first_row <= other.last_row && other.first_row <= table.last_row
+                    && table.first_column <= other.last_column && other.first_column <= table.last_column
+            }) {
+                return Err(WorkbookError::InvalidData("saved table ranges may not overlap".into()));
+            }
+        }
         let mut total_cells = 0usize;
         let mut total_text_bytes = 0usize;
         let mut total_metadata_entries = 0usize;
@@ -2137,6 +2250,38 @@ mod tests {
         workbook.save_atomic(&path).unwrap();
         let loaded = Workbook::load(&path).unwrap();
         assert_eq!(loaded, workbook);
+    }
+
+    #[test]
+    fn saved_table_definitions_roundtrip_and_reject_overlaps() {
+        let mut workbook = Workbook::default();
+        workbook.add_table_definition(TableDefinition {
+            name: "Sales".into(), sheet_index: 0, first_row: 1, last_row: 20,
+            first_column: 1, last_column: 4, has_header: true, style: TableStyle::BandedRows,
+        }).unwrap();
+        let overlapping = TableDefinition {
+            name: "Other".into(), sheet_index: 0, first_row: 10, last_row: 30,
+            first_column: 3, last_column: 5, has_header: true, style: TableStyle::Plain,
+        };
+        assert!(workbook.add_table_definition(overlapping).is_err());
+        let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        assert_eq!(decoded.table_definitions(), workbook.table_definitions());
+        assert!(decoded.table_definition("sales").is_some());
+    }
+
+    #[test]
+    fn saved_tables_follow_sheet_removal_and_validate_corrupt_metadata() {
+        let mut workbook = Workbook::default();
+        workbook.add_sheet("Second").unwrap();
+        workbook.add_table_definition(TableDefinition {
+            name: "SecondData".into(), sheet_index: 1, first_row: 1, last_row: 2,
+            first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+        }).unwrap();
+        workbook.remove_sheet(0).unwrap();
+        assert_eq!(workbook.table_definition("SecondData").unwrap().sheet_index, 0);
+        let mut value: serde_json::Value = serde_json::from_slice(&workbook.encode().unwrap()).unwrap();
+        value["tables"][0]["sheet_index"] = serde_json::json!(99);
+        assert!(matches!(Workbook::decode(&serde_json::to_vec(&value).unwrap()), Err(WorkbookError::InvalidData(_))));
     }
 
     #[test]
