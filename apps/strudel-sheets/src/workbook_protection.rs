@@ -257,6 +257,12 @@ p.configure_sheet(0,SheetProtection{enabled:true,flags:ProtectionFlags{insert_ro
 assert!(p.authorize(&request("editor",WorkbookAction::InsertRows)).allowed);
 assert!(!p.authorize(&request("editor",WorkbookAction::DeleteRows)).allowed);
 }
+ #[test]fn row_and_column_format_permissions_are_independent(){let mut p=manager();
+p.configure_sheet(0,SheetProtection{enabled:true,flags:ProtectionFlags{format_rows:true,..Default::default()},..Default::default()},"owner").unwrap();
+assert!(p.authorize(&request("editor",WorkbookAction::FormatRows)).allowed);
+assert!(!p.authorize(&request("editor",WorkbookAction::FormatColumns)).allowed);
+assert!(!p.authorize(&request("editor",WorkbookAction::FormatCells)).allowed);
+}
  #[test]fn editable_ranges_can_grant_cell_exceptions(){let mut p=manager();
 p.configure_sheet(0,SheetProtection{enabled:true,..Default::default()},"owner").unwrap();
 let mut users=BTreeSet::new();
