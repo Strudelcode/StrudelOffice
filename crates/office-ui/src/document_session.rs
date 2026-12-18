@@ -28,6 +28,7 @@ pub enum CloseDecision {
 pub enum SessionError {
     Busy,
     NoDocument,
+    UnsavedChanges,
     NoPendingOperation,
     StaleOperation,
     InvalidPath,
@@ -41,6 +42,7 @@ impl std::fmt::Display for SessionError {
         f.write_str(match self {
             Self::Busy => "another document operation is already active",
             Self::NoDocument => "no document is currently open",
+            Self::UnsavedChanges => "save or discard the current document before opening another",
             Self::NoPendingOperation => "there is no pending document operation",
             Self::StaleOperation => "the document operation token is stale",
             Self::InvalidPath => "the document path is empty or invalid",
@@ -167,6 +169,9 @@ impl DocumentSession {
 
     pub fn begin_open(&mut self, path: impl AsRef<Path>) -> Result<OperationToken, SessionError> {
         self.ensure_idle()?;
+        if self.identity.as_ref().is_some_and(DocumentIdentity::is_dirty) {
+            return Err(SessionError::UnsavedChanges);
+        }
         let path = normalize_path(path.as_ref())?;
         let token = self.next_token(OperationKind::Open);
         self.pending = Some(PendingOperation::Open { path, token });
@@ -379,6 +384,14 @@ mod tests {
         session.complete_open(token, None).unwrap();
         assert_eq!(session.state(), DocumentState::Clean);
         assert_eq!(session.identity().unwrap().path.as_deref(), Some(Path::new("notes.stext")));
+    }
+
+    #[test]
+    fn opening_another_document_cannot_discard_unsaved_edits() {
+        let mut session = open_session();
+        session.mark_edited().unwrap();
+        assert_eq!(session.begin_open("replacement.stext"), Err(SessionError::UnsavedChanges));
+        assert_eq!(session.state(), DocumentState::Dirty);
     }
 
     #[test]

@@ -176,6 +176,9 @@ pub fn validate_native_file(
         return Err(FileTypeError::ExtensionTooLong);
     }
     let detected = detect(path, prefix);
+    if extension_kind(extension).is_some_and(|kind| kind != requested) {
+        return Err(FileTypeError::MismatchedNativeFormat);
+    }
     if detected.extension_mismatch {
         return Err(FileTypeError::MismatchedNativeFormat);
     }
@@ -250,7 +253,7 @@ mod tests {
     #[test]
     fn sniffing_is_bounded_even_for_large_prefixes() {
         let mut bytes = vec![b'x'; MAX_SNIFF_BYTES + 32];
-        bytes[MAX_SNIFF_BYTES + 1..].copy_from_slice(b"%PDF-");
+        bytes[MAX_SNIFF_BYTES + 1..MAX_SNIFF_BYTES + 6].copy_from_slice(b"%PDF-");
         let result = detect(Path::new("large.bin"), &bytes);
         assert_eq!(result.kind, OfficeDocumentKind::PlainText);
     }
