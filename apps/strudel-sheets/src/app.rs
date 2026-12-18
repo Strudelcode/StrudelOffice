@@ -1245,6 +1245,20 @@ impl eframe::App for SheetsApp {
                             let address = cell_address(row, column);
                             let mut format = self.workbook.active_sheet().format(&address).unwrap_or_default();
                             let coordinate = crate::workbook::CellCoord { row, column };
+                            if format.fill_color.is_none() {
+                                if let Some(table) = self.workbook.table_definitions().iter().find(|table| table.contains(self.workbook.active_sheet, row, column)) {
+                                    let banded = match table.style {
+                                        crate::workbook::TableStyle::Plain => false,
+                                        crate::workbook::TableStyle::BandedRows => (row - table.first_row) % 2 == 1,
+                                        crate::workbook::TableStyle::BandedColumns => (column - table.first_column) % 2 == 1,
+                                    };
+                                    if banded { format.fill_color = Some(match table.style {
+                                        crate::workbook::TableStyle::BandedRows => "#EEF4FF".into(),
+                                        crate::workbook::TableStyle::BandedColumns => "#F2F6F8".into(),
+                                        crate::workbook::TableStyle::Plain => unreachable!(),
+                                    }); }
+                                }
+                            }
                             let input = self.workbook.active_sheet().input(&address).unwrap_or(CellInput::Blank);
                             let calculated = self.workbook.active_sheet().value(&address).ok();
                             let overlay = self.workbook.conditional_formats.evaluate(

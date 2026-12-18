@@ -582,3 +582,6 @@ A feature is not complete until it has representative small, medium and large fi
 - [x] Add regression coverage for save/reopen, rule evaluation, duplicate IDs and invalid persisted ranges.
 - [ ] Add duplicate/top-bottom percentile editor workflows, formula-based rules, color scales and stop-if-true controls.
 - [ ] Add conditional-format authorization tests and execute the full Sheets test suite on the pinned Rust toolchain.
+
+- [x] Expand saved table ranges automatically when nonblank values are entered immediately below or to the right of a table, without allowing overlaps with other saved tables.
+- [x] Render persisted banded-row and banded-column styles in the live worksheet grid; direct cell fills and conditional-format overlays retain precedence.

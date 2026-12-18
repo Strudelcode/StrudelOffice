@@ -848,6 +848,41 @@ impl Workbook {
     /// Validates and applies a batch against the workbook-wide populated-cell
     /// budget. The worksheet still performs its own atomic validation and
     /// targeted formula-dependant invalidation.
+    fn expanded_table_definitions(
+        &self,
+        sheet_index: usize,
+        writes: &BTreeMap<CellCoord, CellInput>,
+    ) -> Vec<TableDefinition> {
+        let mut updated = self.tables.clone();
+        for (coordinate, input) in writes {
+            if matches!(input, CellInput::Blank) { continue; }
+            for index in 0..updated.len() {
+                let table = &updated[index];
+                if table.sheet_index != sheet_index { continue; }
+                let mut candidate = table.clone();
+                if coordinate.row == candidate.last_row.saturating_add(1)
+                    && (candidate.first_column..=candidate.last_column).contains(&coordinate.column)
+                    && candidate.last_row < 1_000_000 {
+                    candidate.last_row += 1;
+                } else if coordinate.column == candidate.last_column.saturating_add(1)
+                    && (candidate.first_row..=candidate.last_row).contains(&coordinate.row)
+                    && candidate.last_column < 16_384 {
+                    candidate.last_column += 1;
+                } else {
+                    continue;
+                }
+                if candidate.validate(self.sheets.len()).is_err() { continue; }
+                let overlaps = updated.iter().enumerate().any(|(other_index, other)| {
+                    other_index != index && other.sheet_index == candidate.sheet_index
+                        && other.first_row <= candidate.last_row && candidate.first_row <= other.last_row
+                        && other.first_column <= candidate.last_column && candidate.first_column <= other.last_column
+                });
+                if !overlaps { updated[index] = candidate; }
+            }
+        }
+        updated
+    }
+
     pub fn set_many<I, A>(&mut self, sheet_index: usize, values: I) -> Result<usize, FormulaError>
     where
         I: IntoIterator<Item = (A, CellInput)>,
@@ -893,10 +928,13 @@ impl Workbook {
         if current_total.saturating_sub(removed).saturating_add(additional) > MAX_TOTAL_POPULATED_CELLS {
             return Err(FormulaError::ResourceLimit);
         }
+        let expanded_tables = self.expanded_table_definitions(sheet_index, &prepared);
         let writes = prepared.into_iter().map(|(coordinate, input)| {
             (format!("{}{}", column_label(coordinate.column), coordinate.row), input)
         });
-        self.sheets[sheet_index].set_many(writes)
+        let changed = self.sheets[sheet_index].set_many(writes)?;
+        if changed > 0 { self.tables = expanded_tables; }
+        Ok(changed)
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
@@ -2278,6 +2316,37 @@ mod tests {
         workbook.save_atomic(&path).unwrap();
         let loaded = Workbook::load(&path).unwrap();
         assert_eq!(loaded, workbook);
+    }
+
+    #[test]
+    fn saved_tables_expand_when_adjacent_data_is_entered() {
+        let mut workbook = Workbook::default();
+        workbook.add_table_definition(TableDefinition {
+            name: "Orders".into(), sheet_index: 0, first_row: 1, last_row: 3,
+            first_column: 1, last_column: 2, has_header: true, style: TableStyle::BandedRows,
+        }).unwrap();
+        workbook.set_cell(0, "A4", CellInput::Text("New order".into())).unwrap();
+        assert_eq!(workbook.table_definition("Orders").unwrap().last_row, 4);
+        workbook.set_cell(0, "C2", CellInput::Number(7.0)).unwrap();
+        assert_eq!(workbook.table_definition("Orders").unwrap().last_column, 3);
+        let reopened = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        assert_eq!(reopened.table_definition("Orders").unwrap().last_row, 4);
+        assert_eq!(reopened.table_definition("Orders").unwrap().last_column, 3);
+    }
+
+    #[test]
+    fn table_expansion_does_not_overlap_another_saved_table() {
+        let mut workbook = Workbook::default();
+        workbook.add_table_definition(TableDefinition {
+            name: "Left".into(), sheet_index: 0, first_row: 1, last_row: 2,
+            first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+        }).unwrap();
+        workbook.add_table_definition(TableDefinition {
+            name: "Right".into(), sheet_index: 0, first_row: 3, last_row: 5,
+            first_column: 1, last_column: 2, has_header: true, style: TableStyle::Plain,
+        }).unwrap();
+        workbook.set_cell(0, "A3", CellInput::Text("belongs elsewhere".into())).unwrap();
+        assert_eq!(workbook.table_definition("Left").unwrap().last_row, 2);
     }
 
     #[test]
