@@ -610,7 +610,7 @@ impl TableDefinition {
         {
             return Err("table name must start with a letter or underscore and contain only letters, numbers or underscores".into());
         }
-        if self.filter_text.len() > 4096 || self.sort_column > 255 || self.filter_column > 255 {
+        if self.filter_text.len() > 4096 || self.sort_column >= self.last_column.saturating_sub(self.first_column) as usize + 1 || self.filter_column >= self.last_column.saturating_sub(self.first_column) as usize + 1 {
             return Err("saved table view settings exceed supported limits".into());
         }
         if self.sheet_index >= sheet_count
@@ -1026,7 +1026,7 @@ impl Workbook {
         workbook.protection.validate(workbook.sheets.len()).map_err(|error| WorkbookError::InvalidData(format!("workbook protection metadata is invalid: {error}")))?;
         workbook.conditional_formats.validate_all()
             .map_err(|error| WorkbookError::InvalidData(format!("conditional-format metadata is invalid: {error}")))?;
-        if workbook.conditional_formats.rules.iter().any(|rule| rule.range.last_row > 1_000_000 || rule.range.last_column > 16_384) {
+        if workbook.conditional_formats.rules.iter().any(|rule| rule.sheet_index >= workbook.sheets.len() || rule.range.last_row > 1_000_000 || rule.range.last_column > 16_384) {
             return Err(WorkbookError::InvalidData("conditional-format range exceeds worksheet bounds".into()));
         }
         if workbook.tables.len() > MAX_TABLE_DEFINITIONS {
@@ -2404,6 +2404,7 @@ mod tests {
         let mut workbook = Workbook::default();
         workbook.add_conditional_format_rule(ConditionalRule {
             id: 0,
+            sheet_index: 0,
             range: CellRange { first_row: 1, last_row: 25, first_column: 1, last_column: 4 },
             condition: ConditionalCondition::Numeric { operator: NumericOperator::GreaterOrEqual, first: 10.0, second: 10.0 },
             style: CellStyleOverlay { fill_color: Some("#D1FAE5".into()), text_color: Some("#065F46".into()), bold: Some(true), ..Default::default() },
@@ -2427,6 +2428,7 @@ mod tests {
         let mut workbook = Workbook::default();
         let rule = ConditionalRule {
             id: 4,
+            sheet_index: 0,
             range: CellRange { first_row: 1, last_row: 2, first_column: 1, last_column: 2 },
             condition: ConditionalCondition::Blank { is_blank: true },
             style: CellStyleOverlay { fill_color: Some("#FFFF00".into()), ..Default::default() },

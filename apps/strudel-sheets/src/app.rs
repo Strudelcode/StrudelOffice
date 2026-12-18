@@ -342,7 +342,7 @@ impl SheetsApp {
             self.conditional_status = self.status.clone(); return;
         }
         let rule = ConditionalRule {
-            id: 0, range, condition,
+            id: 0, sheet_index: self.workbook.active_sheet, range, condition,
             style: CellStyleOverlay {
                 text_color: None,
                 fill_color: Some(self.conditional_fill.clone()),
@@ -1285,7 +1285,7 @@ impl eframe::App for SheetsApp {
                             let input = self.workbook.active_sheet().input(&address).unwrap_or(CellInput::Blank);
                             let calculated = self.workbook.active_sheet().value(&address).ok();
                             let overlay = self.workbook.conditional_formats.evaluate(
-                                coordinate, &input, calculated.as_ref(),
+                                self.workbook.active_sheet, coordinate, &input, calculated.as_ref(),
                                 &crate::conditional_formatting::ConditionalContext::default(),
                             );
                             if overlay.text_color.is_some() { format.text_color = overlay.text_color; }
