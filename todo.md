@@ -572,3 +572,13 @@ A feature is not complete until it has representative small, medium and large fi
 - [ ] Add renderer support for persisted table styles and validate workbook migration on the pinned Rust toolchain.
 
 - [x] Add table-definition management to the Sheets table window: save the current range, load a saved definition (including its worksheet), and remove definitions.
+
+
+## 2026-12-18 — Persisted conditional formatting
+- [x] Make conditional-format rules serializable with backward-compatible workbook defaults and load-time validation.
+- [x] Add workbook APIs for rule creation/removal and account for retained rule metadata in memory estimates.
+- [x] Add a live Conditional Formatting editor for numeric thresholds, text-contains and blank-cell rules, including range selection, fill color and bold styling.
+- [x] Apply conditional overlays in the visible worksheet grid without mutating cell values or persisted direct formatting.
+- [x] Add regression coverage for save/reopen, rule evaluation, duplicate IDs and invalid persisted ranges.
+- [ ] Add duplicate/top-bottom percentile editor workflows, formula-based rules, color scales and stop-if-true controls.
+- [ ] Add conditional-format authorization tests and execute the full Sheets test suite on the pinned Rust toolchain.

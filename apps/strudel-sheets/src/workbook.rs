@@ -634,6 +634,7 @@ pub struct Workbook {
     pub active_sheet: usize,
     #[serde(default)] pub protection: crate::workbook_protection::ProtectionManager,
     #[serde(default)] pub tables: Vec<TableDefinition>,
+    #[serde(default)] pub conditional_formats: crate::conditional_formatting::ConditionalFormatSet,
 }
 
 impl Default for Workbook {
@@ -645,6 +646,7 @@ impl Default for Workbook {
             active_sheet: 0,
             protection: crate::workbook_protection::ProtectionManager::default(),
             tables: Vec::new(),
+            conditional_formats: crate::conditional_formatting::ConditionalFormatSet::default(),
         }
     }
 }
@@ -659,6 +661,27 @@ impl Workbook {
             .saturating_add(self.protection.estimated_heap_bytes())
             .saturating_add(self.tables.capacity().saturating_mul(std::mem::size_of::<TableDefinition>()))
             .saturating_add(self.tables.iter().map(|table| table.name.capacity()).sum::<usize>())
+            .saturating_add(self.conditional_formats.rules.capacity().saturating_mul(std::mem::size_of::<crate::conditional_formatting::ConditionalRule>()))
+            .saturating_add(self.conditional_formats.rules.iter().map(|rule| match &rule.condition {
+                crate::conditional_formatting::ConditionalCondition::Text { pattern, .. } => pattern.capacity(),
+                _ => 0,
+            }).sum::<usize>())
+    }
+
+
+    pub fn conditional_format_rules(&self) -> &[crate::conditional_formatting::ConditionalRule] {
+        &self.conditional_formats.rules
+    }
+
+    pub fn add_conditional_format_rule(
+        &mut self,
+        rule: crate::conditional_formatting::ConditionalRule,
+    ) -> Result<u64, crate::conditional_formatting::ConditionalError> {
+        self.conditional_formats.add(rule)
+    }
+
+    pub fn remove_conditional_format_rule(&mut self, id: u64) -> bool {
+        self.conditional_formats.remove(id)
     }
 
     pub fn table_definitions(&self) -> &[TableDefinition] { &self.tables }
@@ -917,6 +940,11 @@ impl Workbook {
         }
         if workbook.sheets.len() > MAX_WORKSHEETS { return Err(WorkbookError::TooLarge); }
         workbook.protection.validate(workbook.sheets.len()).map_err(|error| WorkbookError::InvalidData(format!("workbook protection metadata is invalid: {error}")))?;
+        workbook.conditional_formats.validate_all()
+            .map_err(|error| WorkbookError::InvalidData(format!("conditional-format metadata is invalid: {error}")))?;
+        if workbook.conditional_formats.rules.iter().any(|rule| rule.range.last_row > 1_000_000 || rule.range.last_column > 16_384) {
+            return Err(WorkbookError::InvalidData("conditional-format range exceeds worksheet bounds".into()));
+        }
         if workbook.tables.len() > MAX_TABLE_DEFINITIONS {
             return Err(WorkbookError::TooLarge);
         }
@@ -2250,6 +2278,47 @@ mod tests {
         workbook.save_atomic(&path).unwrap();
         let loaded = Workbook::load(&path).unwrap();
         assert_eq!(loaded, workbook);
+    }
+
+    #[test]
+    fn conditional_format_rules_persist_validate_and_evaluate_after_reopen() {
+        use crate::conditional_formatting::*;
+        let mut workbook = Workbook::default();
+        workbook.add_conditional_format_rule(ConditionalRule {
+            id: 0,
+            range: CellRange { first_row: 1, last_row: 25, first_column: 1, last_column: 4 },
+            condition: ConditionalCondition::Numeric { operator: NumericOperator::GreaterOrEqual, first: 10.0, second: 10.0 },
+            style: CellStyleOverlay { fill_color: Some("#D1FAE5".into()), text_color: Some("#065F46".into()), bold: Some(true), ..Default::default() },
+            priority: 1, stop_if_true: false, enabled: true,
+        }).unwrap();
+        let decoded = Workbook::decode(&workbook.encode().unwrap()).unwrap();
+        assert_eq!(decoded.conditional_format_rules().len(), 1);
+        let style = decoded.conditional_formats.evaluate(
+            CellCoord { row: 3, column: 2 },
+            &CellInput::Number(12.0),
+            Some(&CellValue::Number(12.0)),
+            &ConditionalContext::default(),
+        );
+        assert_eq!(style.fill_color.as_deref(), Some("#D1FAE5"));
+        assert_eq!(style.bold, Some(true));
+    }
+
+    #[test]
+    fn conditional_format_metadata_rejects_duplicate_ids_and_invalid_ranges() {
+        use crate::conditional_formatting::*;
+        let mut workbook = Workbook::default();
+        let rule = ConditionalRule {
+            id: 4,
+            range: CellRange { first_row: 1, last_row: 2, first_column: 1, last_column: 2 },
+            condition: ConditionalCondition::Blank { is_blank: true },
+            style: CellStyleOverlay { fill_color: Some("#FFFF00".into()), ..Default::default() },
+            priority: 1, stop_if_true: false, enabled: true,
+        };
+        workbook.add_conditional_format_rule(rule.clone()).unwrap();
+        let mut value: serde_json::Value = serde_json::from_slice(&workbook.encode().unwrap()).unwrap();
+        value["conditional_formats"]["rules"][0]["range"]["last_row"] = serde_json::json!(0);
+        assert!(matches!(Workbook::decode(&serde_json::to_vec(&value).unwrap()), Err(WorkbookError::InvalidData(_))));
+        assert_eq!(workbook.add_conditional_format_rule(rule), Err(ConditionalError::DuplicateId));
     }
 
     #[test]

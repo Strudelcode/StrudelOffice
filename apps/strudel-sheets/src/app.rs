@@ -11,6 +11,9 @@ struct CellEdit {
     after: CellInput,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConditionalEditorKind { GreaterOrEqual, LessThan, Equal, TextContains, Blank }
+
 pub struct SheetsApp {
     workbook: Workbook,
     current_path: Option<PathBuf>,
@@ -71,6 +74,16 @@ pub struct SheetsApp {
     table_status: String,
     table_name_edit: String,
     table_selected_name: String,
+    conditional_open: bool,
+    conditional_kind: ConditionalEditorKind,
+    conditional_start: String,
+    conditional_end: String,
+    conditional_threshold: String,
+    conditional_pattern: String,
+    conditional_fill: String,
+    conditional_bold: bool,
+    conditional_status: String,
+    conditional_selected_rule: Option<u64>,
     audit_open: bool,
     audit_options: crate::audit::AuditOptions,
     audit_report: Option<crate::audit::AuditReport>,
@@ -179,6 +192,16 @@ impl SheetsApp {
             table_status: "Choose a range and build a table view.".into(),
             table_name_edit: "Table1".into(),
             table_selected_name: String::new(),
+            conditional_open: false,
+            conditional_kind: ConditionalEditorKind::GreaterOrEqual,
+            conditional_start: "A1".into(),
+            conditional_end: "D40".into(),
+            conditional_threshold: "0".into(),
+            conditional_pattern: String::new(),
+            conditional_fill: "#D1FAE5".into(),
+            conditional_bold: false,
+            conditional_status: "Rules are stored in the workbook and applied to visible cells.".into(),
+            conditional_selected_rule: None,
             audit_open: false,
             audit_options: crate::audit::AuditOptions::default(),
             audit_report: None,
@@ -279,6 +302,76 @@ impl SheetsApp {
 
 
 
+
+    fn add_conditional_rule(&mut self) {
+        use crate::conditional_formatting::*;
+        let Some((first_row, first_column)) = parse_cell_address(&self.conditional_start) else {
+            self.conditional_status = "Invalid start cell address.".into(); return;
+        };
+        let Some((last_row, last_column)) = parse_cell_address(&self.conditional_end) else {
+            self.conditional_status = "Invalid end cell address.".into(); return;
+        };
+        let range = CellRange {
+            first_row: first_row.min(last_row), last_row: first_row.max(last_row),
+            first_column: first_column.min(last_column), last_column: first_column.max(last_column),
+        };
+        let condition = match self.conditional_kind {
+            ConditionalEditorKind::GreaterOrEqual | ConditionalEditorKind::LessThan | ConditionalEditorKind::Equal => {
+                let Ok(number) = self.conditional_threshold.trim().parse::<f64>() else {
+                    self.conditional_status = "Enter a valid finite number for the condition.".into(); return;
+                };
+                if !number.is_finite() { self.conditional_status = "Condition number must be finite.".into(); return; }
+                let operator = match self.conditional_kind {
+                    ConditionalEditorKind::GreaterOrEqual => NumericOperator::GreaterOrEqual,
+                    ConditionalEditorKind::LessThan => NumericOperator::Less,
+                    _ => NumericOperator::Equal,
+                };
+                ConditionalCondition::Numeric { operator, first: number, second: number }
+            }
+            ConditionalEditorKind::TextContains => {
+                if self.conditional_pattern.len() > 4096 || self.conditional_pattern.is_empty() {
+                    self.conditional_status = "Enter text to match (up to 4096 bytes).".into(); return;
+                }
+                ConditionalCondition::Text { operator: TextOperator::Contains, pattern: self.conditional_pattern.clone(), case_sensitive: false }
+            }
+            ConditionalEditorKind::Blank => ConditionalCondition::Blank { is_blank: true },
+        };
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::ManageProtection, &[]) {
+            self.conditional_status = self.status.clone(); return;
+        }
+        let rule = ConditionalRule {
+            id: 0, range, condition,
+            style: CellStyleOverlay {
+                text_color: None,
+                fill_color: Some(self.conditional_fill.clone()),
+                bold: Some(self.conditional_bold),
+                italic: None, underline: None,
+            },
+            priority: (self.workbook.conditional_format_rules().len() + 1).min(u16::MAX as usize) as u16,
+            stop_if_true: false, enabled: true,
+        };
+        match self.workbook.add_conditional_format_rule(rule) {
+            Ok(id) => {
+                self.conditional_selected_rule = Some(id);
+                self.dirty = true;
+                self.conditional_status = format!("Conditional rule #{id} added and saved with this workbook.");
+            }
+            Err(error) => self.conditional_status = error.to_string(),
+        }
+    }
+
+    fn remove_conditional_rule(&mut self, id: u64) {
+        if !self.authorize_cells_action(self.workbook.active_sheet, crate::workbook_protection::WorkbookAction::ManageProtection, &[]) {
+            self.conditional_status = self.status.clone(); return;
+        }
+        if self.workbook.remove_conditional_format_rule(id) {
+            self.dirty = true;
+            self.conditional_status = format!("Conditional rule #{id} removed.");
+            if self.conditional_selected_rule == Some(id) { self.conditional_selected_rule = None; }
+        } else {
+            self.conditional_status = "Conditional rule no longer exists.".into();
+        }
+    }
 
     fn save_table_definition(&mut self) {
         let definition = crate::workbook::TableDefinition {
@@ -972,6 +1065,7 @@ impl eframe::App for SheetsApp {
                 if ui.button("Chart builder").clicked() { self.chart_open = true; }
                 if ui.button("Data tools").clicked() { self.data_tools_open = true; }
                 if ui.button("Table view").clicked() { self.table_open = true; self.build_table_view(); }
+                if ui.button("Conditional formatting").clicked() { self.conditional_open = true; }
                 if ui.button("Audit").clicked() { self.audit_open = true; }
                 if ui.button("Validation").clicked() { self.validation_open = true; }
                 if ui.button("Protection").clicked() { self.protection_open = true; }
@@ -1149,7 +1243,19 @@ impl eframe::App for SheetsApp {
                             if self.workbook.active_sheet().is_column_hidden(column) { continue; }
                             let mut value = self.input_text(row, column);
                             let address = cell_address(row, column);
-                            let format = self.workbook.active_sheet().format(&address).unwrap_or_default();
+                            let mut format = self.workbook.active_sheet().format(&address).unwrap_or_default();
+                            let coordinate = crate::workbook::CellCoord { row, column };
+                            let input = self.workbook.active_sheet().input(&address).unwrap_or(CellInput::Blank);
+                            let calculated = self.workbook.active_sheet().value(&address).ok();
+                            let overlay = self.workbook.conditional_formats.evaluate(
+                                coordinate, &input, calculated.as_ref(),
+                                &crate::conditional_formatting::ConditionalContext::default(),
+                            );
+                            if overlay.text_color.is_some() { format.text_color = overlay.text_color; }
+                            if overlay.fill_color.is_some() { format.fill_color = overlay.fill_color; }
+                            if overlay.bold == Some(true) { format.bold = true; }
+                            if overlay.italic == Some(true) { format.italic = true; }
+                            if overlay.underline == Some(true) { format.underline = true; }
                             let mut editor = egui::TextEdit::singleline(&mut value);
                             if let Some(color) = format.text_color.as_deref() { editor = editor.text_color(parse_hex_color(color).unwrap_or(egui::Color32::DARK_GRAY)); }
                             if let Some(color) = format.fill_color.as_deref() { editor = editor.background_color(parse_hex_color(color).unwrap_or(egui::Color32::WHITE)); }
@@ -1370,6 +1476,80 @@ impl eframe::App for SheetsApp {
             self.data_tools_open = data_tools_open;
         }
 
+
+        if self.conditional_open {
+            let mut open = self.conditional_open;
+            egui::Window::new("Conditional formatting")
+                .open(&mut open)
+                .default_width(760.0)
+                .resizable(true)
+                .show(ctx, |ui| {
+                    ui.label("Rules are evaluated in priority order and change cell appearance without modifying source values.");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Range");
+                        ui.add_sized([85.0, 24.0], egui::TextEdit::singleline(&mut self.conditional_start));
+                        ui.label("to");
+                        ui.add_sized([85.0, 24.0], egui::TextEdit::singleline(&mut self.conditional_end));
+                        ui.label("Condition");
+                        egui::ComboBox::from_id_salt("conditional_rule_kind")
+                            .selected_text(match self.conditional_kind {
+                                ConditionalEditorKind::GreaterOrEqual => "Number ≥",
+                                ConditionalEditorKind::LessThan => "Number <",
+                                ConditionalEditorKind::Equal => "Number =",
+                                ConditionalEditorKind::TextContains => "Text contains",
+                                ConditionalEditorKind::Blank => "Is blank",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.conditional_kind, ConditionalEditorKind::GreaterOrEqual, "Number ≥");
+                                ui.selectable_value(&mut self.conditional_kind, ConditionalEditorKind::LessThan, "Number <");
+                                ui.selectable_value(&mut self.conditional_kind, ConditionalEditorKind::Equal, "Number =");
+                                ui.selectable_value(&mut self.conditional_kind, ConditionalEditorKind::TextContains, "Text contains");
+                                ui.selectable_value(&mut self.conditional_kind, ConditionalEditorKind::Blank, "Is blank");
+                            });
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        match self.conditional_kind {
+                            ConditionalEditorKind::GreaterOrEqual | ConditionalEditorKind::LessThan | ConditionalEditorKind::Equal => {
+                                ui.label("Value");
+                                ui.add_sized([90.0, 24.0], egui::TextEdit::singleline(&mut self.conditional_threshold));
+                            }
+                            ConditionalEditorKind::TextContains => {
+                                ui.label("Text");
+                                ui.add_sized([160.0, 24.0], egui::TextEdit::singleline(&mut self.conditional_pattern));
+                            }
+                            ConditionalEditorKind::Blank => { ui.label("Matches empty cells"); }
+                        }
+                        ui.label("Fill");
+                        ui.add_sized([90.0, 24.0], egui::TextEdit::singleline(&mut self.conditional_fill));
+                        ui.checkbox(&mut self.conditional_bold, "Bold");
+                        if ui.button("Add rule").clicked() { self.add_conditional_rule(); }
+                    });
+                    ui.separator();
+                    ui.label(format!("{} saved rule(s)", self.workbook.conditional_format_rules().len()));
+                    let rules = self.workbook.conditional_format_rules().to_vec();
+                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                        for rule in rules {
+                            ui.horizontal_wrapped(|ui| {
+                                let range = format!("{}{}:{}{}", column_name(rule.range.first_column), rule.range.first_row, column_name(rule.range.last_column), rule.range.last_row);
+                                ui.label(format!("#{}/P{} · {}", rule.id, rule.priority, range));
+                                ui.label(match &rule.condition {
+                                    crate::conditional_formatting::ConditionalCondition::Numeric { operator, first, .. } => format!("{operator:?} {first}"),
+                                    crate::conditional_formatting::ConditionalCondition::Text { pattern, .. } => format!("Contains “{pattern}”"),
+                                    crate::conditional_formatting::ConditionalCondition::Blank { is_blank: true } => "Is blank".into(),
+                                    crate::conditional_formatting::ConditionalCondition::Blank { is_blank: false } => "Is not blank".into(),
+                                    crate::conditional_formatting::ConditionalCondition::Duplicate => "Duplicate".into(),
+                                    crate::conditional_formatting::ConditionalCondition::TopPercent { percent, highest } => format!("{} {percent}%", if *highest { "Top" } else { "Bottom" }),
+                                });
+                                if let Some(fill) = &rule.style.fill_color { ui.colored_label(parse_hex_color(fill).unwrap_or(egui::Color32::WHITE), fill); }
+                                if ui.button("Remove").clicked() { self.remove_conditional_rule(rule.id); }
+                            });
+                        }
+                    });
+                    ui.label(egui::RichText::new(&self.conditional_status).weak());
+                    ui.label(egui::RichText::new("Rules are workbook-persisted. Duplicate and top/bottom-percent rules are supported by the model but are not yet exposed in this editor.").weak().small());
+                });
+            self.conditional_open = open;
+        }
 
         if self.table_open {
             let mut table_open = self.table_open;

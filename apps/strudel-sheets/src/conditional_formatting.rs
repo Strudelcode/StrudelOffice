@@ -1,28 +1,29 @@
+use serde::{Deserialize, Serialize};
 //! Ordered conditional-format rules evaluated without mutating workbook cells.
 use crate::workbook::{CellCoord,CellInput,CellValue};
 pub const MAX_CONDITIONAL_RULES:usize=256;
 pub const MAX_CONDITIONAL_RANGE_CELLS:usize=250_000;
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]pub enum NumericOperator{Equal,NotEqual,Less,LessOrEqual,Greater,GreaterOrEqual,Between,Outside}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]pub enum TextOperator{Contains,NotContains,StartsWith,EndsWith,Equals}
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]pub enum ColorScale{TwoColor,ThreeColor}
-#[derive(Debug,Clone,PartialEq,Eq)]pub struct CellStyleOverlay{pub text_color:Option<String>,pub fill_color:Option<String>,pub bold:Option<bool>,pub italic:Option<bool>,pub underline:Option<bool>}
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]#[serde(rename_all="snake_case")]pub enum NumericOperator{Equal,NotEqual,Less,LessOrEqual,Greater,GreaterOrEqual,Between,Outside}
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]#[serde(rename_all="snake_case")]pub enum TextOperator{Contains,NotContains,StartsWith,EndsWith,Equals}
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]#[serde(rename_all="snake_case")]pub enum ColorScale{TwoColor,ThreeColor}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize,Default)]#[serde(default)]pub struct CellStyleOverlay{pub text_color:Option<String>,pub fill_color:Option<String>,pub bold:Option<bool>,pub italic:Option<bool>,pub underline:Option<bool>}
 impl CellStyleOverlay{
  pub fn validate(&self)->Result<(),ConditionalError>{for color in [&self.text_color,&self.fill_color].into_iter().flatten(){if color.len()!=7||!color.starts_with('#')||!color[1..].bytes().all(|byte|byte.is_ascii_hexdigit()){return Err(ConditionalError::InvalidColor);}}Ok(())}
  fn merge(&mut self,other:&Self){if other.text_color.is_some(){self.text_color.clone_from(&other.text_color);}if other.fill_color.is_some(){self.fill_color.clone_from(&other.fill_color);}if other.bold.is_some(){self.bold=other.bold;}if other.italic.is_some(){self.italic=other.italic;}if other.underline.is_some(){self.underline=other.underline;}}
 }
-#[derive(Debug,Clone,PartialEq,Eq)]pub struct CellRange{pub first_row:u32,pub last_row:u32,pub first_column:u32,pub last_column:u32}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]pub struct CellRange{pub first_row:u32,pub last_row:u32,pub first_column:u32,pub last_column:u32}
 impl CellRange{
  pub fn validate(&self)->Result<(),ConditionalError>{if self.first_row==0||self.first_column==0||self.last_row<self.first_row||self.last_column<self.first_column||self.last_row>1_000_000||self.last_column>16_384{return Err(ConditionalError::InvalidRange);}let cells=(self.last_row-self.first_row+1) as usize*(self.last_column-self.first_column+1) as usize;if cells>MAX_CONDITIONAL_RANGE_CELLS{Err(ConditionalError::ResourceLimit)}else{Ok(())}}
  pub fn contains(&self,coordinate:CellCoord)->bool{coordinate.row>=self.first_row&&coordinate.row<=self.last_row&&coordinate.column>=self.first_column&&coordinate.column<=self.last_column}
 }
-#[derive(Debug,Clone,PartialEq)]pub enum ConditionalCondition{
+#[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]#[serde(tag="kind",rename_all="snake_case")]pub enum ConditionalCondition{
  Numeric{operator:NumericOperator,first:f64,second:f64},
  Text{operator:TextOperator,pattern:String,case_sensitive:bool},
  Blank{is_blank:bool},
  Duplicate,
  TopPercent{percent:u8,highest:bool},
 }
-#[derive(Debug,Clone,PartialEq)]pub struct ConditionalRule{pub id:u64,pub range:CellRange,pub condition:ConditionalCondition,pub style:CellStyleOverlay,pub priority:u16,pub stop_if_true:bool,pub enabled:bool}
+#[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]pub struct ConditionalRule{pub id:u64,pub range:CellRange,pub condition:ConditionalCondition,pub style:CellStyleOverlay,pub priority:u16,pub stop_if_true:bool,pub enabled:bool}
 #[derive(Debug,Clone,PartialEq,Eq)]pub enum ConditionalError{InvalidRange,InvalidColor,InvalidCondition,ResourceLimit,DuplicateId}
 impl std::fmt::Display for ConditionalError{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::InvalidRange=>"conditional-format range is invalid",Self::InvalidColor=>"conditional-format color must be #RRGGBB",Self::InvalidCondition=>"conditional-format condition is invalid",Self::ResourceLimit=>"conditional-format rules exceed configured limits",Self::DuplicateId=>"conditional-format rule ID already exists"})}}
 impl std::error::Error for ConditionalError{}
@@ -33,7 +34,7 @@ impl ConditionalRule{
   ConditionalCondition::TopPercent{percent,..}=>if !(1..=100).contains(percent){return Err(ConditionalError::InvalidCondition);},_=>{}
  }Ok(())}
 }
-#[derive(Debug,Clone,PartialEq,Default)]pub struct ConditionalFormatSet{pub rules:Vec<ConditionalRule>,next_id:u64}
+#[derive(Debug,Clone,PartialEq,Default,Serialize,Deserialize)]pub struct ConditionalFormatSet{pub rules:Vec<ConditionalRule>,#[serde(default)]next_id:u64}
 #[derive(Debug,Clone,PartialEq,Default)]pub struct ConditionalContext{pub duplicate_values:Vec<String>,pub numeric_rank:Option<(usize,usize)>}
 impl ConditionalFormatSet{
  pub fn add(&mut self,mut rule:ConditionalRule)->Result<u64,ConditionalError>{if self.rules.len()>=MAX_CONDITIONAL_RULES{return Err(ConditionalError::ResourceLimit);}rule.validate()?;if rule.id==0{self.next_id=self.next_id.checked_add(1).ok_or(ConditionalError::ResourceLimit)?;rule.id=self.next_id;}if self.rules.iter().any(|existing|existing.id==rule.id){return Err(ConditionalError::DuplicateId);}self.next_id=self.next_id.max(rule.id);let id=rule.id;self.rules.push(rule);self.rules.sort_by_key(|item|item.priority);Ok(id)}
@@ -45,7 +46,7 @@ impl ConditionalFormatSet{
    if condition_matches(&rule.condition,input,value,context){result.merge(&rule.style);if rule.stop_if_true{break;}}
   }result
  }
- pub fn validate_all(&self)->Result<(),ConditionalError>{if self.rules.len()>MAX_CONDITIONAL_RULES{return Err(ConditionalError::ResourceLimit);}let mut ids=Vec::new();for rule in &self.rules{rule.validate()?;if ids.contains(&rule.id){return Err(ConditionalError::DuplicateId);}ids.push(rule.id);}Ok(())}
+ pub fn validate_all(&self)->Result<(),ConditionalError>{if self.rules.len()>MAX_CONDITIONAL_RULES{return Err(ConditionalError::ResourceLimit);}let mut ids=std::collections::HashSet::new();for rule in &self.rules{rule.validate()?;if rule.id==0||!ids.insert(rule.id){return Err(ConditionalError::DuplicateId);}}Ok(())}
 }
 fn text_of(input:&CellInput,value:Option<&CellValue>)->Option<String>{match input{CellInput::Text(text)=>Some(text.clone()),CellInput::Number(number)=>Some(number.to_string()),CellInput::Formula(_)=>match value?{CellValue::Text(text)=>Some(text.clone()),CellValue::Number(number)=>Some(number.to_string())},CellInput::Blank=>None}}
 fn number_of(input:&CellInput,value:Option<&CellValue>)->Option<f64>{match input{CellInput::Number(number)=>Some(*number),CellInput::Formula(_)=>match value?{CellValue::Number(number)=>Some(*number),CellValue::Text(_)=>None},_=>None}}
