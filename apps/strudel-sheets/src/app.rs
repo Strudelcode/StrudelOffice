@@ -101,9 +101,8 @@ impl SheetsApp {
             .unwrap_or_else(|_| (Workbook::default(), false));
         // A newly created local workbook gets a one-time owner identity. Existing
         // workbooks retain their saved owner/grants; this is not an account system.
-        if workbook.protection.grants().next().is_none() {
-            let _ = workbook.protection.bootstrap_owner("local-owner");
-        }
+        let owner_added = workbook.protection.grants().next().is_none();
+        if owner_added { let _ = workbook.protection.bootstrap_owner("local-owner"); }
         let interval_ms = u64::from(report.settings.autosave_interval_seconds.clamp(15, 3600)) * 1000;
         let autosave = office_ui::autosave::AutosaveScheduler::new(
             office_ui::autosave::AutosavePolicy {
@@ -124,7 +123,7 @@ impl SheetsApp {
             name_box: "A1".into(),
             sheet_name_edit: "Sheet1".into(),
             sheet_name_edit_index: 0,
-            dirty: recovered,
+            dirty: recovered || owner_added,
             status: if recovered { "Recovered an unsaved workbook".into() } else { "Ready · Stored locally".into() },
             autosave,
             recovery,
@@ -575,7 +574,7 @@ impl SheetsApp {
         match self.workbook.save_atomic(&path) {
             Ok(()) => {
                 self.current_path = Some(path.clone());
-                self.dirty = false;
+                self.dirty = owner_added;
                 self.autosave.mark_clean();
                 self.autosave_seen_dirty = false;
                 let _ = self.recovery.remove_document("sheets-active");
@@ -595,6 +594,8 @@ impl SheetsApp {
         match Workbook::load(&path) {
             Ok(workbook) => {
                 self.workbook = workbook;
+                let owner_added = self.workbook.protection.grants().next().is_none();
+                if owner_added { let _ = self.workbook.protection.bootstrap_owner("local-owner"); }
                 self.undo.clear();
                 self.redo.clear();
                 self.current_path = Some(path.clone());
@@ -605,7 +606,7 @@ impl SheetsApp {
                 self.name_box = "A1".into();
                 self.sheet_name_edit_index = self.workbook.active_sheet;
                 self.sheet_name_edit = self.workbook.active_sheet().name.clone();
-                self.dirty = false;
+                self.dirty = owner_added;
                 self.autosave.mark_clean();
                 self.autosave_seen_dirty = false;
                 self.last_recovery_fingerprint = None;
@@ -625,6 +626,8 @@ impl SheetsApp {
         match Workbook::load(&path) {
             Ok(workbook) => {
                 self.workbook = workbook;
+                let owner_added = self.workbook.protection.grants().next().is_none();
+                if owner_added { let _ = self.workbook.protection.bootstrap_owner("local-owner"); }
                 self.undo.clear();
                 self.redo.clear();
                 self.current_path = Some(path.clone());
