@@ -1,0 +1,8 @@
+{
+  "name": "StrudelOffice",
+  "siteId": "7c1e5a52-3b6d-4f0e-9a4c-5f8b2d1e6a90",
+  "previewUrl": "https://strudeloffice-2lqdr6-preview.freebuff.site",
+  "previewEnvironment": "preview",
+  "manifest": "freebuff-site.json",
+  "note": "Nur die Vorschau wird veröffentlicht. Produktion bleibt unveröffentlicht, bis der Nutzer sie freigibt."
+}

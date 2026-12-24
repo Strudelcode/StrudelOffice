@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StrudelOffice – Writer, Calc, Slides</title>
+  <meta name="description" content="StrudelOffice: Ihre Büro-Suite im Browser – Writer, Calc und Slides, gebaut mit Rust und WebAssembly.">
+  <meta name="theme-color" content="#2b579a">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <div class="boot">
+      <img src="assets/logo.svg" alt="">
+      <div class="boot-text">StrudelOffice wird geladen …</div>
+    </div>
+  </div>
+  <input type="file" id="file-input" class="hidden-file" tabindex="-1" aria-hidden="true" accept=".json,.strudel,.docx,.xlsx,.pptx,.doc,.xls,.ppt,application/json">
+  <input type="file" id="image-input" class="hidden-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp">
+  <div id="modal-root"></div>
+  <div id="present-root"></div>
+  <div id="print-root"></div>
+  <div id="ctx-menu" class="ctx-menu" hidden></div>
+  <div id="ribbon-more" class="ribbon-more" hidden><div id="ribbon-more-body"></div></div>
+  <noscript>StrudelOffice benötigt JavaScript und WebAssembly, um zu starten.</noscript>
+  <script src="pkg/build-info.js"></script>
+  <script type="module">
+    import init from './pkg/strudel_web.js';
+    init().catch((err) => {
+      const app = document.getElementById('app');
+      app.innerHTML = '<div class="boot"><div class="boot-text"><b>StrudelOffice konnte nicht starten.</b><br><span id="boot-err"></span></div></div>';
+      document.getElementById('boot-err').textContent = String(err);
+      console.error(err);
+    });
+  </script>
+</body>
+</html>
