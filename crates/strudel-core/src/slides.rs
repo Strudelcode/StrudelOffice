@@ -680,7 +680,7 @@ impl Default for Presentation {
         let mut p = Self {
             format: slides_format_id(),
             version: slides_version_id(),
-            title: "Präsentation1".to_string(),
+            title: crate::i18n::t("Präsentation1"),
             theme: default_theme_id(),
             width: SLIDE_W,
             height: SLIDE_H,
@@ -745,12 +745,12 @@ impl Presentation {
         let mut out = Vec::new();
         match layout {
             SlideLayout::Title => {
-                out.push(self.text_object(&t, 80.0, 150.0, 800.0, 120.0, "Präsentationstitel", true, 44.0, Align::Center, VAlign::Bottom));
-                out.push(self.text_object(&t, 80.0, 290.0, 800.0, 60.0, "Untertitel", false, 24.0, Align::Center, VAlign::Top));
+                out.push(self.text_object(&t, 80.0, 150.0, 800.0, 120.0, &crate::i18n::t("Präsentationstitel"), true, 44.0, Align::Center, VAlign::Bottom));
+                out.push(self.text_object(&t, 80.0, 290.0, 800.0, 60.0, &crate::i18n::t("Untertitel"), false, 24.0, Align::Center, VAlign::Top));
             }
             SlideLayout::TitleContent => {
-                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, "Titel hinzufügen", true, 36.0, Align::Left, VAlign::Bottom));
-                out.push(self.text_object(&t, 60.0, 140.0, 840.0, 340.0, "Text hinzufügen", false, 22.0, Align::Left, VAlign::Top));
+                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, &crate::i18n::t("Titel hinzufügen"), true, 36.0, Align::Left, VAlign::Bottom));
+                out.push(self.text_object(&t, 60.0, 140.0, 840.0, 340.0, &crate::i18n::t("Text hinzufügen"), false, 22.0, Align::Left, VAlign::Top));
             }
             SlideLayout::TitleOnly => {
                 out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, "Titel hinzufügen", true, 36.0, Align::Left, VAlign::Bottom));

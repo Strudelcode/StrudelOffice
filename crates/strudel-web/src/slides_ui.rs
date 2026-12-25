@@ -1290,10 +1290,12 @@ fn master_change(app: &mut App, field: &str, value: &str, record_undo: bool, liv
 fn status_bar(st: &SlidesState) -> String {
     let z = (st.zoom * 100.0).round() as i32;
     format!(
-        r##"<div class="statusbar"><div class="sb-left"><span id="sb-slides-left" class="sb-item">Folie 1 von 1</span></div><div class="sb-spacer"></div><div class="sb-right"><button class="sb-btn active" data-action="slides:view:normal" title="Normale Ansicht">Normal</button><button class="sb-btn {act_notes}" data-action="slides:notes" title="Notizbereich ein-/ausblenden">Notizen</button><button class="sb-btn" data-action="slides:present:start" title="Präsentation starten (F5)">Präsentation</button><span class="sb-sep"></span><button class="sb-btn {act_props}" data-action="slides:sidebar" title="Rechte Seitenleiste ein-/ausklappen">Seitenleiste</button><span class="sb-sep"></span><button class="sb-btn" data-action="slides:zoom-out" title="Verkleinern">−</button><input type="range" id="sb-zoom" class="sb-zoom" data-field="sb-zoom" min="50" max="200" step="10" value="{z}" title="Zoom in Prozent (100 % = an das Fenster angepasst)" aria-label="Zoom"><button class="sb-btn" data-action="slides:zoom-in" title="Vergrößern">+</button><span id="sb-zoom-val" class="sb-item sb-zoomval">{z} %</span><span class="sb-sep"></span><span id="sb-slides-design" class="sb-item">Design: Strudel Blau</span><span class="sb-sep"></span><span class="sb-item">Deutsch (Deutschland)</span></div></div>"##,
+        r##"<div class="statusbar"><div class="sb-left"><span id="sb-slides-left" class="sb-item">Folie 1 von 1</span></div><div class="sb-spacer"></div><div class="sb-right"><button class="sb-btn active" data-action="slides:view:normal" title="Normale Ansicht">Normal</button><button class="sb-btn {act_notes}" data-action="slides:notes" title="Notizbereich ein-/ausblenden">Notizen</button><button class="sb-btn" data-action="slides:present:start" title="Präsentation starten (F5)">Präsentation</button><span class="sb-sep"></span><button class="sb-btn {act_props}" data-action="slides:sidebar" title="Rechte Seitenleiste ein-/ausklappen">Seitenleiste</button><span class="sb-sep"></span><button class="sb-btn" data-action="slides:zoom-out" title="Verkleinern">−</button><input type="range" id="sb-zoom" class="sb-zoom" data-field="sb-zoom" min="50" max="200" step="10" value="{z}" title="Zoom in Prozent (100 % = an das Fenster angepasst)" aria-label="Zoom"><button class="sb-btn" data-action="slides:zoom-in" title="Vergrößern">+</button><span id="sb-zoom-val" class="sb-item sb-zoomval">{z} %</span><span class="sb-sep"></span><span id="sb-slides-design" class="sb-item">Design: {theme}</span><span class="sb-sep"></span><span class="sb-item">{lang_label}</span></div></div>"##,
         act_notes = if st.show_notes { "active" } else { "" },
         act_props = if st.props_open { "active" } else { "" },
         z = z,
+        theme = dom::esc(st.pres.theme().name),
+        lang_label = crate::i18n::proofing_label(),
     )
 }
 
@@ -1312,7 +1314,7 @@ pub fn render(app: &mut App) {
         (format!("<div class=\"ribbon-body\">{}</div>", ribbon_panel(&app.slides)), main_html(app))
     };
     dom::root().set_class_name("view-slides");
-    dom::root().set_inner_html(&format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>{body}"));
+    dom::set_root_html(&format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>{body}"));
     crate::fit_ribbon();
     refresh_all(app);
 }
@@ -1390,7 +1392,8 @@ fn refresh_canvas(app: &mut App) {
         if let Some(ta) = dom::el_by_id::<HtmlTextAreaElement>("sl-textedit") {
             let _ = ta.focus();
             let v = ta.value();
-            if v == "Titel hinzufügen" || v == "Text hinzufügen" || v == "Präsentationstitel" || v == "Untertitel" {
+            let placeholders = ["Titel hinzufügen", "Text hinzufügen", "Präsentationstitel", "Untertitel"];
+            if placeholders.iter().any(|p| v == *p || v == crate::i18n::tr(p)) {
                 ta.select();
             } else {
                 let len = v.encode_utf16().count() as u32;
@@ -2264,12 +2267,12 @@ pub fn render_present(app: &App) {
             } else {
                 esc(slide.notes.trim()).replace('\n', "<br>")
             };
-            format!("<div class=\"sl-present-notes\" data-action=\"slides:present:noop\"><b>Notizen</b><span>{text}</span></div>")
+            format!("<div class=\"sl-present-notes\" data-action=\"slides:present:noop\"><b>Notizen</b><span data-i18n=\"off\">{text}</span></div>")
         } else {
             String::new()
         };
         format!(
-            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\">Folie {} / {}{anim} · N = Notizen · Esc beendet · ← → blättern</div></div>",
+            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\">Folie {} / {} · N = Notizen{anim} · Esc beendet · ← → blättern</div></div>",
             st.present_index + 1,
             len,
             anim = if slide.animations.is_empty() { String::new() } else { format!(" · Animation {} von {}", st.present_step.min(slide.animations.len()), slide.animations.len()) },

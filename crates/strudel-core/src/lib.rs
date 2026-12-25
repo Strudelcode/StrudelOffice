@@ -6,6 +6,7 @@
 
 pub mod calc;
 pub mod docx;
+pub mod i18n;
 pub mod ooxml;
 pub mod pptx;
 pub mod roundtrip;

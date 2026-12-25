@@ -574,20 +574,21 @@ pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
 
 /// Zwei Beispielzeilen für die Empfängerliste beim ersten Öffnen.
 pub fn recipient_samples() -> Vec<Recipient> {
+    let t = crate::i18n::t;
     vec![
         Recipient {
-            name: "Erika Mustermann".into(),
-            street: "Hauptstraße 1".into(),
-            plz: "10115".into(),
-            city: "Berlin".into(),
-            salutation: "Frau".into(),
+            name: t("Erika Mustermann"),
+            street: t("Hauptstraße 1"),
+            plz: t("10115"),
+            city: t("Berlin"),
+            salutation: t("Frau"),
         },
         Recipient {
-            name: "Max Beispiel".into(),
-            street: "Am Anger 7".into(),
-            plz: "20095".into(),
-            city: "Hamburg".into(),
-            salutation: "Herr".into(),
+            name: t("Max Beispiel"),
+            street: t("Am Anger 7"),
+            plz: t("20095"),
+            city: t("Hamburg"),
+            salutation: t("Herr"),
         },
     ]
 }
@@ -976,7 +977,7 @@ impl Default for Document {
         Self {
             format: writer_format_id(),
             version: WRITER_VERSION,
-            title: "Dokument1".to_string(),
+            title: crate::i18n::t("Dokument1"),
             page: PageSetup::a4(),
             font_family: default_font(),
             font_size: default_size(),
