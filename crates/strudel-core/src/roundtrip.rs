@@ -172,6 +172,14 @@ pub fn compare_docx(a: &Document, b: &Document) -> Vec<String> {
                     if !near(ra.size.unwrap_or(0.0), rb.size.unwrap_or(0.0), 0.05) {
                         d.push(format!("Absatz {i}, Stück {j}: Bildbreite {:?} -> {:?}", ra.size, rb.size));
                     }
+                    if ra.image_wrap() != rb.image_wrap() {
+                        d.push(format!("Absatz {i}, Stück {j}: Bildumbruch {} -> {}", ra.image_wrap(), rb.image_wrap()));
+                    }
+                    let (xa, ya) = ra.image_pos();
+                    let (xb, yb) = rb.image_pos();
+                    if !near(xa, xb, 0.5) || !near(ya, yb, 0.5) {
+                        d.push(format!("Absatz {i}, Stück {j}: Bildversatz ({xa}, {ya}) -> ({xb}, {yb})"));
+                    }
                 }
                 _ => d.push(format!("Absatz {i}, Stück {j}: Bild fehlt nach dem Rundlauf")),
             }
@@ -189,6 +197,15 @@ pub fn compare_docx(a: &Document, b: &Document) -> Vec<String> {
         }
         if ta.rows != tb.rows {
             d.push(format!("Tabelle {i}: Zellen weichen ab ({} -> {} Zeilen)", ta.rows.len(), tb.rows.len()));
+        }
+        if ta.merges != tb.merges {
+            d.push(format!("Tabelle {i}: verbundene Zellen {:?} -> {:?}", ta.merges, tb.merges));
+        }
+        if ta.border != tb.border {
+            d.push(format!("Tabelle {i}: Rahmen {:?} -> {:?}", ta.border, tb.border));
+        }
+        if ta.repeat_header != tb.repeat_header {
+            d.push(format!("Tabelle {i}: Kopfzeile wiederholen {} -> {}", ta.repeat_header, tb.repeat_header));
         }
     }
     d

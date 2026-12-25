@@ -5,7 +5,7 @@ use crate::dom;
 use crate::icons::icon;
 use crate::writer_ui::font_stack;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_SLIDES};
-use strudel_core::slides::{Presentation, ShapeKind, Slide, SlideLayout, SlideObject, Theme, VAlign, THEMES};
+use strudel_core::slides::{Presentation, ShapeKind, Slide, SlideLayout, SlideObject, Theme, VAlign, MASTER_BODY_RECT, MASTER_TITLE_RECT, THEMES};
 use strudel_core::writer::Align;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
@@ -73,6 +73,34 @@ pub struct SlidesState {
     pub replace_query: String,
     /// Letzter Treffer: (Folie, Objekt-Index im Folien-Array, Startzeichen).
     pub find_cur: Option<(usize, usize, usize)>,
+    /// Druckart: "slides" (eine Folie pro Seite), "handout" (Handzettel) oder "notes" (Notizen).
+    pub print_mode: String,
+    /// Folien pro Handzettel-Seite: 1, 2, 4 oder 6.
+    pub handout_per: u32,
+    /// Fenster „Folienmaster“ ist offen.
+    pub master_open: bool,
+    /// Während einer laufenden Farbwahl (Live-Eingabe) schon ein Rückgängig-Schritt vorgemerkt.
+    pub master_live: bool,
+    /// Animations-Zeitachse ist eingeblendet.
+    pub anim_panel: bool,
+    /// Animationsvorschau läuft im Bühnenbereich.
+    pub anim_playing: bool,
+    /// Zähler, damit ein alter Zeitgeber eine neue Vorschau nicht stoppt.
+    pub anim_play_id: u32,
+    /// Ziehen eines Balkens in der Zeitachse.
+    pub tl_drag: Option<TimelineDrag>,
+}
+
+#[derive(Clone)]
+pub struct TimelineDrag {
+    pub index: usize,
+    /// "move" (Verzögerung) oder "dur" (Dauer).
+    pub mode: &'static str,
+    pub start_x: f64,
+    pub orig_delay: u32,
+    pub orig_dur: u32,
+    pub px_per_ms: f64,
+    pub undo_pushed: bool,
 }
 
 impl SlidesState {
@@ -104,6 +132,14 @@ impl SlidesState {
             find_query: String::new(),
             replace_query: String::new(),
             find_cur: None,
+            print_mode: "slides".to_string(),
+            handout_per: 4,
+            master_open: false,
+            master_live: false,
+            anim_panel: false,
+            anim_playing: false,
+            anim_play_id: 0,
+            tl_drag: None,
         }
     }
 
@@ -122,6 +158,12 @@ impl SlidesState {
         st.present_animating = false;
         st.zoom = 1.0;
         st.props_open = true;
+        st.print_mode = "slides".to_string();
+        st.handout_per = 4;
+        st.anim_panel = false;
+        st.anim_playing = false;
+        st.anim_play_id = 0;
+        st.tl_drag = None;
         st
     }
 }
@@ -160,8 +202,24 @@ fn decor_html(t: &Theme) -> String {
     }
 }
 
-fn slide_background(slide: &Slide, t: &Theme) -> String {
-    slide.background.clone().unwrap_or_else(|| t.bg.to_string())
+/// Hintergrund einer Folie als CSS-Deklarationen (ohne führendes „background:“).
+/// Eigener Folienhintergrund geht vor Folienmaster, dieser vor dem Design.
+fn slide_bg_css(slide: &Slide, pres: &Presentation) -> String {
+    if let Some(c) = &slide.background {
+        return format!("background:{c};");
+    }
+    let m = &pres.master;
+    if let Some(img) = m.bg_image.as_deref() {
+        let base = m.bg_color.clone().unwrap_or_else(|| "#ffffff".to_string());
+        return format!("background-color:{base};background-image:url({img});background-size:cover;background-position:center;background-repeat:no-repeat;");
+    }
+    let bg = m.bg_color.clone().unwrap_or_else(|| pres.theme().bg.to_string());
+    format!("background:{bg};")
+}
+
+/// Hintergrundfarbe einer Folie für den Farbwähler (Master/Design als Vorgabe).
+fn slide_bg_color(slide: &Slide, pres: &Presentation) -> String {
+    slide.background.clone().or_else(|| pres.master.bg_color.clone()).unwrap_or_else(|| pres.theme().bg_color.to_string())
 }
 
 fn text_inner_html(text: &str, bullet: bool) -> String {
@@ -310,10 +368,10 @@ fn thumb_html(pres: &Presentation, index: usize, active: bool) -> String {
     let w = pres.width as f64 * THUMB_SCALE;
     let h = pres.height as f64 * THUMB_SCALE;
     format!(
-        "<div class=\"sl-thumb-wrap{}\" data-action=\"slides:slide:{index}\"><div class=\"sl-thumb-num\">{}</div><div class=\"sl-thumb\" style=\"width:{w:.2}px;height:{h:.2}px;background:{bg}\">{decor}{objects}</div></div>",
+        "<div class=\"sl-thumb-wrap{}\" data-action=\"slides:slide:{index}\"><div class=\"sl-thumb-num\">{}</div><div class=\"sl-thumb\" style=\"width:{w:.2}px;height:{h:.2}px;{bg}\">{decor}{objects}</div></div>",
         if active { " active" } else { "" },
         index + 1,
-        bg = slide_background(slide, t),
+        bg = slide_bg_css(slide, pres),
         decor = decor_html(t),
         objects = slide_objects_html(slide, THUMB_SCALE, None, false, None)
     )
@@ -330,9 +388,18 @@ fn canvas_html(st: &SlidesState) -> String {
     let s = st.canvas_scale;
     let w = pres.width as f64 * s;
     let h = pres.height as f64 * s;
+    if st.anim_playing {
+        let sched = slide.animation_schedule();
+        return format!(
+            "<div class=\"sl-canvas sl-playing\" id=\"sl-canvas\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}<div class=\"sl-play-badge\">▶ Animationsvorschau läuft</div></div>",
+            bg = slide_bg_css(slide, pres),
+            decor = decor_html(t),
+            objects = playback_objects_html(slide, s, &sched),
+        );
+    }
     let mut html = format!(
-        "<div class=\"sl-canvas\" id=\"sl-canvas\" style=\"width:{w:.1}px;height:{h:.1}px;background:{bg}\">{decor}{objects}",
-        bg = slide_background(slide, t),
+        "<div class=\"sl-canvas\" id=\"sl-canvas\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}",
+        bg = slide_bg_css(slide, pres),
         decor = decor_html(t),
         objects = slide_objects_html(slide, s, st.selected, true, st.editing)
     );
@@ -422,7 +489,7 @@ fn props_html(st: &SlidesState) -> String {
         }
     }
     html.push_str("<h3>Folie</h3>");
-    let bg = slide_background(slide, st.pres.theme());
+    let bg = slide_bg_color(slide, &st.pres);
     html.push_str(&format!(
         "<div class=\"prop-color\"><span>Hintergrund</span><input type=\"color\" id=\"sl-bg\" data-field=\"sl-bg\" value=\"{}\"></div>",
         hex_or(&bg, "#ffffff")
@@ -789,10 +856,12 @@ fn animations_panel(st: &SlidesState) -> String {
         dur_opts.push_str(&format!("<option value=\"{ms}\"{}>{label}</option>", if dur == ms { " selected" } else { "" }));
     }
     let fx = [
-        ("appear", "◉", "Erscheinen", "Objekt erscheint an seiner Stelle"),
-        ("fly-left", "→", "Von links", "Objekt fliegt von links herein"),
-        ("fly-right", "←", "Von rechts", "Objekt fliegt von rechts herein"),
-        ("fly-up", "↑", "Von unten", "Objekt fliegt von unten herein"),
+        ("fade-in", "◉", "Einblenden", "Objekt wird eingeblendet"),
+        ("fly-left", "→", "Von links", "Objekt gleitet von links herein"),
+        ("fly-right", "←", "Von rechts", "Objekt gleitet von rechts herein"),
+        ("fly-down", "↓", "Von oben", "Objekt gleitet von oben herein"),
+        ("fly-up", "↑", "Von unten", "Objekt gleitet von unten herein"),
+        ("appear", "◇", "Erscheinen", "Objekt erscheint an seiner Stelle"),
         ("fade-out", "◐", "Ausblenden", "Objekt blendet sich aus"),
         ("disappear", "✕", "Verschwinden", "Objekt verschwindet sofort"),
     ];
@@ -848,6 +917,113 @@ fn animations_panel(st: &SlidesState) -> String {
     )
 }
 
+fn fmt_secs_num(ms: u32) -> String {
+    format!("{:.1}", ms as f64 / 1000.0)
+}
+
+/// Bereich „Animation“: Zeitachse der gewählten Folie mit Objekten, Effekt,
+/// Startart, Dauer, Verzögerung, ziehbaren Balken und Abspielen/Stopp.
+fn timeline_panel_html(st: &SlidesState) -> String {
+    let idx = active_slide(st);
+    let slide = &st.pres.slides[idx];
+    let sched = slide.animation_schedule();
+    let max_end = sched.iter().map(|(s, d)| s + d).max().unwrap_or(0);
+    let span_ms = (((max_end + 999) / 1000) + 1).max(4) * 1000;
+    let mut ticks = String::new();
+    for s in 0..=(span_ms / 1000) {
+        let pct = s as f64 * 1000.0 / span_ms as f64 * 100.0;
+        ticks.push_str(&format!("<span class=\"sl-tl-tick\" style=\"left:{pct:.2}%\">{s}</span>"));
+    }
+    let mut rows = String::new();
+    for obj in &slide.objects {
+        let mut anim_indices: Vec<usize> = slide.animations.iter().enumerate().filter(|(_, a)| a.object == obj.id).map(|(i, _)| i).collect();
+        if anim_indices.is_empty() {
+            let mut opts = String::from("<option value=\"\">Keine Animation</option>");
+            for (id, label) in strudel_core::slides::ANIM_EFFECTS {
+                opts.push_str(&format!("<option value=\"{id}\">{label}</option>"));
+            }
+            rows.push_str(&format!(
+                "<div class=\"sl-tl-row sl-tl-empty\"><span class=\"sl-tl-obj\">{name}</span><select class=\"rsel sl-tl-sel\" data-field=\"sl-tl:add:{oid}\" title=\"Animation für dieses Objekt hinzufügen\">{opts}</select><span class=\"sl-tl-hint\">Effekt wählen, um eine Animation anzulegen.</span></div>",
+                name = esc(obj.kind_label()),
+                oid = obj.id,
+                opts = opts,
+            ));
+            continue;
+        }
+        // Objekte mit mehreren Animationen erscheinen in Reihenfolge; das erste Vorkommen trägt die Reihenfolge-Knöpfe.
+        let first = anim_indices.remove(0);
+        anim_indices.insert(0, first);
+        let mut first_for_obj = true;
+        for i in anim_indices {
+            let a = &slide.animations[i];
+            let (start, dur) = sched.get(i).copied().unwrap_or((a.delay, a.duration));
+            let left = start as f64 / span_ms as f64 * 100.0;
+            let width = (dur as f64 / span_ms as f64 * 100.0).max(1.5);
+            let mut eff_opts = String::new();
+            for (id, label) in strudel_core::slides::ANIM_EFFECTS {
+                eff_opts.push_str(&format!("<option value=\"{id}\"{}>{label}</option>", if a.effect == *id { " selected" } else { "" }));
+            }
+            let mut trig_opts = String::new();
+            for (id, label) in strudel_core::slides::ANIM_TRIGGERS {
+                trig_opts.push_str(&format!("<option value=\"{id}\"{}>{label}</option>", if a.trigger == *id { " selected" } else { "" }));
+            }
+            let order = if first_for_obj {
+                format!("<span class=\"sl-tl-ord\"><button class=\"anim-btn\" data-action=\"slides:anim:up:{i}\" title=\"Früher abspielen\">▲</button><button class=\"anim-btn\" data-action=\"slides:anim:down:{i}\" title=\"Später abspielen\">▼</button></span>")
+            } else {
+                String::new()
+            };
+            first_for_obj = false;
+            let kind = if strudel_core::slides::Animation::is_entrance(&a.effect) { "sl-tl-in" } else { "sl-tl-exit" };
+            rows.push_str(&format!(
+                "<div class=\"sl-tl-row{act}\">\
+<div class=\"sl-tl-ctrl\"><span class=\"sl-tl-obj\" title=\"{name}\">{name}</span>\
+<select class=\"rsel sl-tl-sel\" data-field=\"sl-tl:effect:{i}\" title=\"Effekt\">{eff_opts}</select>\
+<select class=\"rsel sl-tl-sel\" data-field=\"sl-tl:trigger:{i}\" title=\"Startart\">{trig_opts}</select>\
+<input class=\"sl-tl-num\" type=\"number\" data-field=\"sl-tl:dur:{i}\" min=\"0.1\" max=\"5\" step=\"0.1\" value=\"{durv}\" title=\"Dauer in Sekunden\">\
+<input class=\"sl-tl-num\" type=\"number\" data-field=\"sl-tl:delay:{i}\" min=\"0\" max=\"10\" step=\"0.1\" value=\"{delv}\" title=\"Verzögerung in Sekunden\">\
+{order}\
+<button class=\"anim-btn anim-del\" data-action=\"slides:anim:del:{i}\" title=\"Animation entfernen\">✕</button></div>\
+<div class=\"sl-tl-track\" data-span=\"{span_ms}\"><div class=\"sl-tl-bar {kind}\" data-action=\"slides:tl:bar\" data-tl-index=\"{i}\" style=\"left:{left:.2}%;width:{width:.2}%;\" title=\"Ziehen: Verzögerung ändern (Start {st:.1} s) · rechte Kante: Dauer\"><span class=\"sl-tl-bar-lbl\">{durlbl}</span><span class=\"sl-tl-bar-handle\" data-tl-handle=\"dur\" data-tl-index=\"{i}\"></span></div></div>\
+</div>",
+                act = if st.selected == Some(a.object) { " active" } else { "" },
+                name = esc(obj.kind_label()),
+                i = i,
+                durv = fmt_secs_num(a.duration),
+                delv = fmt_secs_num(a.delay),
+                st = start as f64 / 1000.0,
+                durlbl = fmt_secs(dur),
+                span_ms = span_ms,
+            ));
+        }
+    }
+    if slide.objects.is_empty() {
+        rows = "<div class=\"sl-tl-none\">Diese Folie hat noch keine Objekte. Erst ein Textfeld oder eine Form auf der Folie anlegen.</div>".to_string();
+    }
+    let n = slide.animations.len();
+    let total_s = span_ms / 1000;
+    let play_dis = if n == 0 { " disabled" } else { "" };
+    let stop_cls = if st.anim_playing { " playing" } else { "" };
+    let state = if st.anim_playing { " · Vorschau läuft …" } else { "" };
+    format!(
+        r##"<div class="sl-timeline" id="sl-timeline">
+  <div class="sl-tl-head"><b>Animation</b><span class="sl-tl-sub">Folie {slide_no} · {n} Animation(en) · Zeitleiste 0–{total_s} s{state}</span>
+    <span class="sl-tl-actions"><button class="btn sl-tl-btn sl-tl-play{play_cls}" data-action="slides:anim:play" title="Animationsvorschau im Bühnenbereich abspielen"{play_dis}>▶ Abspielen</button><button class="btn sl-tl-btn sl-tl-stop" data-action="slides:anim:stop" title="Animationsvorschau beenden">■ Stopp</button></span>
+  </div>
+  <div class="sl-tl-ruler"><div class="sl-tl-ruler-track">{ticks}<span class="sl-tl-unit">Sekunden</span></div></div>
+  <div class="sl-tl-body">{rows}</div>
+  <div class="sl-tl-foot">Balken ziehen ändert die Verzögerung, die rechte Kante die Dauer. Dauer und Verzögerung lassen sich auch als Sekunden eintippen. „Abspielen“ zeigt die Folie mit allen Animationen im Bühnenbereich.</div>
+</div>"##,
+        slide_no = idx + 1,
+        n = n,
+        total_s = total_s,
+        state = state,
+        play_dis = play_dis,
+        play_cls = if st.anim_playing { " playing" } else { "" },
+        ticks = ticks,
+        rows = rows,
+    )
+}
+
 fn slideshow_panel() -> String {
     format!(
         r##"<div class="ribbon-panel">
@@ -868,15 +1044,247 @@ fn view_panel(st: &SlidesState) -> String {
   <div class="rgroup"><div class="rgroup-body">
     <button class="rbtn keep-focus active" data-action="slides:view:normal" title="Normale Ansicht">{present}<span class="lbl">Normal</span></button>
     <button class="rbtn keep-focus {act_notes}" data-action="slides:notes" title="Notizbereich ein-/ausblenden">{notes}<span class="lbl">Notizen</span></button>
+    <button class="rbtn keep-focus" data-action="slides:master:open" title="Folienmaster bearbeiten: Hintergrund, Schriften, Farben und Platzhalter für alle Folien">{master}<span class="lbl">Folienmaster</span></button>
+    <button class="rbtn keep-focus{act_anim}" data-action="slides:anim:panel" title="Animations-Zeitachse unter der Folie ein-/ausblenden">{play}<span class="lbl">Animation</span></button>
   </div><div class="rgroup-label">Ansichten</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus{act_slides}" data-action="slides:print:mode:slides" title="Druckvorschau: eine Folie pro Seite">{present}<span class="lbl">Folien</span></button>
+    <button class="rbtn keep-focus{act_handout}" data-action="slides:print:mode:handout" title="Handzettel: mehrere Folien als kleine Bilder auf einer Seite">{handout}<span class="lbl">Handzettel</span></button>
+    <button class="rbtn keep-focus{act_pnotes}" data-action="slides:print:mode:notes" title="Notizen: eine Folie mit ihrem Notiztext pro Seite">{notes}<span class="lbl">Notizen</span></button>
+    <div class="rrow h"><label class="sl-ho-wrap" title="Folien pro Handzettel-Seite"><span class="sl-ho-lbl">Folien pro Seite</span><select id="sl-handout-n" class="rsel" data-field="sl-handout-n">{per_opts}</select></label></div>
+  </div><div class="rgroup-label">Drucken</div></div>
   <div class="rgroup"><div class="rgroup-body"><div class="hint">Folien: {count} · Design: {theme}<br>Die Ansicht passt die Folie automatisch an die Fenstergröße an.</div></div><div class="rgroup-label">Information</div></div>
 </div>"##,
         present = icon("present"),
         notes = icon("notes"),
+        master = icon("page"),
+        handout = icon("page"),
+        act_slides = if st.print_mode == "slides" { " active" } else { "" },
+        act_handout = if st.print_mode == "handout" { " active" } else { "" },
+        act_pnotes = if st.print_mode == "notes" { " active" } else { "" },
+        per_opts = [1u32, 2, 4, 6].iter().map(|n| format!("<option value=\"{n}\"{}>{n}</option>", if st.handout_per == *n { " selected" } else { "" })).collect::<String>(),
         act_notes = if st.show_notes { "active" } else { "" },
+        act_anim = if st.anim_panel { " active" } else { "" },
+        play = icon("play"),
         count = st.pres.slides.len(),
         theme = st.pres.theme().name,
     )
+}
+
+// ---------------------------------------------------------------------------
+// Folienmaster: Fenster und Werte
+// ---------------------------------------------------------------------------
+
+fn master_font_opts(current: &str) -> String {
+    let mut opts = String::new();
+    let mut found = false;
+    for f in FONTS {
+        if *f == current {
+            found = true;
+        }
+        opts.push_str(&format!("<option value=\"{f}\"{}>{f}</option>", if *f == current { " selected" } else { "" }));
+    }
+    if !found && !current.is_empty() {
+        opts.push_str(&format!("<option value=\"{}\" selected>{}</option>", esc(current), esc(current)));
+    }
+    opts
+}
+
+fn master_num(key: &str, label: &str, value: f32) -> String {
+    format!(
+        "<div class=\"prop-field\"><label>{label}</label><input type=\"number\" id=\"sl-master-{key}\" data-field=\"sl-master:{key}\" step=\"1\" value=\"{}\"></div>",
+        value.round() as i32
+    )
+}
+
+/// Werte, die das Master-Fenster zeigt: Masterwert, sonst Designwert.
+fn master_display(st: &SlidesState) -> (String, String, String, String, String, String, [f32; 4], [f32; 4]) {
+    let t = st.pres.theme();
+    let m = &st.pres.master;
+    (
+        m.bg_color.clone().unwrap_or_else(|| t.bg_color.to_string()),
+        m.title_font.clone().unwrap_or_else(|| t.font.to_string()),
+        m.title_color.clone().unwrap_or_else(|| t.title_color.to_string()),
+        m.body_font.clone().unwrap_or_else(|| t.font.to_string()),
+        m.body_color.clone().unwrap_or_else(|| t.text_color.to_string()),
+        String::new(),
+        m.title_rect.unwrap_or(MASTER_TITLE_RECT),
+        m.body_rect.unwrap_or(MASTER_BODY_RECT),
+    )
+}
+
+fn master_dialog_html(st: &SlidesState) -> String {
+    let (bg, tfont, tcolor, bfont, bcolor, _, trect, brect) = master_display(st);
+    let has_img = st.pres.master.bg_image.is_some();
+    let prev = match st.pres.master.bg_image.as_deref() {
+        Some(u) => format!("style=\"background-color:{bg};background-image:url({u});background-size:cover;background-position:center;\""),
+        None => format!("style=\"background:{bg};\""),
+    };
+    let img_txt = if has_img {
+        "Ein Hintergrundbild ist gesetzt. Es überdeckt die Hintergrundfarbe; „Bild entfernen“ nimmt es wieder weg."
+    } else {
+        "Ohne Bild gilt die Hintergrundfarbe. Eigene Folienhintergründe bleiben erhalten."
+    };
+    let img_off = if has_img { "" } else { " disabled" };
+    format!(
+        r##"<div class="modal-backdrop sl-master-back" data-action="slides:master:close">
+  <div id="sl-master-dialog" class="modal sl-master-dialog" data-action="modal:noop" role="dialog" aria-label="Folienmaster">
+    <h3>Folienmaster</h3>
+    <p class="sl-master-sub">Diese Werte gelten für alle Folien. Eigene Formatierungen einzelner Folien und Textfelder bleiben erhalten.</p>
+    <div class="sl-master-grid">
+      <section class="sl-master-sec">
+        <h4>Hintergrund</h4>
+        <div class="sl-master-prev" {prev}></div>
+        <div class="prop-color"><span>Hintergrundfarbe</span><input type="color" id="sl-master-bg-color" data-field="sl-master:bg-color" value="{bg}"></div>
+        <div class="sl-master-row">
+          <button class="btn keep-focus" data-action="slides:master:bg-image" title="Bild von der Festplatte als Hintergrund für alle Folien">Bild wählen…</button>
+          <button class="btn keep-focus" data-action="slides:master:bg-image-clear" title="Hintergrundbild entfernen"{img_off}>Bild entfernen</button>
+        </div>
+        <div class="sl-master-hint">{img_txt}</div>
+      </section>
+      <section class="sl-master-sec">
+        <h4>Titel</h4>
+        <div class="sl-master-row"><label class="sl-master-fld">Schriftart<select id="sl-master-title-font" class="rsel" data-field="sl-master:title-font">{tfont_opts}</select></label></div>
+        <div class="prop-color"><span>Schriftfarbe</span><input type="color" id="sl-master-title-color" data-field="sl-master:title-color" value="{tcolor}"></div>
+        <div class="sl-master-lbl">Platzhalter: Position und Größe (X, Y, Breite, Höhe)</div>
+        <div class="prop-row">{tx}{ty}</div>
+        <div class="prop-row">{tw}{th}</div>
+      </section>
+      <section class="sl-master-sec">
+        <h4>Text / Inhalt</h4>
+        <div class="sl-master-row"><label class="sl-master-fld">Schriftart<select id="sl-master-body-font" class="rsel" data-field="sl-master:body-font">{bfont_opts}</select></label></div>
+        <div class="prop-color"><span>Schriftfarbe</span><input type="color" id="sl-master-body-color" data-field="sl-master:body-color" value="{bcolor}"></div>
+        <div class="sl-master-lbl">Platzhalter: Position und Größe (X, Y, Breite, Höhe)</div>
+        <div class="prop-row">{bx}{by}</div>
+        <div class="prop-row">{bw}{bh}</div>
+      </section>
+    </div>
+    <div class="modal-actions sl-master-actions">
+      <button class="btn keep-focus" data-action="slides:master:reset" title="Alle Masterwerte entfernen; das Design wieder verwenden">Master zurücksetzen</button>
+      <button class="btn primary keep-focus" data-action="slides:master:close">Schließen</button>
+    </div>
+  </div>
+</div>"##,
+        prev = prev,
+        bg = bg,
+        img_off = img_off,
+        img_txt = img_txt,
+        tfont_opts = master_font_opts(&tfont),
+        tcolor = tcolor,
+        tx = master_num("title-x", "X", trect[0]),
+        ty = master_num("title-y", "Y", trect[1]),
+        tw = master_num("title-w", "Breite", trect[2]),
+        th = master_num("title-h", "Höhe", trect[3]),
+        bfont_opts = master_font_opts(&bfont),
+        bcolor = bcolor,
+        bx = master_num("body-x", "X", brect[0]),
+        by = master_num("body-y", "Y", brect[1]),
+        bw = master_num("body-w", "Breite", brect[2]),
+        bh = master_num("body-h", "Höhe", brect[3]),
+    )
+}
+
+/// Zeichnet das Master-Fenster in #modal-root (leert es, wenn das Fenster zu ist).
+pub fn render_master_ui(app: &App) {
+    let html = if app.slides.master_open { master_dialog_html(&app.slides) } else { String::new() };
+    dom::set_html("modal-root", &html);
+}
+
+/// Live-Farbwahl im Master-Fenster: Farbwert sofort übernehmen, aber nur einen
+/// Rückgängig-Schritt für die ganze Farbwahl vormerken.
+pub fn on_master_input(app: &mut App, field: &str, value: &str) {
+    if !field.starts_with("sl-master:") || !field.ends_with("-color") {
+        return;
+    }
+    let first = !app.slides.master_live;
+    app.slides.master_live = true;
+    master_change(app, field, value, first, true);
+}
+
+/// Ändert einen Masterwert, wendet den Master auf alle Folien an und zeichnet neu.
+fn master_change(app: &mut App, field: &str, value: &str, record_undo: bool, live: bool) {
+    if app.slides.editing.is_some() {
+        commit_text_edit(app);
+    }
+    let mut changed = false;
+    {
+        let st = &mut app.slides;
+        let before = st.pres.master.clone();
+        let snapshot = if record_undo { Some((st.pres.clone(), st.active, st.selected)) } else { None };
+        let key = field.strip_prefix("sl-master:").unwrap_or(field);
+        let hex = hex_or(value, "");
+        match key {
+            "bg-color" => {
+                if !hex.is_empty() {
+                    st.pres.master.bg_color = Some(hex);
+                }
+            }
+            "title-font" | "body-font" => {
+                let v = value.trim();
+                if !v.is_empty() {
+                    if key == "title-font" {
+                        st.pres.master.title_font = Some(v.to_string());
+                    } else {
+                        st.pres.master.body_font = Some(v.to_string());
+                    }
+                }
+            }
+            "title-color" | "body-color" => {
+                if !hex.is_empty() {
+                    if key == "title-color" {
+                        st.pres.master.title_color = Some(hex);
+                    } else {
+                        st.pres.master.body_color = Some(hex);
+                    }
+                }
+            }
+            "title-x" | "title-y" | "title-w" | "title-h" | "body-x" | "body-y" | "body-w" | "body-h" => {
+                let Ok(v) = value.trim().replace(',', ".").parse::<f32>() else { return };
+                let is_title = key.starts_with("title-");
+                let mut r = if is_title { st.pres.master.title_rect.unwrap_or(MASTER_TITLE_RECT) } else { st.pres.master.body_rect.unwrap_or(MASTER_BODY_RECT) };
+                match key.rsplit('-').next().unwrap_or("x") {
+                    "x" => r[0] = v,
+                    "y" => r[1] = v,
+                    "w" => r[2] = v,
+                    _ => r[3] = v,
+                }
+                let (pw, ph) = (st.pres.width, st.pres.height);
+                r[2] = r[2].clamp(40.0, pw);
+                r[3] = r[3].clamp(24.0, ph);
+                r[0] = r[0].clamp(0.0, (pw - r[2]).max(0.0));
+                r[1] = r[1].clamp(0.0, (ph - r[3]).max(0.0));
+                if is_title {
+                    st.pres.master.title_rect = Some(r);
+                } else {
+                    st.pres.master.body_rect = Some(r);
+                }
+            }
+            _ => return,
+        }
+        if st.pres.master != before {
+            if let Some(snap) = snapshot {
+                st.undo.push(snap);
+                if st.undo.len() > 40 {
+                    st.undo.remove(0);
+                }
+                st.redo.clear();
+            }
+            st.pres.apply_master();
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    mark_changed(app);
+    refresh_thumbs(app);
+    refresh_canvas(app);
+    refresh_props(app);
+    sync_toolbar(app);
+    refresh_status(app);
+    if !live {
+        render_master_ui(app);
+    }
 }
 
 fn status_bar(st: &SlidesState) -> String {
@@ -912,6 +1320,7 @@ pub fn render(app: &mut App) {
 fn main_html(app: &App) -> String {
     let st = &app.slides;
     let notes_cls = if st.show_notes { "" } else { " collapsed" };
+    let timeline = if st.anim_panel { timeline_panel_html(st) } else { String::new() };
     let find_bar = if st.find_open { sl_find_bar_html(st) } else { String::new() };
     let notes = &st.pres.slides[st.active].notes;
     let props_cls = if st.props_open { "" } else { " collapsed" };
@@ -924,6 +1333,7 @@ fn main_html(app: &App) -> String {
     <div class="sl-center">
       {find_bar}
       <div class="sl-stage" id="sl-stage"></div>
+      {timeline}
       <div class="sl-notes{notes_cls}" id="sl-notes-wrap">
         <div class="sl-notes-label">Notizen</div>
         <textarea id="sl-notes" data-field="sl-notes" placeholder="Klicken Sie, um Notizen für diese Folie hinzuzufügen." spellcheck="false">{notes}</textarea>
@@ -938,6 +1348,7 @@ fn main_html(app: &App) -> String {
 </div>
 "##,
         notes_cls = notes_cls,
+        timeline = timeline,
         find_bar = find_bar,
         notes = esc(notes),
         props_cls = props_cls,
@@ -1245,11 +1656,207 @@ fn anim_move(app: &mut App, index: usize, delta: i32) {
 fn anim_delete(app: &mut App, index: usize) {
     let idx = active_slide(&app.slides);
     push_undo(&mut app.slides);
+    stop_anim_silent(app);
     if app.slides.pres.slides[idx].remove_animation(index) {
         mark_changed(app);
         render(app);
         dom::toast("Animation entfernt.");
     }
+}
+
+fn stop_anim_silent(app: &mut App) {
+    if app.slides.anim_playing {
+        app.slides.anim_playing = false;
+        app.slides.anim_play_id = app.slides.anim_play_id.wrapping_add(1);
+    }
+}
+
+fn parse_secs_ms(value: &str) -> Option<u32> {
+    let v: f64 = value.trim().replace(',', ".").parse().ok()?;
+    if !v.is_finite() {
+        return None;
+    }
+    Some((v * 1000.0).round().max(0.0) as u32)
+}
+
+/// „Abspielen“: spielt die Animationen der aktuellen Folie im Bühnenbereich ab.
+fn anim_play(app: &mut App) {
+    commit_text_edit(app);
+    let idx = active_slide(&app.slides);
+    if app.slides.pres.slides[idx].animations.is_empty() {
+        dom::toast("Diese Folie hat noch keine Animationen. Zuerst bei einem Objekt einen Effekt wählen.");
+        return;
+    }
+    app.slides.anim_panel = true;
+    app.slides.anim_playing = true;
+    app.slides.anim_play_id = app.slides.anim_play_id.wrapping_add(1);
+    let id = app.slides.anim_play_id;
+    let sched = app.slides.pres.slides[idx].animation_schedule();
+    let total = sched.iter().map(|(s, d)| s + d).max().unwrap_or(0);
+    render(app);
+    let cb = Closure::once_into_js(move || {
+        crate::with_app(|app| {
+            if app.view == View::Slides && app.slides.anim_playing && app.slides.anim_play_id == id {
+                app.slides.anim_playing = false;
+                render(app);
+            }
+        });
+    });
+    if let Some(win) = web_sys::window() {
+        let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), (total + 250) as i32);
+    }
+}
+
+fn anim_stop(app: &mut App) {
+    if !app.slides.anim_playing {
+        return;
+    }
+    app.slides.anim_playing = false;
+    app.slides.anim_play_id = app.slides.anim_play_id.wrapping_add(1);
+    render(app);
+}
+
+/// Eingaben und Auswahlen der Animations-Zeitachse.
+fn tl_change(app: &mut App, field: &str, value: &str) {
+    let mut it = field.splitn(3, ':');
+    let _ = it.next();
+    let kind = it.next().unwrap_or("");
+    let arg = it.next().unwrap_or("");
+    let idx = active_slide(&app.slides);
+    if kind == "add" {
+        let obj: u32 = match arg.parse() {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let effect = value.trim();
+        if effect.is_empty() {
+            return;
+        }
+        push_undo(&mut app.slides);
+        let ms = app.slides.anim_default;
+        let trig = app.slides.anim_trigger.clone();
+        stop_anim_silent(app);
+        if app.slides.pres.slides[idx].add_animation_triggered(obj, effect, ms, &trig) {
+            mark_changed(app);
+        } else {
+            app.slides.undo.pop();
+        }
+        render(app);
+        return;
+    }
+    let ai: usize = match arg.parse() {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let Some(cur) = app.slides.pres.slides[idx].animations.get(ai).cloned() else { return };
+    let mut next = cur.clone();
+    match kind {
+        "effect" => {
+            if !strudel_core::slides::ANIM_EFFECTS.iter().any(|(id, _)| *id == value) {
+                render(app);
+                return;
+            }
+            next.effect = value.to_string();
+        }
+        "trigger" => {
+            if !strudel_core::slides::ANIM_TRIGGERS.iter().any(|(id, _)| *id == value) {
+                render(app);
+                return;
+            }
+            next.trigger = value.to_string();
+        }
+        "dur" => match parse_secs_ms(value) {
+            Some(ms) => next.duration = ms.clamp(100, 5000),
+            None => {
+                render(app);
+                return;
+            }
+        },
+        "delay" => match parse_secs_ms(value) {
+            Some(ms) => next.delay = ms.clamp(0, 10_000),
+            None => {
+                render(app);
+                return;
+            }
+        },
+        _ => return,
+    }
+    if next == cur {
+        render(app);
+        return;
+    }
+    push_undo(&mut app.slides);
+    stop_anim_silent(app);
+    if let Some(a) = app.slides.pres.slides[idx].animations.get_mut(ai) {
+        *a = next;
+    }
+    mark_changed(app);
+    render(app);
+}
+
+/// Mousedown auf einen Balken oder dessen rechte Kante in der Zeitachse.
+pub fn on_timeline_mousedown(app: &mut App, target: &Element, ev: &MouseEvent) -> bool {
+    if app.slides.mode != PresentMode::Normal {
+        return false;
+    }
+    if target.closest("#sl-timeline").ok().flatten().is_none() {
+        return false;
+    }
+    let Some(bar) = target.closest("[data-tl-index]").ok().flatten() else { return false };
+    let Some(track) = bar.closest(".sl-tl-track").ok().flatten() else { return false };
+    let Some(index) = bar.get_attribute("data-tl-index").and_then(|v| v.parse::<usize>().ok()) else { return false };
+    let mode: &'static str = if target.get_attribute("data-tl-handle").as_deref() == Some("dur") { "dur" } else { "move" };
+    let w = track.client_width() as f64;
+    let span: f64 = track.get_attribute("data-span").and_then(|v| v.parse().ok()).unwrap_or(4000.0);
+    if w < 10.0 {
+        return false;
+    }
+    let idx = active_slide(&app.slides);
+    let Some((orig_delay, orig_dur)) = app.slides.pres.slides[idx].animations.get(index).map(|a| (a.delay, a.duration)) else { return false };
+    stop_anim_silent(app);
+    app.slides.tl_drag = Some(TimelineDrag {
+        index,
+        mode,
+        start_x: ev.client_x() as f64,
+        orig_delay,
+        orig_dur,
+        px_per_ms: w / span.max(1.0),
+        undo_pushed: false,
+    });
+    true
+}
+
+/// Ziehen in der Zeitachse: Balken verschieben ändert die Verzögerung, die
+/// rechte Kante ändert die Dauer (Raster 0,1 s).
+pub fn on_timeline_move(app: &mut App, client_x: f64) {
+    let Some(mut d) = app.slides.tl_drag.clone() else { return };
+    let dx = client_x - d.start_x;
+    let delta_ms = (dx / d.px_per_ms) as i64;
+    let idx = active_slide(&app.slides);
+    let Some(cur) = app.slides.pres.slides[idx].animations.get(d.index).cloned() else { return };
+    let (new_delay, new_dur) = if d.mode == "dur" {
+        (cur.delay, (((d.orig_dur as i64 + delta_ms).clamp(100, 5000) as u32) / 100) * 100)
+    } else {
+        ((((d.orig_delay as i64 + delta_ms).clamp(0, 10_000) as u32) / 100) * 100, cur.duration)
+    };
+    if new_delay == cur.delay && new_dur == cur.duration {
+        return;
+    }
+    if !d.undo_pushed {
+        push_undo(&mut app.slides);
+        d.undo_pushed = true;
+    }
+    if let Some(a) = app.slides.pres.slides[idx].animations.get_mut(d.index) {
+        a.delay = new_delay;
+        a.duration = new_dur;
+    }
+    app.slides.tl_drag = Some(d);
+    mark_changed(app);
+    render(app);
+}
+
+pub fn on_timeline_end(app: &mut App) {
+    app.slides.tl_drag = None;
 }
 
 fn add_shape(app: &mut App, kind: &str) {
@@ -1458,6 +2065,47 @@ pub fn on_file_loaded(app: &mut App, name: &str, content: &str) {
 // Presentation mode
 // ---------------------------------------------------------------------------
 
+fn anim_css_name(effect: &str) -> &'static str {
+    match effect {
+        "appear" => "sl-appear",
+        "fade-in" => "sl-fade-in",
+        "fly-left" => "sl-fly-left",
+        "fly-right" => "sl-fly-right",
+        "fly-down" => "sl-fly-down",
+        "fly-up" => "sl-fly-up",
+        "fade-out" => "sl-fade-out",
+        _ => "sl-disappear",
+    }
+}
+
+/// Animationsvorschau im Bühnenbereich: alle Objekte mit ihren Zeitangaben
+/// (Start = Verzögerung, Dauer) als CSS-Animationen.
+fn playback_objects_html(slide: &Slide, scale: f64, sched: &[(u32, u32)]) -> String {
+    let mut out = String::new();
+    for obj in &slide.objects {
+        let mut html = object_html(obj, scale, false, false, false);
+        let mut anims: Vec<String> = Vec::new();
+        for (i, a) in slide.animations.iter().enumerate() {
+            if a.object != obj.id {
+                continue;
+            }
+            let (start, dur) = sched.get(i).copied().unwrap_or((a.delay, a.duration));
+            // Die erste Animation eines Objekts hält auch vor ihrem Start den Anfangszustand
+            // ("both"): Objekte mit Eingang warten unsichtbar. Weitere Animationen desselben
+            // Objekts nutzen "forwards", damit sie mit ihrem backwards-Füllzustand die
+            // vorherige Animation nicht schon vor ihrem Start überschreiben.
+            let fill = if anims.is_empty() { "both" } else { "forwards" };
+            anims.push(format!("{} {}ms {}ms {}", anim_css_name(&a.effect), dur, start, fill));
+        }
+        if !anims.is_empty() {
+            html = html.replacen("class=\"sl-obj", "class=\"sl-obj sl-anim", 1);
+            html = html.replacen("style=\"", &format!("style=\"animation:{};", anims.join(", ")), 1);
+        }
+        out.push_str(&html);
+    }
+    out
+}
+
 /// Objects of a slide in presentation mode at a given animation step.
 /// Objects with a pending entrance animation are left out; the animation that
 /// just ran gets its CSS classes and duration so it plays in the browser.
@@ -1621,12 +2269,12 @@ pub fn render_present(app: &App) {
             String::new()
         };
         format!(
-            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;background:{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\">Folie {} / {}{anim} · N = Notizen · Esc beendet · ← → blättern</div></div>",
+            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\">Folie {} / {}{anim} · N = Notizen · Esc beendet · ← → blättern</div></div>",
             st.present_index + 1,
             len,
             anim = if slide.animations.is_empty() { String::new() } else { format!(" · Animation {} von {}", st.present_step.min(slide.animations.len()), slide.animations.len()) },
             trcls = if tr == "none" { String::new() } else { format!(" sl-tr-{tr}") },
-            bg = slide_background(slide, t),
+            bg = slide_bg_css(slide, pres),
             decor = decor_html(t),
             objects = present_objects_html(slide, scale, st.present_step, st.present_instant, st.present_animating),
             notes = notes,
@@ -1676,8 +2324,9 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
         "sl-font" => {
             let v = value.trim().to_string();
             set_text_attr(app, |k| {
-                if let ShapeKind::Text { font, .. } = k {
+                if let ShapeKind::Text { font, own_font, .. } = k {
                     *font = v;
+                    *own_font = true;
                 }
             });
         }
@@ -1693,8 +2342,9 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
         "sl-color" => {
             let c = hex_or(value, "#000000");
             set_text_attr(app, |k| {
-                if let ShapeKind::Text { color, .. } = k {
+                if let ShapeKind::Text { color, own_color, .. } = k {
                     *color = c.clone();
+                    *own_color = true;
                 }
             });
         }
@@ -1729,6 +2379,13 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
             }
             push_undo(&mut app.slides);
             app.slides.pres.set_bounds(active, id, x, y, w, h);
+            if let Some(obj) = app.slides.pres.find_object_mut(active, id) {
+                if let ShapeKind::Text { role_is_title, role_is_body, own_rect, .. } = &mut obj.kind {
+                    if *role_is_title || *role_is_body {
+                        *own_rect = true;
+                    }
+                }
+            }
             mark_changed(app);
             refresh_canvas(app);
             refresh_props(app);
@@ -1737,8 +2394,9 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
         "sl-prop:textcolor" => {
             let c = hex_or(value, "#262626");
             set_text_attr(app, |k| {
-                if let ShapeKind::Text { color, .. } = k {
+                if let ShapeKind::Text { color, own_color, .. } = k {
                     *color = c.clone();
+                    *own_color = true;
                 }
             });
         }
@@ -1768,6 +2426,19 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
                 });
             }
         }
+        "sl-handout-n" => {
+            app.slides.handout_per = match value.trim() {
+                "1" => 1,
+                "2" => 2,
+                "6" => 6,
+                _ => 4,
+            };
+            if dom::qs("#print-root .print-preview").is_some() {
+                app.slides.print_mode = "handout".into();
+                crate::print_ui::open(app);
+            }
+            render(app);
+        }
         "sl-bg" => {
             let c = hex_or(value, "#ffffff");
             let st = &mut app.slides;
@@ -1779,6 +2450,17 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
             refresh_thumbs(app);
             refresh_props(app);
         }
+        _ if field.starts_with("sl-master:") => {
+            let live = app.slides.master_live;
+            if !live {
+                master_change(app, field, value, true, false);
+            } else {
+                // Ende einer Live-Farbwahl: Wert ist schon gesetzt, Schritt nicht doppelt vormerken.
+                app.slides.master_live = false;
+                master_change(app, field, value, false, false);
+            }
+        }
+        _ if field.starts_with("sl-tl:") => tl_change(app, field, value),
         "sl-notes" => {
             let st = &mut app.slides;
             let active = active_slide(st);
@@ -1951,6 +2633,13 @@ pub fn on_drag_end(app: &mut App) {
     let active = active_slide(&app.slides);
     let (x, y, w, h) = d.cur;
     app.slides.pres.set_bounds(active, d.object, x, y, w, h);
+    if let Some(obj) = app.slides.pres.find_object_mut(active, d.object) {
+        if let ShapeKind::Text { role_is_title, role_is_body, own_rect, .. } = &mut obj.kind {
+            if *role_is_title || *role_is_body {
+                *own_rect = true;
+            }
+        }
+    }
     mark_changed(app);
     refresh_canvas(app);
     refresh_thumbs(app);
@@ -1970,6 +2659,10 @@ pub fn action(app: &mut App, rest: &str) {
     }
     if let Some(idx) = rest.strip_prefix("slide:") {
         if let Ok(i) = idx.parse::<usize>() {
+            if app.slides.anim_playing {
+                app.slides.anim_playing = false;
+                app.slides.anim_play_id = app.slides.anim_play_id.wrapping_add(1);
+            }
             select_slide(app, i);
             return;
         }
@@ -2071,9 +2764,21 @@ pub fn action(app: &mut App, rest: &str) {
             render(app);
         }
         "image" => dom::pick_image(),
-        "anim:appear" | "anim:fly-left" | "anim:fly-right" | "anim:fly-up" | "anim:fade-out" | "anim:disappear" => {
+        "anim:appear" | "anim:fade-in" | "anim:fly-left" | "anim:fly-right" | "anim:fly-down" | "anim:fly-up" | "anim:fade-out" | "anim:disappear" => {
             add_animation_action(app, rest.strip_prefix("anim:").unwrap_or("appear"));
         }
+        "anim:panel" => {
+            commit_text_edit(app);
+            app.slides.anim_panel = !app.slides.anim_panel;
+            if !app.slides.anim_panel {
+                app.slides.anim_playing = false;
+                app.slides.anim_play_id = app.slides.anim_play_id.wrapping_add(1);
+            }
+            render(app);
+        }
+        "anim:play" => anim_play(app),
+        "anim:stop" => anim_stop(app),
+        "tl:bar" => {}
         "present:noop" => {}
         "obj:front" => {
             let st = &mut app.slides;
@@ -2181,6 +2886,51 @@ pub fn action(app: &mut App, rest: &str) {
         "zoom-fit" => {
             app.slides.zoom = 1.0;
             apply_zoom(app);
+        }
+        "master:open" => {
+            commit_text_edit(app);
+            app.slides.master_open = true;
+            app.slides.master_live = false;
+            render(app);
+            render_master_ui(app);
+        }
+        "master:close" => {
+            app.slides.master_open = false;
+            app.slides.master_live = false;
+            render_master_ui(app);
+        }
+        "master:reset" => {
+            commit_text_edit(app);
+            if !app.slides.pres.master.is_empty() {
+                push_undo(&mut app.slides);
+                app.slides.pres.reset_master();
+                mark_changed(app);
+                refresh_thumbs(app);
+                refresh_canvas(app);
+                refresh_props(app);
+                sync_toolbar(app);
+                refresh_status(app);
+                render_master_ui(app);
+                dom::toast("Folienmaster zurückgesetzt: Es gelten wieder die Werte des Designs.");
+            }
+        }
+        "master:bg-image" => dom::pick_image(),
+        "master:bg-image-clear" => {
+            if app.slides.pres.master.bg_image.is_some() {
+                push_undo(&mut app.slides);
+                app.slides.pres.master.bg_image = None;
+                mark_changed(app);
+                refresh_thumbs(app);
+                refresh_canvas(app);
+                refresh_props(app);
+                refresh_status(app);
+                render_master_ui(app);
+            }
+        }
+        "print:mode:slides" | "print:mode:handout" | "print:mode:notes" => {
+            commit_text_edit(app);
+            app.slides.print_mode = rest.rsplit(':').next().unwrap_or("slides").to_string();
+            crate::print_ui::open(app);
         }
         "view:normal" => exit_present(app),
         "present:start" => enter_present(app, true),
@@ -2537,6 +3287,16 @@ pub fn on_image_loaded(app: &mut App, data_url: &str, natural_w: f32, natural_h:
     if app.view != View::Slides || !data_url.starts_with("data:image/") {
         return;
     }
+    if app.slides.master_open {
+        // Bild als Hintergrund des Folienmasters.
+        push_undo(&mut app.slides);
+        app.slides.pres.master.bg_image = Some(data_url.to_string());
+        mark_changed(app);
+        refresh_all(app);
+        render_master_ui(app);
+        dom::toast("Hintergrundbild für den Folienmaster gesetzt.");
+        return;
+    }
     if app.slides.editing.is_some() {
         commit_text_edit(app);
     }
@@ -2871,20 +3631,119 @@ pub fn replace_all(app: &mut App) {
     dom::focus_id("sl-find-input");
 }
 
-pub fn print_pages(st: &SlidesState) -> String {
+/// Eine Folie als frei skalierbares Bild (für Handzettel und Notizseiten).
+fn slide_scaled_html(pres: &Presentation, slide: &Slide, scale: f64) -> String {
+    let w = pres.width as f64 * scale;
+    let h = pres.height as f64 * scale;
+    format!(
+        "<div class=\"pr-ho-slide\" style=\"width:{w:.2}px;height:{h:.2}px;\"><div class=\"pr-ho-inner\" style=\"width:{pw:.1}px;height:{ph:.1}px;transform:scale({scale:.5});transform-origin:top left;{bg}\">{decor}{objects}</div></div>",
+        pw = pres.width,
+        ph = pres.height,
+        bg = slide_bg_css(slide, pres),
+        decor = decor_html(pres.theme()),
+        objects = slide_objects_html(slide, 1.0, None, false, None),
+    )
+}
+
+/// Eine Folie pro Querformat-Seite (bisheriger Druck).
+fn slide_pages(st: &SlidesState) -> String {
     let pres = &st.pres;
     let t = pres.theme();
     let total = pres.slides.len().max(1);
     let mut html = String::new();
     for (i, slide) in pres.slides.iter().enumerate() {
         html.push_str(&format!(
-            "<div class=\"pr-page pr-landscape pr-slides\"><div class=\"pr-slide-wrap\"><div class=\"pr-slide\" style=\"background:{bg}\">{decor}{objects}</div></div><div class=\"pr-foot\"><span>{title}</span><span>Folie {} / {total}</span></div></div>",
+            "<div class=\"pr-page pr-landscape pr-slides\"><div class=\"pr-slide-wrap\"><div class=\"pr-slide\" style=\"{bg}\">{decor}{objects}</div></div><div class=\"pr-foot\"><span>{title}</span><span>Folie {} / {total}</span></div></div>",
             i + 1,
-            bg = slide_background(slide, t),
+            bg = slide_bg_css(slide, pres),
             decor = decor_html(t),
             objects = slide_objects_html(slide, 1.0, None, false, None),
             title = esc(&pres.title),
         ));
     }
     html
+}
+
+/// Handzettel: 1, 2, 4 oder 6 Folien als kleine Bilder im Raster, mit Foliennummern.
+fn handout_pages(st: &SlidesState) -> String {
+    let pres = &st.pres;
+    let per: usize = match st.handout_per {
+        1 => 1,
+        2 => 2,
+        6 => 6,
+        _ => 4,
+    };
+    let (cols, rows): (usize, usize) = match per {
+        1 => (1, 1),
+        2 => (1, 2),
+        4 => (2, 2),
+        _ => (2, 3),
+    };
+    let gap = 16.0f64;
+    let label_h = 22.0f64;
+    let usable_w = 1043.0 - (cols as f64 - 1.0) * gap;
+    let usable_h = 700.0 - (rows as f64 - 1.0) * gap;
+    let cell_w = usable_w / cols as f64;
+    let cell_h = (usable_h / rows as f64 - label_h).max(40.0);
+    let scale = (cell_w / pres.width.max(1.0) as f64).min(cell_h / pres.height.max(1.0) as f64);
+    let cell_total = cell_h + label_h;
+    let total = pres.slides.len().max(1);
+    let pages = pres.slides.len().div_ceil(per).max(1);
+    let mut html = String::new();
+    for p in 0..pages {
+        let mut cells = String::new();
+        for k in 0..per {
+            let idx = p * per + k;
+            match pres.slides.get(idx) {
+                Some(slide) => {
+                    cells.push_str(&format!(
+                        "<div class=\"pr-ho-cell\" style=\"height:{cell_total:.2}px;\">{}<div class=\"pr-ho-num\">Folie {}</div></div>",
+                        slide_scaled_html(pres, slide, scale),
+                        idx + 1
+                    ));
+                }
+                None => cells.push_str(&format!("<div class=\"pr-ho-cell pr-ho-empty\" style=\"height:{cell_total:.2}px;\"></div>")),
+            }
+        }
+        html.push_str(&format!(
+            "<div class=\"pr-page pr-landscape pr-handout\"><div class=\"pr-ho-grid\" style=\"grid-template-columns:repeat({cols},1fr);row-gap:{gap}px;\">{cells}</div><div class=\"pr-foot\"><span>{title}</span><span>Handzettel · {per} Folie(n) pro Seite · Seite {} / {pages}</span></div></div>",
+            p + 1,
+            title = esc(&pres.title),
+        ));
+    }
+    let _ = total;
+    html
+}
+
+/// Notizen: pro Seite eine Folie mit ihrem Notiztext darunter.
+fn notes_pages(st: &SlidesState) -> String {
+    let pres = &st.pres;
+    let total = pres.slides.len().max(1);
+    let scale = 720.0 / pres.width.max(1.0) as f64;
+    let mut html = String::new();
+    for (i, slide) in pres.slides.iter().enumerate() {
+        let notes = if slide.notes.trim().is_empty() {
+            "(keine Notizen)".to_string()
+        } else {
+            esc(slide.notes.trim()).replace('\n', "<br>")
+        };
+        html.push_str(&format!(
+            "<div class=\"pr-page pr-portrait pr-notes-page\"><div class=\"pr-notes-head\"><span>Folie {} / {total}</span><span>{title}</span></div><div class=\"pr-notes-slide\">{slide}</div><div class=\"pr-notes-box\"><div class=\"pr-notes-lbl\">Notizen</div><div class=\"pr-notes-text{empty}\">{notes}</div></div></div>",
+            i + 1,
+            title = esc(&pres.title),
+            slide = slide_scaled_html(pres, slide, scale),
+            empty = if slide.notes.trim().is_empty() { " pr-notes-empty" } else { "" },
+            notes = notes,
+        ));
+    }
+    html
+}
+
+/// Druckseiten für den vorhandenen Druckweg: Folien, Handzettel oder Notizen.
+pub fn print_pages(st: &SlidesState) -> String {
+    match st.print_mode.as_str() {
+        "handout" => handout_pages(st),
+        "notes" => notes_pages(st),
+        _ => slide_pages(st),
+    }
 }

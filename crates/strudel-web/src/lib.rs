@@ -121,6 +121,12 @@ impl App {
         }
         self.flush_drafts();
         self.modal = None;
+        self.writer.rc_open = false;
+        self.writer.page_setup_open = false;
+        self.writer.ph_open = false;
+        self.writer.merge_view = false;
+        self.slides.master_open = false;
+        self.slides.master_live = false;
         self.view = View::Home;
         self.render();
     }
@@ -128,6 +134,12 @@ impl App {
     fn open_view(&mut self, view: View) {
         self.flush_drafts();
         self.modal = None;
+        self.writer.rc_open = false;
+        self.writer.page_setup_open = false;
+        self.writer.ph_open = false;
+        self.writer.merge_view = false;
+        self.slides.master_open = false;
+        self.slides.master_live = false;
         self.view = view;
         self.render();
     }
@@ -241,6 +253,13 @@ impl App {
             }
             "print:go" => {
                 print_ui::print_now();
+                return;
+            }
+            "print:slides:mode:slides" | "print:slides:mode:handout" | "print:slides:mode:notes" => {
+                if self.view == View::Slides {
+                    self.slides.print_mode = action.rsplit(':').next().unwrap_or("slides").to_string();
+                    print_ui::open(self);
+                }
                 return;
             }
             "print:close" => {
@@ -551,12 +570,29 @@ pub fn open_file_dialog(app: &mut App) {
 fn render_modal(app: &App) {
     // Die Dialoge „Bedingte Formatierung“ und „Text in Spalten“ (Calc) leben
     // ebenfalls in #modal-root und müssen ein vollständiges Neuzeichnen überstehen.
-    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open) {
+    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open) {
         if app.calc.cf_open {
             crate::calc_ui::render_cf_ui(app);
+        } else if app.calc.pivot_open {
+            crate::calc_ui::render_pivot_ui(app);
         } else {
             crate::calc_ui::render_tc_ui(app);
         }
+        return;
+    }
+    // Dialoge „Empfängerliste“ und „Platzhalter einfügen“ (Writer, Register „Sendungen“) leben ebenfalls in #modal-root.
+    if app.modal.is_none() && app.view == View::Writer && (app.writer.rc_open || app.writer.ph_open) {
+        crate::writer_ui::render_sendungen_ui(app);
+        return;
+    }
+    // Fenster „Seite einrichten“ (Writer, Register „Layout“) lebt ebenfalls in #modal-root.
+    if app.modal.is_none() && app.view == View::Writer && app.writer.page_setup_open {
+        crate::writer_ui::render_page_setup_ui(app);
+        return;
+    }
+    // Fenster „Folienmaster“ (Slides, Register „Ansicht“) lebt ebenfalls in #modal-root.
+    if app.modal.is_none() && app.view == View::Slides && app.slides.master_open {
+        crate::slides_ui::render_master_ui(app);
         return;
     }
     let html = match &app.modal {
@@ -1020,7 +1056,13 @@ pub fn fit_ribbon() {
 
 fn element_value(el: &HtmlElement) -> String {
     match el.tag_name().as_str() {
-        "INPUT" => el.dyn_ref::<HtmlInputElement>().map(|i| i.value()).unwrap_or_default(),
+        "INPUT" => {
+            let inp = el.dyn_ref::<HtmlInputElement>();
+            if inp.map(|i| i.type_() == "checkbox").unwrap_or(false) {
+                return if inp.map(|i| i.checked()).unwrap_or(false) { "on".to_string() } else { "off".to_string() };
+            }
+            inp.map(|i| i.value()).unwrap_or_default()
+        }
         "TEXTAREA" => el.dyn_ref::<HtmlTextAreaElement>().map(|i| i.value()).unwrap_or_default(),
         "SELECT" => el.dyn_ref::<HtmlSelectElement>().map(|i| i.value()).unwrap_or_default(),
         _ => String::new(),
@@ -1334,12 +1376,18 @@ fn install_listeners() {
                     ev.prevent_default();
                 } else if calc_ui::on_shape_mousedown(app, &target, &ev) {
                     // shape selected or drag started
+                } else if calc_ui::on_chart_mousedown(app, &target, &ev) {
+                    // chart drag started
                 } else if calc_ui::on_cell_mousedown(app, &target, &ev) {
                     // selection made on mousedown (click event is skipped)
                 }
             }
             View::Slides => {
-                slides_ui::on_stage_mousedown(app, &target, &ev);
+                if slides_ui::on_timeline_mousedown(app, &target, &ev) {
+                    ev.prevent_default();
+                } else {
+                    slides_ui::on_stage_mousedown(app, &target, &ev);
+                }
             }
             View::Writer => {
                 if writer_ui::on_mousedown(app, &target, &ev) {
@@ -1359,11 +1407,16 @@ fn install_listeners() {
                 calc_ui::on_resize_move(app, ev.client_x() as f64, ev.client_y() as f64);
             } else if app.calc.shape_drag.is_some() {
                 calc_ui::on_shape_move(app, ev.client_x() as f64, ev.client_y() as f64);
+            } else if app.calc.chart_drag.is_some() {
+                calc_ui::on_chart_move(app, ev.client_x() as f64, ev.client_y() as f64);
             } else if app.calc.drag_sel || app.calc.fill.is_some() {
                 calc_ui::on_sel_move(app, ev.client_x() as f64, ev.client_y() as f64);
             }
             if app.slides.drag.is_some() {
                 slides_ui::on_drag_move(app, ev.client_x() as f64, ev.client_y() as f64);
+            }
+            if app.slides.tl_drag.is_some() {
+                slides_ui::on_timeline_move(app, ev.client_x() as f64);
             }
         });
     });
@@ -1379,11 +1432,17 @@ fn install_listeners() {
             if app.calc.shape_drag.is_some() {
                 calc_ui::on_shape_end(app);
             }
+            if app.calc.chart_drag.is_some() {
+                calc_ui::on_chart_end(app);
+            }
             if app.calc.drag_sel || app.calc.fill.is_some() {
                 calc_ui::on_sel_end(app);
             }
             if app.slides.drag.is_some() {
                 slides_ui::on_drag_end(app);
+            }
+            if app.slides.tl_drag.is_some() {
+                slides_ui::on_timeline_end(app);
             }
         });
     });
@@ -1396,12 +1455,21 @@ fn install_listeners() {
         with_app(|app| {
             if app.view == View::Writer && id == "w-page" {
                 writer_ui::on_page_input(app);
+            } else if app.view == View::Writer && field.starts_with("w-rc-") {
+                // Empfängerliste: jede Eingabe sofort im Browser speichern (kein Neuzeichnen).
+                writer_ui::on_change(app, &field, &value);
+            } else if app.view == View::Writer && matches!(field.as_str(), "w-cmt-draft" | "w-cmt-reply" | "w-cmt-author") {
+                // Kommentar-Entwurf und Autor: live merken, ohne neu zu zeichnen.
+                writer_ui::on_comment_input(app, &field, &value);
             } else if app.view == View::Calc && id == "calc-editor" {
                 calc_ui::on_editor_input(app, &value);
             } else if app.view == View::Calc && (id == "calc-find-input" || id == "calc-replace-input") {
                 calc_ui::on_find_input(app);
             } else if app.view == View::Slides && field == "sl-notes" {
                 slides_ui::on_notes_input(app, &value);
+            } else if app.view == View::Slides && field.starts_with("sl-master:") {
+                // Folienmaster: Farbwahl sofort live übernehmen.
+                slides_ui::on_master_input(app, &field, &value);
             } else if field == "sb-zoom" {
                 match app.view {
                     View::Writer => writer_ui::set_zoom_live(app, &value),
@@ -1426,6 +1494,19 @@ fn install_listeners() {
             return;
         }
         let value = element_value(&target);
+        if id == "pp-handout-n" {
+            with_app(|app| {
+                app.slides.handout_per = match value.trim() {
+                    "1" => 1,
+                    "2" => 2,
+                    "6" => 6,
+                    _ => 4,
+                };
+                app.slides.print_mode = "handout".into();
+                print_ui::open(app);
+            });
+            return;
+        }
         with_app(|app| {
             if app.view == View::Calc && id == "calc-editor" {
                 calc_ui::on_editor_blur(app);
@@ -1611,6 +1692,34 @@ fn install_listeners() {
             });
             return;
         }
+        // Dialog „Pivot-Tabelle“ (Calc): Enter erstellt die Auswertung, Esc bricht ab.
+        if target_id.starts_with("pv-") {
+            if ev.key() == "Enter" {
+                ev.prevent_default();
+                with_app(|app| {
+                    if app.view == View::Calc && app.calc.pivot_open {
+                        calc_ui::action(app, "pivot:ok");
+                    }
+                });
+            } else if ev.key() == "Escape" {
+                ev.prevent_default();
+                with_app(|app| {
+                    if app.view == View::Calc {
+                        calc_ui::action(app, "pivot:cancel");
+                    }
+                });
+            }
+            return;
+        }
+        if ev.key() == "Escape" && dom::qs("#pv-dialog").is_some() {
+            ev.prevent_default();
+            with_app(|app| {
+                if app.view == View::Calc {
+                    calc_ui::action(app, "pivot:cancel");
+                }
+            });
+            return;
+        }
         // Dialog „Bedingte Formatierung“ (Calc): Enter übernimmt die Regel, Esc schließt.
         if target_id.starts_with("cf-") {
             if ev.key() == "Enter" {
@@ -1638,6 +1747,31 @@ fn install_listeners() {
                     calc_ui::cf_action(app, "close");
                 }
             });
+            return;
+        }
+        // Dialoge „Empfängerliste“ und „Platzhalter einfügen“ (Writer): Esc schließt, Enter in einem Empfängerfeld übernimmt den Wert.
+        // Fenster „Folienmaster“ (Slides): Esc schließt.
+        if ev.key() == "Escape" && dom::qs("#sl-master-dialog").is_some() {
+            ev.prevent_default();
+            with_app(|app| {
+                if app.view == View::Slides {
+                    slides_ui::action(app, "master:close");
+                }
+            });
+            return;
+        }
+        if ev.key() == "Escape" && (dom::qs("#w-rc-dialog").is_some() || dom::qs("#w-ph-dialog").is_some()) {
+            ev.prevent_default();
+            with_app(|app| {
+                if app.view == View::Writer {
+                    let act = if app.writer.ph_open { "rc:ph:close" } else { "rc:close" };
+                    writer_ui::action(app, act);
+                }
+            });
+            return;
+        }
+        if target_id.starts_with("w-rc-") && ev.key() == "Enter" {
+            ev.prevent_default();
             return;
         }
         if target_id == "modal-input" {

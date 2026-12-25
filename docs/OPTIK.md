@@ -68,7 +68,9 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
   Strg+H, Strg+F, Tab, Enter, F5, Esc) und eine Auswahl häufiger Sonderzeichen (€, §, ©, ®, ™, Aufzählung,
   Gedankenstrich) zum Einfügen.
 - Waagerechtes Lineal über der Seite und **senkrechtes Lineal** links neben der Seite (Höhe = Seitenhöhe,
-  graue Randbänder, zwei Textbereich-Marken); weiße Seite mit Schatten auf grauem Grund; A4.
+  graue Randbänder, zwei Textbereich-Marken); weiße Seite mit Schatten auf grauem Grund; A4. Seit O8 zeigen
+  Seite und Lineal die in „Seite einrichten“ gewählten Maße, Ränder als Flächen und bei Spiegelrändern
+  wechselnde Innen-/Außenseiten.
 - **Schmale Fenster** (in M neu): Die Seite wird **verkleinert dargestellt** (Faktor 0,24–1,0, live beim Ziehen
   des Fensters), statt waagerecht zu scrollen; waagerechtes und senkrechtes Lineal werden mit verkleinert und
   bleiben sichtbar. Bei 480 px: Seite 396 px breit, Zoom 50 %; bei 320 px: Zoom 30 %. „Seitenbreite“ setzt
@@ -93,7 +95,7 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | „Format übertragen“ fehlte | mittel | **in M behoben** (eigenes Register mit Pinsel für Schrift und Absatz, Esc bricht ab) |
 | Register „Hilfe“ fehlte | klein | **in M behoben** (Kürzelübersicht und Sonderzeichen) |
 | Bei schmalen Fenstern blieb der A4-Bogen 794 px breit und wurde waagerecht gescrollt | klein | **in M behoben** (Seite und Lineal werden verkleinert dargestellt, kein waagerechtes Scrollen nötig) |
-| Register „Sendungen“ fehlt | groß | offen (kein Serienbrief, keine Etiketten) |
+| Register „Sendungen“ fehlt | groß | **behoben in O3c**: Register „Sendungen“ mit Empfängerliste (Anrede, Name, Straße, PLZ, Ort; Zeilen hinzufügen, löschen, bearbeiten; im Browser gespeichert, zwei Beispielzeilen), „Platzhalter einfügen“ («Anrede», «Name», «Straße», «PLZ», «Ort» an der Cursorstelle) und Seriendruck („Seriendruck fertig stellen“ erzeugt je Empfänger ein Dokument mit eingesetzten Werten, Blättern und „Zur Vorlage“; „Drucken“ druckt alle über die Writer-Druckvorschau; leere Felder bleiben leer) |
 | Kein echtes Satzspiegel-Layout: Seitenumbrüche werden aus Absatzhöhen geschätzt, kein Umbruch mitten in Tabellen, keine Fußnoten | groß | offen |
 | Keine Schnellzugriffleiste in der Titelleiste | klein | **in N behoben** (Speichern, Rückgängig, Wiederholen, Drucken mit Symbol und Tooltip in allen drei Programmen) |
 | Keine Kontextregister beim Anklicken von Tabellen/Bildern | mittel | **teilweise in N behoben**: Register „Bild“ mit Zuschnitt, Größe, Position, Umbruch erscheint beim Anklicken eines Bildes; Kontextregister „Tabellenwerkzeuge“ fehlt weiterhin |
@@ -151,10 +153,10 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | Bedingte Formatierung nur als Zellwert-, Text- und Farbskala-Regeln | mittel | **in M behoben** (neu: Formel, Datenbalken, Symbolsatz – Anzeige, Export, Import) |
 | „Bearbeiten“ zeigt AutoSumme, Löschen, Rückgängig/Wiederholen, kein Suchen/Ersetzen | mittel | **in N behoben**: „Suchen und Ersetzen“ im Start-Register, Strg+H/Strg+F, Treffer über alle Blätter markiert, Ersetzen einzeln/alle |
 | Blattregister nur links unten, kein horizontaler Bildlauf/Blatt-Navigation | klein | **in N behoben**: ◀◀ ◀ ▶ ▶▶, Kontextmenü auf dem Register (Umbenennen, Duplizieren, Löschen, Ausblenden, Einblenden), „… n“ für ausgeblendete Blätter |
-| Datenbalken nur als einfarbiger Balken (kein Farbverlauf, kein Mindest-/Höchstwert-Regler) | klein | **teilweise in N behoben**: Farbverlauf ist da; Mindest-/Höchstwert-Regler fehlen weiterhin |
+| Datenbalken nur als einfarbiger Balken (kein Farbverlauf, kein Mindest-/Höchstwert-Regler) | klein | **behoben** (N: Farbverlauf; O2b: Mindest-/Höchstwert je „Automatisch“ oder „Wert“, bleibt im `.xlsx`-Rundlauf erhalten – Regler waren bereits im Quelltext, in O2b geprüft und mit Tests abgesichert) |
 | Symbolsatz nur die drei Zeichen ▲ ● ▼ (keine Ampel-/Pfeil-Varianten, keine 4-/5-stufigen Sätze) | klein | offen |
-| Kein „Daten → Text in Spalten / Duplikate entfernen“ (Suchen/Ersetzen ist in N behoben) | mittel | offen |
-| Diagramme nur als Säulendiagramm, nicht im Blatt bearbeitbar; keine Pivot-Tabellen, keine Bilder im Blatt | groß | offen |
+| Kein „Daten → Text in Spalten / Duplikate entfernen“ (Suchen/Ersetzen ist in N behoben) | mittel | **teilweise in O2c**: „Text in Spalten“ (Trennzeichen inkl. eigenes Zeichen, Vorschau, Undo/Redo) vorhanden, Dialog schließt nach dem Aufteilen; „Duplikate entfernen“ offen |
+| Diagramme (Säulen, Linien, Kreis) im Blatt bearbeitbar (Art, Bereich, Titel, Achsen, Legende, Datenbeschriftungen, Ziehen/Größe); Pivot-Tabellen und Bilder im Blatt | mittel | **in O7/O9 behoben** (Diagramme in O7; Pivot-Tabellen in O9; Bilder im Blatt bleiben offen) |
 | „Format übertragen“ nur einmalig (kein Doppelklick für mehrere Ziele) | klein | **in N behoben**: Doppelklick auf den Pinsel lässt ihn bis Esc aktiv |
 
 ## Slides
@@ -185,9 +187,9 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 |---|---|---|
 | Kein „Suchen/Ersetzen“ | mittel | **in M behoben** (Leiste wie in Writer, Strg+H/Strg+F, Treffer markiert, Ersetzen einzeln/alle, Rückgängig) |
 | Rechte Seitenleiste unter 820 px nicht erreichbar | mittel | **in M behoben** (Chevron bleibt sichtbar, Leiste öffnet als Überlagerung über der Bühne) |
-| Kein Handzettel-/Notizseiten-Druck (nur eine Folie pro Querformat-Seite) | mittel | offen |
-| Kein Folienmaster: Designs und Layouts nicht bearbeitbar, keine Platzhalter-Verknüpfung | mittel | offen |
-| Animationen ohne Bewegungspfade/Hervorhebungen, Übergänge ohne Zoom/Morphen/Splittern | mittel | offen |
+| Kein Handzettel-/Notizseiten-Druck (nur eine Folie pro Querformat-Seite) | mittel | **in O5 behoben**: Register „Ansicht“ → Gruppe „Drucken“ mit „Folien“, „Handzettel“ (1/2/4/6 Folien pro Seite als Raster mit Foliennummern) und „Notizen“ (Folie mit Notiztext pro Seite); in der vorhandenen Druckvorschau umschaltbar; Notizen je Folie werden in der .pptx gespeichert und wieder gelesen |
+| Kein Folienmaster: Designs und Layouts nicht bearbeitbar, keine Platzhalter-Verknüpfung | mittel | **in O4 behoben**: Fenster „Folienmaster“ (Register „Ansicht“) mit Hintergrundfarbe/-bild, Schriftart und -farbe für Titel und Text sowie Position/Größe der Platzhalter; Folien erben die Werte, eigene Formatierungen bleiben; sofort sichtbar, rückgängig, im .pptx-Export und Reimport erhalten. Designs und Layouts selbst bleiben unverändert |
+| Animationen ohne Bewegungspfade/Hervorhebungen, Übergänge ohne Zoom/Morphen/Splittern | mittel | **in O6 teilweise behoben**: Bereich „Animation“ (Register „Ansicht“) mit Zeitachse je Objekt (Effekt, Startart, Dauer, Verzögerung, ziehbare Balken, Abspielen/Stopp im Bühnenbereich); .pptx speichert Effekte, Startarten, Dauer und Verzögerung. Bewegungspfade/Hervorhebungen und Zoom/Morphen/Splittern fehlen weiter |
 | Keine Tabellen, Diagramme oder SmartArt-Objekte auf Folien | groß | offen |
 | Keine Referentenansicht mit Notizen und Zeit (Notizen nur mit N im Präsentationsmodus) | mittel | offen |
 
@@ -200,8 +202,8 @@ sortiert nach Aufwand:
 **Klein (wenige Stunden je Punkt)**
 - Writer: Kontextregister „Tabellenwerkzeuge“ (Zeile/Spalte einfügen/löschen, verbinden, Rahmen, Schattierung);
   Bildgröße auch durch Ziehen an der Bildecke; Textfluss-Umbruch im Satzspiegel (siehe groß).
-- Calc: „Alle abwählen“ in der Häkchen-Liste; AutoFit per Doppelklick auf die Spalten-/Zeilengrenze;
-  Mindest-/Höchstwert-Regler für Datenbalken; weitere Symbol-Varianten; Knopf „Weitere Blätter“ für sehr viele
+- Calc: AutoFit per Doppelklick auf die Spalten-/Zeilengrenze;
+  weitere Symbol-Varianten; Knopf „Weitere Blätter“ für sehr viele
   Register (die Leiste scrollt bereits).
 - Slides: Knopf „Ans Fenster anpassen“ (100 %) und Layout-Vorschau im Menü; Foliennummern ein-/ausblenden;
   Suche mit „Nur aktuelle Folie“-Schalter.
@@ -212,18 +214,18 @@ sortiert nach Aufwand:
 - Writer: Kontextregister „Tabellenwerkzeuge“ (Zeile/Spalte einfügen/löschen, verbinden, Rahmen, Schattierung);
   Kopf-/Fußzeile und Seitenränder je Abschnitt; Fußnoten; Register „Überprüfen“ mit Wortzahl und
   Silbentrennungs-Hinweis; Suchen mit Platzhaltern.
-- Calc: „Daten“-Befehle (Text in Spalten, Duplikate entfernen, Gültigkeit); Zellkommentare;
+- Calc: „Daten“-Befehle (Duplikate entfernen, Gültigkeit); Zellkommentare;
   Namen für Bereiche („Namen definieren“); Blattschutz; eigene Zahlenformat-Codes.
-- Slides: Handzettel- und Notizseiten-Druck; Folienmaster bearbeiten; Übergänge mit Dauer und Ton; Linien- und
+- Slides: Übergänge mit Dauer und Ton; Linien- und
   Kreisdiagramme auf Folien; Objekt-Formatierung mit Schatten und Transparenz.
 - Gemeinsam: vollständige Kontextmenüs je Objektart; Rückgängig mit Verlauf (Liste der Schritte); Tastaturbedienung
   der Menübänder (Alt-Zugriffstasten).
 
 **Groß (Wochen bis Monate, in dieser Runde bewusst weggelassen)**
-- Writer: echtes Satzspiegel-Layout mit Umbruch mitten in Absätzen/Tabellen, Silbentrennung, Tabellen über
-  Seiten; Änderungen verfolgen und Kommentare; Register „Sendungen“ (Serienbrief mit Datenquelle); Felder und
-  Querverweise; Inhaltsverzeichnis aktualisierbar.
-- Calc: Diagramme im Blatt bearbeiten (alle Arten, Achsen, Datenbeschriftung); Pivot-Tabellen; inkrementelle
+- Writer: Umbruch mitten in Absätzen/Tabellen, Silbentrennung, Tabellen über
+  Seiten; Änderungen verfolgen und Kommentare; Felder und Querverweise; Inhaltsverzeichnis aktualisierbar;
+  Seriendruck über die Empfängerliste hinaus (z. B. Etiketten, Filter, Bedingungen, Sortierung).
+- Calc: Pivot-Tabellen; inkrementelle
   Neuberechnung sehr großer Blätter; Bilder und Formen mit Text; Blattschutz und bedingte Formatierung mit
   übergreifenden Bezügen.
 - Slides: echte Animations-Engine (Bewegungspfade, Hervorheben, Reihenfolge mit Zeitachse); weitere Übergänge
@@ -246,3 +248,239 @@ Kontextregister „Bild“ mit Zuschneiden (auch direkt an acht Griffen), Größ
 und Reimport in die .docx. Offen bleiben die großen Punkte (echtes Satzspiegel-Layout, Diagramm-/Master-
 Bearbeitung, Zusammenarbeit) und einige kleine/mittlere Komfortfunktionen (z. B. Kontextregister für Tabellen,
 Datenbalken-Regler, „Alle abwählen“). Diese Punkte stehen auch in der README unter „Grenzen“.
+
+## Nachtrag Runde O1a (24.12.2026)
+
+Der kleine Writer-Punkt aus der N-Liste ist umgesetzt: Steht der Schreibzeiger in einer Tabelle, erscheint oben
+im Menüband das Kontextregister „Tabelle“ (wie „Tabellenwerkzeuge“ in Word). Es zeigt genau die vereinbarten
+Knöpfe: Zeile oben, Zeile unten, Spalte links, Spalte rechts, Zelle verbinden, Zelle teilen, Rahmen an/aus,
+Kopfzeile wiederholen, Zeile löschen, Spalte löschen; dazu einen Hinweis „Tabelle 4 × 3 · Zelle A4“ und bei
+markiertem Bereich dessen Koordinaten. Verbundene Zellen, Rahmen und die wiederholte Kopfzeile bleiben im
+`.docx`-Export und beim Reimport erhalten. Bild: `shots/o-writer-table.png`.
+
+Weiter offen (unverändert): Zellschattierung und Spaltenbreiten per Ziehen, Tabellen über Seiten hinweg,
+Tabellenstile, Formeln in Tabellenzellen.
+
+## Nachtrag Runde O1b (24.12.2026)
+
+Bei Bildern mit Umbruch „Quadrat rechts“ bleibt der X-Versatz beim `.docx`-Export und beim Reimport erhalten
+(Export schreibt die Lage ab linker Satzspiegelkante, der Import rechnet sie mit der Satzspiegelbreite wieder
+zurück); andere Umbrucharten sind unverändert. Zusätzlich behoben: Dokumente mit umflossenen Bildern zeigten
+wegen eines Fehlers im Seitenumbruch eine leere Seite – der Text läuft jetzt wieder links bzw. rechts neben dem
+Bild weiter, und das Bild ist nach dem Reimport sichtbar. Bild: `shots/o-image-offset.png`.
+
+## Nachtrag Runde O2a (24.12.2026)
+
+Bei „Quadrat links“, „Quadrat rechts“ und dem neuen „Eng“ steht der Text neben dem Bild: Bildabsätze ohne Text
+haben keine Zeilenhöhe mehr, der Text beginnt direkt auf Bildhöhe und läuft neben dem Bild statt darunter. Die
+Bildbreite zählt nicht mehr als Schriftgröße; mehrere Bilder hintereinander stehen nebeneinander bzw. untereinander
+ohne Überlappung. Nach dem `.docx`-Export und Reimport sieht es genauso aus. „Eng“ steht im Register „Bild“ als
+„Eng (Text direkt neben dem Bild)“ (6 px Abstand, Text rechts). Bild: `shots/o-wrap-around.png`.
+
+## Nachtrag Runde O2b (24.12.2026)
+
+Datenbalken: Im Regel-Dialog lassen sich Minimum und Maximum je auf „Automatisch“ oder „Wert“ stellen; die
+Balkenlänge folgt diesen Grenzen, die Regelbeschreibung nennt feste Werte, und der `.xlsx`-Export/Reimport
+erhält sie. Autofilter: „Alle abwählen“ im Filterfenster entfernt alle Haken auf einmal, das Fenster bleibt offen
+und einzelne Haken lassen sich neu setzen. Bild: `shots/o-calc-bars.png`.
+
+## Nachtrag Runde O2c (24.12.2026)
+
+„Text in Spalten“ im Register „Daten“ teilt markierte Zellen an Semikolon, Komma, Tabulator, Leerzeichen oder einem
+eigenen Zeichen auf mehrere Spalten nach rechts auf, mit Vorschau der Aufteilung; Schließen, Abbrechen und Esc
+funktionieren, und der Dialog schließt nach „Aufteilen“ (behoben). Strg+Z macht die ganze Aufteilung in einem
+Schritt rückgängig, Strg+Y wiederholt sie. Bild: `shots/o-text-to-columns.png`.
+
+## Nachtrag Runde O3a (25.12.2026)
+
+Neues Register „Sendungen“ zwischen „Überprüfen“ und „Ansicht“: Menüband mit „Empfängerliste“ und Statuszeile.
+Das Fenster „Empfängerliste“ zeigt eine Tabelle mit Anrede, Name, Straße, PLZ und Ort; jede Zelle ist direkt
+bearbeitbar, „Zeile hinzufügen“ hängt eine Zeile an, „Löschen“ entfernt sie, „Schließen“/Esc schließen das
+Fenster. Beim ersten Öffnen stehen zwei Beispielzeilen bereit; die Liste wird bei jeder Änderung unter
+`strudel.writer.recipients` im Browser gespeichert und übersteht ein Neuladen. Bild: `shots/o-sendungen-liste.png`.
+
+## Nachtrag Runde O3b (25.12.2026)
+
+„Platzhalter einfügen“ im Register „Sendungen“ öffnet eine kleine Auswahl mit «Anrede», «Name», «Straße», «PLZ»
+und «Ort». Ein Klick setzt den Platzhalter als normalen Text an der Cursorstelle ein (Modell, Seite und Autosave
+sofort aktualisiert), Esc/Schließen bricht ab. Die Einfügung lässt sich mit Strg+Z entfernen und mit Strg+Y
+wiederherstellen. Platzhalter überstehen Speichern als `.docx` und erneutes Öffnen unverändert. Bild:
+`shots/o-platzhalter.png`.
+
+## Nachtrag Runde O3c (25.12.2026)
+
+„Seriendruck fertig stellen“ ersetzt in der Vorlage «Anrede», «Name», «Straße», «PLZ» und «Ort» durch die Werte
+jedes Empfängers und zeigt je Empfänger ein schreibgeschütztes Dokument im Writer-Fenster; die Leiste
+„Seriendruck · Empfänger i von n · Name“ blättert mit „◀ Zurück“/„Weiter ▶“ und führt mit „Zur Vorlage“ zurück
+zum Ausgangsdokument. Leere Felder bleiben leer (kein „undefined“, kein «»). „Drucken“ öffnet die vorhandene
+Druckvorschau mit allen Empfängerdokumenten hintereinander. Bilder: `shots/o-serienbrief-fertig.png`,
+`shots/o-serienbrief-druck.png`.
+
+## Nachtrag Runde O4 (25.12.2026)
+
+Fenster „Folienmaster“ im Register „Ansicht“: Der Nutzer legt für alle Folien Hintergrundfarbe oder
+Hintergrundbild, Schriftart und Schriftfarbe für Titel und Text sowie Position und Größe der Platzhalter für Titel
+und Inhalt fest. Jede Folie übernimmt diese Werte, solange sie nicht selbst eine eigene Formatierung hat (eigener
+Folienhintergrund, eigene Schrift/Farbe/Position eines Textfelds). Änderungen sind sofort auf allen Folien und
+Miniaturansichten sichtbar, mit einem Rückgängig-Schritt rückgängig zu machen und überstehen den .pptx-Export und
+den Reimport. Bild: `shots/o-folienmaster.png`.
+
+## Nachtrag Runde O5 (25.12.2026)
+
+Handzettel und Notizen drucken in Slides über den vorhandenen Druckweg: Im Register „Ansicht“ (Gruppe „Drucken“)
+und in der Druckvorschau selbst lässt sich zwischen „Folien“ (eine Folie pro Querformat-Seite), „Handzettel“
+(1, 2, 4 oder 6 Folien pro Seite als kleine Bilder im Raster, mit Foliennummern unter jedem Bild) und „Notizen“
+(eine Hochformat-Seite mit Folie und ihrem Notiztext) wählen. Das Notizfeld unter der Folie gibt es je Folie;
+seine Texte überstehen Speichern als .pptx und erneutes Öffnen. Bild: `shots/o-handzettel.png`.
+
+## Nachtrag Runde O6 (25.12.2026)
+
+Animations-Zeitachse in Slides: Über „Ansicht“ → „Animation“ erscheint unter der Bühne der Bereich „Animation“
+mit den Objekten der Folie untereinander, je Effekt (Einblenden, Von links/rechts/oben/unten hereingleiten,
+Ausblenden, Erscheinen, Verschwinden), Startart („Beim Klick“, „Mit vorheriger“, „Nach vorheriger“), Dauer und
+Verzögerung in Sekunden als Eingabefeld und als ziehbarer Balken (Balken = Verzögerung, rechte Kante = Dauer).
+„▶ Abspielen“ spielt die Folie mit den Animationen im Bühnenbereich ab, „■ Stopp“ beendet die Vorschau.
+Effekte, Startarten, Dauer und Verzögerung werden in der .pptx gespeichert und beim Reimport gelesen. Bild:
+`shots/o-animation-zeitachse.png`.
+
+
+## Nachtrag Runde O7 (25.12.2026)
+
+Bearbeitbare Diagramme in Calc: „Einfügen“ → „Diagramm“ erzeugt aus dem markierten Bereich ein Diagramm als Feld
+über den Zellen (Kopfzeile mit Titel, Art, „Bearbeiten“, „×“; Ecke unten rechts zum Ziehen der Größe). Doppelklick
+oder „Bearbeiten“ öffnet rechts das schwebende Panel „Diagramm bearbeiten“ mit Diagrammart (Säulen, Linien, Kreis),
+Datenbereich (Eingabefeld oder „Aktuelle Markierung“), Titel, X-/Y-Achsentitel sowie Legende und Datenbeschriftungen
+(Ja/Nein). Das Diagramm zeichnet sich sofort neu, wandert beim Scrollen mit dem Blattinhalt und bleibt beim
+Verschieben über den Zellen; Lage, Größe und Einstellungen überstehen Speichern als `.xlsx` und erneutes Öffnen.
+Bild: `shots/o-diagramm-bearbeiten.png`.
+
+
+## Nachtrag Runde O8 (25.12.2026)
+
+„Seite einrichten“ im Register „Layout“ öffnet ein Fenster mit Seitenformat (A4, A5, Letter, eigenes Maß),
+Ausrichtung, Rändern oben/unten/links/rechts, Bundsteg, Spiegelrändern (innen/außen) und Abstand von Kopf-/
+Fußzeile zur Blattkante – alle Längen in Zentimetern. Die Seite zeigt den Satzspiegel mit getönten Randflächen
+und gestricheltem Rahmen, das Lineal die Randbänder und Textbereichsmarken; bei Spiegelrändern wechselt die
+breite Innenseite wie im Buch von Seite zu Seite. „Standard wiederherstellen“ setzt A4 hoch mit 2,5 cm rundum.
+Alle Maße stehen in der `.docx` (`pgSz`, `pgMar` mit `header`/`footer`/`gutter`, `<w:mirrorMargins/>` in
+`settings.xml`) und kommen beim Öffnen zurück. Bild: `shots/o-satzspiegel.png`.
+
+
+## Nachtrag Runde O9 (25.12.2026)
+
+Pivot-Tabellen in Calc: „Daten“ → „Pivot-Tabelle“ öffnet einen Dialog mit Quelldaten (markierter Bereich oder
+eingetippt), Zeilenfeld, optionalem Spaltenfeld, Wertefeld und Rechenart (Summe, Anzahl, Mittelwert, Min, Max);
+die erste Zeile des Bereichs liefert die Feldnamen. Das Ergebnis steht als echtes Blatt „Pivot“ mit
+Zeilen-/Spaltenbeschriftungen, Summenspalte, Summenzeile und Gesamtwert (Kopfzeile blau hinterlegt, Summen fett,
+Rahmen). Über dem Raster zeigt eine Leiste Quelle, Bereich und Felder sowie „Aktualisieren“ (rechnet aus den
+aktuellen Quelldaten neu) und „Zurück zur Quelle“ (wechselt zum Quellblatt mit markiertem Bereich). Das Pivot-Blatt
+wird als normales Blatt mit Werten in der `.xlsx` gespeichert und kommt beim Öffnen mit Leiste und Werten zurück.
+Bild: `shots/o-pivot.png`.
+
+
+## Nachtrag Runde O10 (25.12.2026)
+
+Gesamtprobe über Writer, Calc und Slides auf der Vorschau (`?v=o10`, Playwright, Fenster 1280 × 800). Die
+Galerie liegt unter `shots/gesamt/` und zeigt die wichtigsten Ansichten der geprüften Abläufe:
+
+- `01-writer-satzspiegel.png` – Writer: Fenster „Seite einrichten“ mit Buchlayout (Spiegelränder, Bundsteg,
+  Kopf-/Fußzeile) und getöntem Satzspiegel.
+- `02-writer-serienbrief-fertig.png` – Writer: Serienbrief fertig gestellt, Empfänger 1 von 3 (Erika Mustermann)
+  im Brief und Empfängerleiste mit Blätterknöpfen.
+- `03-writer-serienbrief-druck.png` – Writer: Druckvorschau mit drei Empfängerdokumenten und eigenen
+  Empfängerköpfen.
+- `04-writer-tabelle.png` – Writer: eingefügte 3×3-Tabelle mit „Artikel“, nach „Zeile unten“ vier Zeilen, offenes
+  Kontextregister „Tabelle“.
+- `05-writer-bild-umbruch.png` – Writer: Bild mit Umbruch „Quadrat links“ (Bild-Register sichtbar), Text läuft
+  rechts neben dem Bild, darunter die Tabelle.
+- `06-calc-diagramm.png` – Calc: bearbeitbares Liniendiagramm „Umsatz je Monat“ mit Achsentiteln und
+  Datenbeschriftungen, Panel „Diagramm bearbeiten“.
+- `07-calc-pivot-dialog.png` – Calc: Dialog „Pivot-Tabelle“ mit Bereich A1:C6 und Vorauswahl
+  Monat/Produkt/Umsatz/Summe.
+- `08-calc-pivot.png` – Calc: Blatt „Pivot“ mit Werten, Summenspalte/-zeile, Gesamt 68 und Leiste
+  „Aktualisieren“/„Zurück zur Quelle“.
+- `09-calc-datenbalken.png` – Calc: Datenbalken in der Umsatzspalte und Dialog „Bedingte Formatierung“.
+- `10-slides-notizen.png` – Slides: drei Folien in der Übersicht, Folie 3 aktiv, Notizenbereich mit
+  Abschlussnotiz.
+- `11-slides-master.png` – Slides: Fenster „Folienmaster“ mit geändertem Hintergrund, Schriftarten, Farben und
+  Platzhaltermaßen.
+- `12-slides-zeitachse.png` – Slides: Animations-Zeitachse mit zwei Balken und laufender Vorschau
+  („Animationsvorschau läuft“).
+- `13-slides-handzettel-2.png` – Slides: Handzettel 2 Folien pro Seite (zwei Seiten, Folien 1–3 mit Nummern).
+- `14-slides-handzettel-6.png` – Slides: in der Vorschau auf 6 Folien pro Seite umgestellt (eine Seite, sechs
+  Plätze, drei belegte).
+- `15-slides-notizen-druck.png` – Slides: Druckvorschau „Notizen“ mit Hochformat-Seite, Folie 1 und Notiztext.
+
+
+## Nachtrag Runde P1 (25.12.2026)
+
+Nachholproben zu den offenen Punkten aus O10, gemessen an der Vorschau nach Deploy P1 (`?v=p1…`, Playwright,
+Fenster 1280 × 800); Werte in `docs/LEISTUNG.md`, Abschnitt 33. Die neuen Bilder liegen unter `shots/p1/`:
+
+- `p1-diagramm-unter-daten.png` – Calc: neu eingefügtes Diagramm „Umsatz je Monat“ liegt jetzt ab Zeile 7, also
+  8 px unter dem markierten Bereich A1:C6; die Datenzellen und das Panel „Diagramm bearbeiten“ bleiben sichtbar.
+- `p1-animation-vorschau.png` – Slides: laufende Animationsvorschau mit Titel, Untertitel und drittem Textfeld;
+  die Füllmodus-Korrektur hält Objekt 1 zwischen seinen beiden Animationen sichtbar.
+- `p1-pivot-ohne-spaltenfeld.png` – Calc: Pivot-Blatt ohne Spaltenfeld mit genau einer Wertspalte
+  „Summe von Umsatz“ (Jan 30, Feb 20, Mär 8, Summe 58) und Leiste mit „ohne Spaltenfeld“.
+- `p1-pdf-writer.png`, `p1-pdf-calc.png`, `p1-pdf-slides.png` – gerenderte erste Seiten der über den
+  Browser-Druckweg erzeugten PDFs (`downloads/p1/`): Writer mit Buchlayout und Spiegelrand, Calc mit Raster und
+  Diagramm unter den Daten, Slides-Handzettel 2 mit zwei Folien auf der ersten Seite.
+
+Die Druckvorschau zeigt das Diagramm im Calc-Blatt nun ebenfalls unterhalb der Daten statt darüber; die
+Druckseiten-Ränder des Writers und die Handzettel-Aufteilung sind unverändert. Die Oberfläche selbst wurde nicht
+umgestaltet; neu sind nur die korrigierte Diagrammlage, die Pivot-Ausgabe ohne doppelte Spalte und der
+Animationsfüllmodus. Keine Produktionsseite, keine Commits.
+
+
+## Nachtrag Runde P2 (25.12.2026)
+
+Fußnoten und Inhaltsverzeichnis im Writer, gemessen an der Vorschau nach Deploy P2 (`?v=p2…`, Playwright,
+Fenster 1400 × 900); Werte in `docs/LEISTUNG.md`, Abschnitt 34. Die neuen Bilder liegen unter `shots/p2/`:
+
+- `p2-writer-fussnoten-fenster.png` – Writer mit Register „Verweise“ (Knöpfe „Fußnote einfügen“ und „Fußnote löschen“,
+  Gruppe „Fußnoten (2)“): am Seitenende steht die zweite Fußnote mit Trennlinie, kleinerer Schrift und Nummer 2;
+  Hinweis „Fußnote 2 eingefügt – schreiben Sie den Text im Fußnotenbereich am Seitenende.“
+- `p2-writer-fussnoten-seite1.png` – Seitenende von Seite 1 mit Trennlinie und „1 Erste Fußnote“.
+- `p2-writer-fussnoten-seite2.png` – Seitenende von Seite 2 mit Trennlinie und „2 Zweite Fußnote“.
+- `p2-writer-verzeichnis-fenster.png` – Seite 1 nach „Inhaltsverzeichnis einfügen“: Titel „Inhaltsverzeichnis“,
+  darunter die Einträge „Kapitel Eins Neu“ (Seite 1) und „Kapitel Zwei“ (Seite 2), rechtsbündige Seitenzahlen mit
+  Füllpunkten, darunter die Überschrift „Kapitel Eins Neu“ mit hochgestellter Fußnotenmarke 1; Hinweis
+  „Inhaltsverzeichnis aktualisiert (2 Einträge).“
+- `p2-writer-verzeichnis-sprung.png` – nach Klick auf den Verzeichnis-Eintrag „Kapitel Zwei“: Seite 2 mit
+  Überschrift „Kapitel Zwei“, Absatz „Mehr Text.“ und Fußnotenmarke 2.
+- `p2-writer-wieder-geoeffnet.png` – `.docx` im frischen Profil geöffnet: Überschrift „Kapitel Zwei“ mit
+  Fußnotenmarke 2 und Hinweis „p2-writer.docx importiert. Übernommen: Überschriften, Absätze, …“.
+
+Das Register „Verweise“ ist zweigeteilt in „Fußnoten“ und „Inhaltsverzeichnis“; der Hinweis rechts nennt die Zahl
+der Überschriften und Fußnoten. Das Verzeichnis nutzt in der Seitenansicht eingerückte Einträge mit punktierter
+Führung (`.w-toc-dots`) und Seitenzahl am rechten Rand (`.w-toc-page`); die Fußnotenbereiche (`.w-fn-area`) stehen
+am unteren Seitenrand, abgesetzt durch eine kurze Trennlinie (`.w-fn-sep`) und kleinere Schrift. Keine
+Produktionsseite, keine Commits.
+
+## Nachtrag Runde P3 (25.12.2026)
+
+Kommentare (Randnotizen) im Writer, gemessen an der Vorschau nach Deploy P3 (`?v=p3…`, Playwright,
+Fenster 1280 × 900, für die Anzeige zusätzlich 800 × 900 und 480 × 900); Werte in `docs/LEISTUNG.md`,
+Abschnitt 35. Die neuen Bilder liegen unter `shots/p3/`:
+
+- `p3-writer-review-leer.png` – Register „Überprüfen“ mit den Knöpfen „Neuer Kommentar“, „Kommentar löschen“,
+  „Kommentare anzeigen“ und „Markup anzeigen“ (Gruppe „Kommentare“), kleiner Einstellung „Autor“ und
+  Rechtschreibprüfung; die Seite ist noch ohne Kommentare.
+- `p3-writer-kommentare-1280.png` – zwei Kommentarkästchen am rechten Rand mit gelber Linie zur markierten
+  Stelle; Kästchen 1 („Bitte prüfen.“, Autor „StrudelOffice“, erledigt/durchgestrichen) mit Antwort „Bert –
+  Antwort eins.“ und den Knöpfen „Wieder öffnen“, „Antworten“, „Zur Stelle“; Kästchen 2 („Am Cursor.“, Autor
+  „Anna Prüfer“) am Punkt-Anker. Der markierte Text ist gelb eingefärbt.
+- `p3-writer-1280.png`, `p3-writer-800.png`, `p3-writer-480.png` – dieselben Kommentare bei 1280 px (rechte
+  Randspalte mit Verbindungslinien), 800 px und 480 px (Liste unter der Seite, keine Überlappung).
+- `p3-writer-druck.png` – Druckvorschau: nur der reine Text, keine Kommentarkästchen, Linien oder Markierungen.
+- `p3-writer-import-fremd.png` – mit `python-docx` erzeugte Fremddatei importiert: zwei Kästchen („Erika Fremd“,
+  „Max Mustermann“) mit Markierungen an den beiden Absätzen.
+- `p3-writer-rundlauf.png` – `p3-writer.docx` im frischen Profil geöffnet: beide Kästchen mit Nummern, Autoren,
+  Antwort und Erledigt-Zustand wieder da.
+
+Das Register „Überprüfen“ behält Statistik und Rechtschreibprüfung und bekommt davor die Kommentar-Gruppe; die
+Kästchen sind cremeweiß mit goldener linker Kante (erledigt grau, aktiv blau umrandet), die Verbindungslinien
+laufen rechtwinklig in Gold (aktives Kästchen blau) von der Textmarke zum Kästchen. Die Kopfzeile der Seite
+(Lineal, Seitenfläche) und die P2-Fußnoten/Verzeichnis-Elemente sind unverändert. Keine Produktionsseite,
+keine Commits.

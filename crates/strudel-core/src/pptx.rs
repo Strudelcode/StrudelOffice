@@ -10,7 +10,7 @@
 //! `export_pptx` schreibt denselben Umfang wieder als .pptx.
 
 use crate::ooxml::{self, XEl, Zip};
-use crate::slides::{Presentation, ShapeKind, Slide, SlideObject, VAlign};
+use crate::slides::{Presentation, ShapeKind, Slide, SlideMaster, SlideObject, VAlign};
 use crate::writer::Align;
 use std::collections::HashMap;
 
@@ -108,10 +108,35 @@ fn ph_info(sp: &XEl) -> Option<(String, Option<String>)> {
     Some((t, idx))
 }
 
-fn load_master_geom(zip: &Zip, master_path: &str) -> MasterGeom {
+/// Liest den Folienmaster: Platzhalter-Geometrie für die Vererbung fehlender
+/// Platzhalterpositionen sowie die Masterwerte (Hintergrund, Schriften, Farben,
+/// Platzhaltergrößen).
+fn load_master(zip: &Zip, master_path: &str, theme: &ooxml::Theme) -> (MasterGeom, SlideMaster) {
     let mut g = MasterGeom::default();
-    let Ok(Some(text)) = zip.read_text(master_path) else { return g };
-    let Ok(root) = ooxml::parse_xml(&text) else { return g };
+    let mut m = SlideMaster::default();
+    let Ok(Some(text)) = zip.read_text(master_path) else { return (g, m) };
+    let Ok(root) = ooxml::parse_xml(&text) else { return (g, m) };
+    let mrels = ooxml::read_rels(zip, master_path);
+    if let Some(csld) = root.child("cSld") {
+        if let Some(bg_pr) = csld.child("bg").and_then(|b| b.child("bgPr")) {
+            m.bg_color = solid_fill_color(bg_pr, theme);
+        }
+        // Hintergrundbild des Masters: Bild in der Master-Formliste.
+        if let Some(tree) = csld.child("spTree") {
+            let mut pics = Vec::new();
+            tree.find_all("pic", &mut pics);
+            for pic in pics {
+                if let Some(rid) = pic.find("blip").and_then(|b| b.attr("embed")) {
+                    if let Some(target) = ooxml::rel_target(&mrels, rid) {
+                        if let Ok(Some(bytes)) = zip.read(&target) {
+                            m.bg_image = Some(ooxml::data_url(&bytes));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut sps = Vec::new();
     root.find_all("sp", &mut sps);
     for sp in sps {
@@ -126,9 +151,30 @@ fn load_master_geom(zip: &Zip, master_path: &str) -> MasterGeom {
             if let Some(i) = idx {
                 g.by_idx.entry(i).or_insert_with(|| key.to_string());
             }
+            if key == "title" && m.title_rect.is_none() {
+                m.title_rect = Some([r.0, r.1, r.2, r.3]);
+            }
+            if key == "body" && m.body_rect.is_none() {
+                m.body_rect = Some([r.0, r.1, r.2, r.3]);
+            }
         }
     }
-    g
+    if let Some(tx) = root.child("txStyles") {
+        let read_style = |name: &str| -> (Option<String>, Option<String>) {
+            let Some(st) = tx.child(name) else { return (None, None) };
+            let Some(rpr) = st.find("defRPr") else { return (None, None) };
+            let color = solid_fill_color(rpr, theme);
+            let font = rpr.child("latin").and_then(|l| l.attr("typeface")).map(|s| s.to_string());
+            (font, color)
+        };
+        let (tf, tc) = read_style("titleStyle");
+        let (bf, bc) = read_style("bodyStyle");
+        m.title_font = tf;
+        m.title_color = tc;
+        m.body_font = bf;
+        m.body_color = bc;
+    }
+    (g, m)
 }
 
 struct SlideCtx<'a> {
@@ -286,6 +332,9 @@ fn convert_sp(sp: &XEl, ctx: &mut SlideCtx, tx: Option<(f32, f32, f32)>) -> Opti
             bullet,
             role_is_title: is_title,
             role_is_body: is_body,
+            own_font: false,
+            own_color: false,
+            own_rect: false,
         }
     } else {
         match prst.as_str() {
@@ -430,12 +479,15 @@ fn map_timing_effect(cTn: &XEl, filters: &[String]) -> Option<&'static str> {
             let is_fly = pid == 2 || filters.iter().any(|f| f.starts_with("slide"));
             if is_fly {
                 Some(match sub {
+                    1 => "fly-down",
                     2 => "fly-right",
                     4 => "fly-up",
                     8 => "fly-left",
                     _ => {
                         if filters.iter().any(|f| f.contains("Right")) {
                             "fly-right"
+                        } else if filters.iter().any(|f| f.contains("Top")) {
+                            "fly-down"
                         } else if filters.iter().any(|f| f.contains("Bottom")) {
                             "fly-up"
                         } else {
@@ -443,6 +495,8 @@ fn map_timing_effect(cTn: &XEl, filters: &[String]) -> Option<&'static str> {
                         }
                     }
                 })
+            } else if pid == 10 || filters.iter().any(|f| f.eq_ignore_ascii_case("fade")) {
+                Some("fade-in")
             } else {
                 Some("appear")
             }
@@ -505,9 +559,28 @@ fn parse_timing(root: &XEl, slide: &mut Slide, ids: &HashMap<String, u32>) {
                 }
             }
             let duration = if dur > 1 { dur as u32 } else { crate::slides::default_anim_ms() };
-            let trigger = if first { group_trigger } else { "with" };
+            let node = ctn.attr("nodeType").unwrap_or("");
+            let trigger = if first {
+                group_trigger
+            } else if node == "afterEffect" {
+                "after"
+            } else {
+                "with"
+            };
+            let delay = ctn
+                .child("stCondLst")
+                .and_then(|s| s.child("cond"))
+                .and_then(|c| c.attr("delay"))
+                .and_then(|d| d.parse::<u32>().ok())
+                .unwrap_or(0)
+                .min(10_000);
             first = false;
-            slide.add_animation_triggered(object, effect, duration, trigger);
+            let before = slide.animations.len();
+            if slide.add_animation_triggered(object, effect, duration, trigger) && slide.animations.len() > before {
+                if let Some(a) = slide.animations.last_mut() {
+                    a.delay = delay;
+                }
+            }
         }
     }
 }
@@ -574,7 +647,7 @@ fn unsupported_notes(zip: &Zip) -> Vec<String> {
         notes.push("Weitere Folienübergänge (unterstützt: Überblenden, Schieben, Aufdecken, Auflösen)".to_string());
     }
     if other_anim {
-        notes.push("Weitere Animationseffekte (unterstützt: Erscheinen, Einfliegen, Ausblenden, Verschwinden)".to_string());
+        notes.push("Weitere Animationseffekte (unterstützt: Einblenden, Erscheinen, Einfliegen, Ausblenden, Verschwinden)".to_string());
     }
     notes
 }
@@ -614,7 +687,8 @@ pub fn import_pptx(data: &[u8], name: &str) -> Result<Presentation, String> {
         }
     }
     let master_path = ooxml::rel_of_kind(&rels, "slideMaster").unwrap_or_else(|| "ppt/slideMasters/slideMaster1.xml".to_string());
-    let master = load_master_geom(&zip, &master_path);
+    let (master, master_slide) = load_master(&zip, &master_path, &theme);
+    pres.master = master_slide;
     let Some(list) = root.child("sldIdLst") else {
         return Err("Die Präsentation enthält keine Folien.".to_string());
     };
@@ -857,7 +931,7 @@ fn shape_xml(o: &SlideObject, id: u32) -> String {
 }
 
 fn text_sp_xml(o: &SlideObject, id: u32) -> String {
-    let ShapeKind::Text { text, font, size, color, bold, italic, underline, align, valign, bullet, role_is_title, role_is_body } = &o.kind else {
+    let ShapeKind::Text { text, font, size, color, bold, italic, underline, align, valign, bullet, role_is_title, role_is_body, .. } = &o.kind else {
         return String::new();
     };
     let nv = if *role_is_title {
@@ -981,10 +1055,17 @@ fn timing_xml(slide: &Slide, xids: &HashMap<u32, u32>) -> String {
             let sid = next_id();
             let aid = next_id();
             let dur = a.duration.clamp(100, 5000);
-            let node = if gi == 0 { "clickEffect" } else { "withEffect" };
+            let node = match a.trigger.as_str() {
+                "with" => "withEffect",
+                "after" => "afterEffect",
+                _ => "clickEffect",
+            };
+            let delay = a.delay.min(10_000);
             let (class, preset, subtype, set_to, filter) = match a.effect.as_str() {
+                "fade-in" => ("entr", 10, 0, "visible", Some("fade")),
                 "fly-left" => ("entr", 2, 8, "visible", Some("slide(fromLeft)")),
                 "fly-right" => ("entr", 2, 2, "visible", Some("slide(fromRight)")),
+                "fly-down" => ("entr", 2, 1, "visible", Some("slide(fromTop)")),
                 "fly-up" => ("entr", 2, 4, "visible", Some("slide(fromBottom)")),
                 "fade-out" => ("exit", 10, 0, "hidden", Some("fade")),
                 "disappear" => ("exit", 1, 0, "hidden", None),
@@ -998,7 +1079,7 @@ fn timing_xml(slide: &Slide, xids: &HashMap<u32, u32>) -> String {
                 None => String::new(),
             };
             fx.push_str(&format!(
-                "<p:par><p:cTn id=\"{eid}\" presetID=\"{preset}\" presetClass=\"{class}\" presetSubtype=\"{subtype}\" fill=\"hold\" grpId=\"0\" nodeType=\"{node}\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id=\"{sid}\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"{set_to}\"/></p:to></p:set>{anim}</p:childTnLst></p:cTn></p:par>"
+                "<p:par><p:cTn id=\"{eid}\" presetID=\"{preset}\" presetClass=\"{class}\" presetSubtype=\"{subtype}\" fill=\"hold\" grpId=\"0\" nodeType=\"{node}\"><p:stCondLst><p:cond delay=\"{delay}\"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id=\"{sid}\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"{set_to}\"/></p:to></p:set>{anim}</p:childTnLst></p:cTn></p:par>"
             ));
         }
         if fx.is_empty() {
@@ -1039,10 +1120,59 @@ fn slide_layout_xml() -> String {
     )
 }
 
-fn slide_master_xml() -> String {
+fn master_def_rpr(font: &Option<String>, color: &Option<String>, sz: &str) -> String {
+    let mut inner = String::new();
+    if let Some(c) = color.as_deref().and_then(hex6) {
+        inner.push_str(&format!("<a:solidFill><a:srgbClr val=\"{c}\"/></a:solidFill>"));
+    }
+    if let Some(f) = font.as_deref() {
+        inner.push_str(&format!("<a:latin typeface=\"{}\"/>", ooxml::xesc(f)));
+    }
+    if inner.is_empty() {
+        format!("<a:defRPr sz=\"{sz}\"/>")
+    } else {
+        format!("<a:defRPr sz=\"{sz}\">{inner}</a:defRPr>")
+    }
+}
+
+fn slide_master_xml(pres: &Presentation, rels: &mut Rels, media: &mut Media) -> String {
+    let m = &pres.master;
+    let bg = match m.bg_color.as_deref().and_then(hex6) {
+        Some(c) => format!("<p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"{c}\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"),
+        None => "<p:bg><p:bgRef idx=\"1001\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg>".to_string(),
+    };
+    // Hintergrundbild als bildschirmfüllendes Bild in der Master-Formliste.
+    let img_pic = match m.bg_image.as_deref().and_then(|img| media.add(img, rels)) {
+        Some(rid) => format!(
+            "<p:pic><p:nvPicPr><p:cNvPr id=\"4\" name=\"Masterhintergrund\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+            w = emu(pres.width).max(1),
+            h = emu(pres.height).max(1)
+        ),
+        None => String::new(),
+    };
+    let ph_xml = |id: u32, name: &str, ph: &str, r: [f32; 4]| -> String {
+        format!(
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp>",
+            emu(r[0]),
+            emu(r[1]),
+            emu(r[2]).max(1),
+            emu(r[3]).max(1)
+        )
+    };
+    let mut phs = String::new();
+    if let Some(r) = m.title_rect {
+        phs.push_str(&ph_xml(2, "Titelplatzhalter", "<p:ph type=\"title\"/>", r));
+    }
+    if let Some(r) = m.body_rect {
+        phs.push_str(&ph_xml(3, "Inhaltsplatzhalter", "<p:ph type=\"body\" idx=\"1\"/>", r));
+    }
     format!(
-        "{XML_HEAD}<p:sldMaster xmlns:a=\"{NS_A}\" xmlns:r=\"{NS_R}\" xmlns:p=\"{NS_P}\"><p:cSld><p:bg><p:bgRef idx=\"1001\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg><p:spTree>{}</p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\"><a:defRPr sz=\"4400\"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz=\"2800\"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz=\"1800\"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>",
-        grp_xml()
+        "{XML_HEAD}<p:sldMaster xmlns:a=\"{NS_A}\" xmlns:r=\"{NS_R}\" xmlns:p=\"{NS_P}\"><p:cSld>{bg}<p:spTree>{grp}{img_pic}{phs}</p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\">{title}</a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr>{body}</a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz=\"1800\"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>",
+        grp = grp_xml(),
+        img_pic = img_pic,
+        phs = phs,
+        title = master_def_rpr(&m.title_font, &m.title_color, "4400"),
+        body = master_def_rpr(&m.body_font, &m.body_color, "2800"),
     )
 }
 
@@ -1145,6 +1275,7 @@ pub fn export_pptx(pres: &Presentation) -> Vec<u8> {
     let view_props = format!("{XML_HEAD}<p:viewPr xmlns:a=\"{NS_A}\" xmlns:r=\"{NS_R}\" xmlns:p=\"{NS_P}\"><p:normalViewPr><p:restoredLeft sz=\"15620\"/><p:restoredTop sz=\"94660\"/></p:normalViewPr><p:gridSpacing cx=\"76200\" cy=\"76200\"/></p:viewPr>");
     let table_styles = format!("{XML_HEAD}<a:tblStyleLst xmlns:a=\"{NS_A}\" def=\"{{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}}\"/>");
 
+    let master_xml = slide_master_xml(pres, &mut master_rels, &mut media);
     let mut zip = ooxml::ZipWriter::new();
     zip.add_text("[Content_Types].xml", &content_types);
     zip.add_text("_rels/.rels", &root_rels);
@@ -1152,7 +1283,7 @@ pub fn export_pptx(pres: &Presentation) -> Vec<u8> {
     zip.add_text("docProps/app.xml", &ooxml::app_xml());
     zip.add_text("ppt/presentation.xml", &pres_xml);
     zip.add_text("ppt/_rels/presentation.xml.rels", &prels.xml());
-    zip.add_text("ppt/slideMasters/slideMaster1.xml", &slide_master_xml());
+    zip.add_text("ppt/slideMasters/slideMaster1.xml", &master_xml);
     zip.add_text("ppt/slideMasters/_rels/slideMaster1.xml.rels", &master_rels.xml());
     zip.add_text("ppt/slideLayouts/slideLayout1.xml", &slide_layout_xml());
     zip.add_text("ppt/slideLayouts/_rels/slideLayout1.xml.rels", &layout_rels.xml());
@@ -1304,7 +1435,7 @@ mod tests_i {
         let b = s2.objects.iter().find(|o| o.text().contains("Mit vorheriger")).expect("Objekt b").id;
         let c = s2.objects.iter().find(|o| o.text().contains("Klick 2")).expect("Objekt c").id;
         let got: Vec<(&str, &str, u32, u32)> = s2.animations.iter().map(|x| (x.effect.as_str(), x.trigger.as_str(), x.duration, x.object)).collect();
-        assert_eq!(got[0], ("appear", "click", 500, a));
+        assert_eq!(got[0], ("fade-in", "click", 500, a));
         assert_eq!(got[1], ("fly-left", "with", 700, b));
         assert_eq!(got[2].0, "disappear");
         assert_eq!(got[2].1, "click");
@@ -1377,5 +1508,85 @@ mod tests_j {
         assert!(export_notes(&p2).is_empty());
         let back = import_pptx(&export_pptx(&p2), "x.pptx").unwrap();
         assert!(export_notes(&back).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_master {
+    use super::*;
+    use crate::slides::SlideLayout;
+
+    #[test]
+    fn slide_master_roundtrips_through_pptx() {
+        let mut p = Presentation::default();
+        p.master.bg_color = Some("#eef2ff".into());
+        p.master.bg_image = Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into());
+        p.master.title_font = Some("Georgia".into());
+        p.master.title_color = Some("#112233".into());
+        p.master.body_font = Some("Verdana".into());
+        p.master.body_color = Some("#445566".into());
+        p.master.title_rect = Some([100.0, 20.0, 700.0, 90.0]);
+        p.master.body_rect = Some([100.0, 150.0, 700.0, 300.0]);
+        p.apply_master();
+        p.insert_slide(1, SlideLayout::TitleContent);
+        let bytes = export_pptx(&p);
+        let back = import_pptx(&bytes, "master.pptx").unwrap();
+        let (a, b) = (&p.master, &back.master);
+        assert_eq!(a.bg_color, b.bg_color);
+        assert_eq!(a.title_color, b.title_color);
+        assert_eq!(a.body_color, b.body_color);
+        assert_eq!(a.title_font, b.title_font);
+        assert_eq!(a.body_font, b.body_font);
+        assert_eq!(a.bg_image.as_deref().map(|s| s.len()), b.bg_image.as_deref().map(|s| s.len()));
+        for (x, y) in [(a.title_rect.unwrap(), b.title_rect.unwrap()), (a.body_rect.unwrap(), b.body_rect.unwrap())] {
+            for i in 0..4 {
+                assert!((x[i] - y[i]).abs() < 0.05, "{x:?} vs {y:?}");
+            }
+        }
+        // Eine Präsentation ohne Master behält einen leeren Master.
+        let plain = import_pptx(&export_pptx(&Presentation::default()), "plain.pptx").unwrap();
+        assert!(plain.master.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_anim_timeline {
+    use super::*;
+
+    #[test]
+    fn effects_triggers_delays_and_durations_roundtrip() {
+        let mut p = Presentation::default();
+        let ids: Vec<u32> = p.slides[0].objects.iter().map(|o| o.id).collect();
+        let (a, b) = (ids[0], ids[1]);
+        {
+            let s = &mut p.slides[0];
+            assert!(s.add_animation_triggered(a, "fade-in", 800, "click"));
+            assert!(s.add_animation_triggered(b, "fly-down", 600, "with"));
+            assert!(s.add_animation_triggered(a, "fade-out", 400, "after"));
+            assert!(s.add_animation_triggered(b, "fly-right", 500, "click"));
+            s.animations[0].delay = 250;
+            s.animations[1].delay = 150;
+            s.animations[2].delay = 300;
+            s.animations[3].delay = 0;
+        }
+        let orig = p.slides[0].animations.clone();
+        let out = export_pptx(&p);
+        assert!(export_notes(&p).is_empty());
+        let back = import_pptx(&out, "anim.pptx").unwrap();
+        assert!(import_hints(&out).is_empty(), "Hinweise: {:?}", import_hints(&out));
+        let got = &back.slides[0].animations;
+        assert_eq!(got.len(), 4, "{got:?}");
+        let want: Vec<(&str, &str, u32, u32)> = orig.iter().map(|x| (x.effect.as_str(), x.trigger.as_str(), x.duration, x.delay)).collect();
+        let have: Vec<(&str, &str, u32, u32)> = got.iter().map(|x| (x.effect.as_str(), x.trigger.as_str(), x.duration, x.delay)).collect();
+        assert_eq!(want, vec![
+            ("fade-in", "click", 800, 250),
+            ("fly-down", "with", 600, 150),
+            ("fade-out", "after", 400, 300),
+            ("fly-right", "click", 500, 0),
+        ]);
+        assert_eq!(have, want);
+        let oa = p.slides[0].objects.iter().position(|o| o.id == orig[0].object);
+        let ob = back.slides[0].objects.iter().position(|o| o.id == got[0].object);
+        assert_eq!(oa, ob);
     }
 }
