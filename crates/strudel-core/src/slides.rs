@@ -74,6 +74,13 @@ pub enum ShapeKind {
         role_is_title: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         role_is_body: bool,
+        /// Eigene Schriftart/Schriftfarbe/Größe (überstimmt den Folienmaster).
+        #[serde(default, skip_serializing_if = "is_false")]
+        own_font: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        own_color: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        own_rect: bool,
     },
     Rect {
         #[serde(default, skip_serializing_if = "is_zero")]
@@ -169,6 +176,9 @@ pub struct Animation {
     /// Duration in milliseconds.
     #[serde(default = "default_anim_ms")]
     pub duration: u32,
+    /// Verzögerung in Millisekunden, bevor die Animation startet.
+    #[serde(default)]
+    pub delay: u32,
     /// Auslöser: "click" (wartet auf einen Klick), "with" (mit der vorherigen
     /// Animation) oder "after" (direkt nach der vorherigen).
     #[serde(default = "default_anim_trigger")]
@@ -184,7 +194,7 @@ pub fn default_anim_trigger() -> String {
 }
 
 /// Auslöser-Arten: (id, label)
-pub const ANIM_TRIGGERS: &[(&str, &str)] = &[("click", "Klick"), ("with", "Mit vorheriger"), ("after", "Danach")];
+pub const ANIM_TRIGGERS: &[(&str, &str)] = &[("click", "Beim Klick"), ("with", "Mit vorheriger"), ("after", "Nach vorheriger")];
 
 impl Animation {
     pub fn trigger_label(&self) -> &'static str {
@@ -192,20 +202,22 @@ impl Animation {
     }
 }
 
-/// All animation effects: (id, label). The first four are entrances, the last two are exits.
+/// All animation effects: (id, label). The first entries are entrances, the last two are exits.
 pub const ANIM_EFFECTS: &[(&str, &str)] = &[
-    ("appear", "Erscheinen"),
-    ("fly-left", "Einfliegen von links"),
-    ("fly-right", "Einfliegen von rechts"),
-    ("fly-up", "Einfliegen von unten"),
+    ("fade-in", "Einblenden"),
+    ("fly-left", "Von links hereingleiten"),
+    ("fly-right", "Von rechts hereingleiten"),
+    ("fly-down", "Von oben hereingleiten"),
+    ("fly-up", "Von unten hereingleiten"),
     ("fade-out", "Ausblenden"),
+    ("appear", "Erscheinen"),
     ("disappear", "Verschwinden"),
 ];
 
 impl Animation {
     /// True for effects that make an object appear, false for exit effects.
     pub fn is_entrance(effect: &str) -> bool {
-        matches!(effect, "appear" | "fly-left" | "fly-right" | "fly-up")
+        matches!(effect, "appear" | "fade-in" | "fly-left" | "fly-right" | "fly-up" | "fly-down")
     }
     pub fn effect_label(&self) -> &'static str {
         ANIM_EFFECTS.iter().find(|(id, _)| *id == self.effect).map(|(_, l)| *l).unwrap_or("Unbekannt")
@@ -252,7 +264,7 @@ impl Slide {
             return false;
         }
         let trigger = if ANIM_TRIGGERS.iter().any(|(id, _)| *id == trigger) { trigger } else { "click" };
-        self.animations.push(Animation { object, effect: effect.to_string(), duration: duration.clamp(100, 5000), trigger: trigger.to_string() });
+        self.animations.push(Animation { object, effect: effect.to_string(), duration: duration.clamp(100, 5000), delay: 0, trigger: trigger.to_string() });
         true
     }
 
@@ -300,6 +312,36 @@ impl Slide {
         }
         self.animations.swap(index, target as usize);
         true
+    }
+
+    /// Startzeit (ms ab Beginn der Vorschau) und Dauer jeder Animation in
+    /// Reihenfolge. „Beim Klick“ beginnt nach der vorherigen Klick-Gruppe,
+    /// „Mit vorheriger“ startet wie die vorherige Animation, „Nach vorheriger“
+    /// nach deren Ende; die Verzögerung wird jeweils addiert.
+    pub fn animation_schedule(&self) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = Vec::with_capacity(self.animations.len());
+        let mut group_end = 0u32;
+        let mut prev_start = 0u32;
+        let mut prev_end = 0u32;
+        for (i, a) in self.animations.iter().enumerate() {
+            let dur = a.duration.clamp(100, 5000);
+            let base = match a.trigger.as_str() {
+                "with" if i > 0 => prev_start,
+                "after" if i > 0 => prev_end,
+                _ => group_end,
+            };
+            let start = base.saturating_add(a.delay.min(10_000));
+            let end = start.saturating_add(dur);
+            if a.trigger == "click" || i == 0 {
+                group_end = end;
+            } else if end > group_end {
+                group_end = end;
+            }
+            out.push((start, dur));
+            prev_start = start;
+            prev_end = end;
+        }
+        out
     }
 
     /// State of every object (in drawing order) after `played` animations ran.
@@ -517,6 +559,49 @@ pub fn theme(id: &str) -> &'static Theme {
     THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0])
 }
 
+/// Standardposition und -größe der Master-Platzhalter (Folie 16:9).
+pub const MASTER_TITLE_RECT: [f32; 4] = [60.0, 36.0, 840.0, 80.0];
+pub const MASTER_BODY_RECT: [f32; 4] = [60.0, 140.0, 840.0, 340.0];
+
+/// Folienmaster: Werte, die alle Folien übernehmen, solange sie nicht selbst
+/// eine eigene Formatierung haben (Hintergrund der Folie, Schrift/Farbe/Position
+/// eines Textfelds mit eigenem Flag).
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct SlideMaster {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_color: Option<String>,
+    /// Hintergrundbild als data URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_color: Option<String>,
+    /// Platzhalter Titel: [x, y, w, h] in Folieneinheiten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_rect: Option<[f32; 4]>,
+    /// Platzhalter Inhalt: [x, y, w, h] in Folieneinheiten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_rect: Option<[f32; 4]>,
+}
+
+impl SlideMaster {
+    pub fn is_empty(&self) -> bool {
+        self.bg_color.is_none()
+            && self.bg_image.is_none()
+            && self.title_font.is_none()
+            && self.title_color.is_none()
+            && self.body_font.is_none()
+            && self.body_color.is_none()
+            && self.title_rect.is_none()
+            && self.body_rect.is_none()
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Presentation {
     #[serde(default = "slides_format_id")]
@@ -531,6 +616,9 @@ pub struct Presentation {
     pub width: f32,
     #[serde(default = "default_height")]
     pub height: f32,
+    /// Folienmaster (Hintergrund, Schriften, Farben, Platzhalter).
+    #[serde(default, skip_serializing_if = "SlideMaster::is_empty")]
+    pub master: SlideMaster,
     pub slides: Vec<Slide>,
     #[serde(default = "default_next_id")]
     pub next_id: u32,
@@ -596,6 +684,7 @@ impl Default for Presentation {
             theme: default_theme_id(),
             width: SLIDE_W,
             height: SLIDE_H,
+            master: SlideMaster::default(),
             slides: Vec::new(),
             next_id: 1,
             transition: "none".to_string(),
@@ -636,6 +725,9 @@ impl Presentation {
                 bullet: !is_title && text.starts_with('\u{2022}'),
                 role_is_title: is_title,
                 role_is_body: !is_title,
+                own_font: false,
+                own_color: false,
+                own_rect: false,
             },
             x,
             y,
@@ -675,7 +767,10 @@ impl Presentation {
         let id = self.take_id();
         let objects = self.layout_objects(layout);
         let index = index.min(self.slides.len());
-        self.slides.insert(index, Slide { id, notes: String::new(), background: None, objects, animations: Vec::new() });
+        let mut slide = Slide { id, notes: String::new(), background: None, objects, animations: Vec::new() };
+        let m = self.master.clone();
+        self.apply_master_to_slide(&mut slide, &m);
+        self.slides.insert(index, slide);
         index
     }
 
@@ -757,6 +852,9 @@ impl Presentation {
                     bullet: false,
                     role_is_title: false,
                     role_is_body: false,
+                    own_font: false,
+                    own_color: false,
+                    own_rect: false,
                 };
                 self.add_object(slide, kind, 300.0, 210.0, 360.0, 70.0)
             }
@@ -905,11 +1003,15 @@ impl Presentation {
         };
         for slide in &mut self.slides {
             for o in &mut slide.objects {
-                if let ShapeKind::Text { font, color, role_is_title, role_is_body, .. } = &mut o.kind {
+                if let ShapeKind::Text { font, color, role_is_title, role_is_body, own_font, own_color, .. } = &mut o.kind {
                     let is_default_role = *role_is_title || *role_is_body;
                     if is_default_role {
-                        *font = new.font.to_string();
-                        *color = if *role_is_title { new.title_color.to_string() } else { new.text_color.to_string() };
+                        if !*own_font {
+                            *font = new.font.to_string();
+                        }
+                        if !*own_color {
+                            *color = if *role_is_title { new.title_color.to_string() } else { new.text_color.to_string() };
+                        }
                     } else if let Some(c) = recolor(color) {
                         *color = c;
                     }
@@ -921,6 +1023,43 @@ impl Presentation {
                 let line_matches = o.line.as_deref().map(|l| l.eq_ignore_ascii_case(old.shape_line)).unwrap_or(false);
                 if line_matches {
                     o.line = Some(new.shape_line.to_string());
+                }
+            }
+        }
+        self.apply_master();
+    }
+
+    /// Wendet die Masterwerte auf eine einzelne Folie an (Textfelder mit Titel-
+    /// oder Textrolle, die keine eigene Formatierung haben).
+    pub fn apply_master_to_slide(&self, slide: &mut Slide, master: &SlideMaster) {
+        apply_master_fields(slide, master, self.width, self.height);
+    }
+
+    /// Wendet den Folienmaster auf alle Folien an; eigene Formatierungen bleiben.
+    pub fn apply_master(&mut self) {
+        let m = self.master.clone();
+        let (pw, ph) = (self.width, self.height);
+        for slide in &mut self.slides {
+            apply_master_fields(slide, &m, pw, ph);
+        }
+    }
+
+    /// Setzt den Folienmaster zurück; Titelfelder ohne eigene Formatierung
+    /// übernehmen wieder Schrift und Farbe des Designs.
+    pub fn reset_master(&mut self) {
+        self.master = SlideMaster::default();
+        let t = *self.theme();
+        for slide in &mut self.slides {
+            for o in &mut slide.objects {
+                let ShapeKind::Text { font, color, role_is_title, role_is_body, own_font, own_color, .. } = &mut o.kind else { continue };
+                if !*role_is_title && !*role_is_body {
+                    continue;
+                }
+                if !*own_font {
+                    *font = t.font.to_string();
+                }
+                if !*own_color {
+                    *color = if *role_is_title { t.title_color.to_string() } else { t.text_color.to_string() };
                 }
             }
         }
@@ -960,6 +1099,41 @@ impl Presentation {
             p.height = SLIDE_H;
         }
         Ok(p)
+    }
+}
+
+/// Wendet Masterwerte auf die Textfelder einer Folie an, die sie nicht selbst
+/// überschreiben (eigene Schrift/Farbe/Position bleibt erhalten).
+fn apply_master_fields(slide: &mut Slide, master: &SlideMaster, pw: f32, ph: f32) {
+    for o in &mut slide.objects {
+        let ShapeKind::Text { font, color, role_is_title, role_is_body, own_font, own_color, own_rect, .. } = &mut o.kind else { continue };
+        let is_title = *role_is_title;
+        if !is_title && !*role_is_body {
+            continue;
+        }
+        if !*own_font {
+            let mf = if is_title { &master.title_font } else { &master.body_font };
+            if let Some(f) = mf {
+                *font = f.clone();
+            }
+        }
+        if !*own_color {
+            let mc = if is_title { &master.title_color } else { &master.body_color };
+            if let Some(c) = mc {
+                *color = c.clone();
+            }
+        }
+        if !*own_rect {
+            let mr = if is_title { master.title_rect } else { master.body_rect };
+            if let Some([x, y, w, h]) = mr {
+                let w = w.clamp(40.0, pw);
+                let h = h.clamp(24.0, ph);
+                o.w = w;
+                o.h = h;
+                o.x = x.clamp(0.0, (pw - w).max(0.0));
+                o.y = y.clamp(0.0, (ph - h).max(0.0));
+            }
+        }
     }
 }
 
@@ -1067,6 +1241,9 @@ mod tests {
                 bullet: false,
                 role_is_title: false,
                 role_is_body: false,
+                own_font: false,
+                own_color: false,
+                own_rect: false,
             },
             x: 10.0,
             y: 10.0,
@@ -1201,9 +1378,10 @@ mod tests {
         assert!(s.add_animation(title, "fly-left", 800));
         assert!(s.add_animation(sub, "fade-out", 400));
         assert!(s.add_animation(title, "disappear", 200));
-        assert_eq!(s.animations[0].effect_label(), "Einfliegen von links");
+        assert_eq!(s.animations[0].effect_label(), "Von links hereingleiten");
         assert_eq!(s.animations[1].effect_label(), "Ausblenden");
         assert!(Animation::is_entrance("appear") && Animation::is_entrance("fly-up"));
+        assert!(Animation::is_entrance("fade-in") && Animation::is_entrance("fly-down"));
         assert!(!Animation::is_entrance("fade-out") && !Animation::is_entrance("disappear"));
 
         // Step 0: title is hidden (waits for its entrance), subtitle visible.
@@ -1254,6 +1432,29 @@ mod tests {
         assert!(old.animations.is_empty());
         let a: Animation = serde_json::from_str(r#"{"object":2,"effect":"appear"}"#).unwrap();
         assert_eq!(a.duration, 700);
+        assert_eq!(a.delay, 0);
+    }
+
+    #[test]
+    fn animation_schedule_uses_trigger_and_delay() {
+        let mut p = Presentation::default();
+        let ids: Vec<u32> = p.slides[0].objects.iter().map(|o| o.id).collect();
+        let (a, b) = (ids[0], ids[1]);
+        let s = &mut p.slides[0];
+        assert!(s.add_animation_triggered(a, "fade-in", 500, "click"));
+        assert!(s.add_animation_triggered(b, "fly-down", 700, "with"));
+        assert!(s.add_animation_triggered(a, "fade-out", 400, "after"));
+        assert!(s.add_animation_triggered(b, "fly-left", 600, "click"));
+        s.animations[0].delay = 200;
+        s.animations[1].delay = 100;
+        s.animations[2].delay = 300;
+        s.animations[3].delay = 0;
+        let sched = s.animation_schedule();
+        // a: 200..700; b mit: 300..1000; a nach: 1000+300=1300..1700; b Klick danach: 1700..2300
+        assert_eq!(sched, vec![(200, 500), (300, 700), (1300, 400), (1700, 600)]);
+        // Rückwärtskompatibel: alte JSON-Dateien ohne delay laden mit 0.
+        let old: Animation = serde_json::from_str(r#"{"object":2,"effect":"fly-left","duration":800,"trigger":"with"}"#).unwrap();
+        assert_eq!(old.delay, 0);
     }
 }
 
@@ -1290,5 +1491,98 @@ mod tests_j {
         assert_eq!(valid_transition("split"), "none");
         assert_eq!(transition_label("fade"), "Überblenden");
         assert_eq!(transition_label("wipe"), "Aufdecken");
+    }
+}
+
+#[cfg(test)]
+mod tests_master {
+    use super::*;
+
+    #[test]
+    fn master_applies_to_inheriting_slides_and_keeps_own_formatting() {
+        let mut p = Presentation::default();
+        p.insert_slide(1, SlideLayout::TitleContent);
+        // Eigenes Format auf dem Titel von Folie 2: Farbe und Position.
+        let title_id = p.slides[1].objects[0].id;
+        if let Some(o) = p.find_object_mut(1, title_id) {
+            if let ShapeKind::Text { color, own_color, own_rect, .. } = &mut o.kind {
+                *color = "#ff0000".into();
+                *own_color = true;
+                *own_rect = true;
+            }
+            o.x = 20.0;
+        }
+        p.master.bg_color = Some("#eef2ff".into());
+        p.master.title_font = Some("Georgia".into());
+        p.master.title_color = Some("#112233".into());
+        p.master.body_font = Some("Verdana".into());
+        p.master.body_color = Some("#445566".into());
+        p.master.title_rect = Some([100.0, 20.0, 700.0, 90.0]);
+        p.master.body_rect = Some([100.0, 150.0, 700.0, 300.0]);
+        p.apply_master();
+        // Folie 1: Titel erbt Schrift, Farbe und Platzhaltergröße.
+        match &p.slides[0].objects[0].kind {
+            ShapeKind::Text { font, color, .. } => {
+                assert_eq!(font, "Georgia");
+                assert_eq!(color, "#112233");
+            }
+            _ => panic!("Titel muss Text sein"),
+        }
+        assert_eq!((p.slides[0].objects[0].x, p.slides[0].objects[0].y, p.slides[0].objects[0].w, p.slides[0].objects[0].h), (100.0, 20.0, 700.0, 90.0));
+        // Folie 1: Untertitel hat die Textrolle und erbt die Textwerte.
+        match &p.slides[0].objects[1].kind {
+            ShapeKind::Text { font, color, .. } => {
+                assert_eq!(font, "Verdana");
+                assert_eq!(color, "#445566");
+            }
+            _ => panic!("Untertitel muss Text sein"),
+        }
+        assert_eq!((p.slides[0].objects[1].x, p.slides[0].objects[1].y), (100.0, 150.0));
+        // Folie 2: eigener Titel behält Farbe und Position, übernimmt aber die Schriftart.
+        let t2 = p.find_object(1, title_id).unwrap();
+        match &t2.kind {
+            ShapeKind::Text { font, color, .. } => {
+                assert_eq!(font, "Georgia");
+                assert_eq!(color, "#ff0000");
+            }
+            _ => panic!("Titel muss Text sein"),
+        }
+        assert_eq!((t2.x, t2.y), (20.0, 36.0));
+        // Freies Textfeld bleibt unberührt.
+        let free = p.add_shape(1, "text").unwrap();
+        let free_before = p.find_object(1, free).unwrap().clone();
+        p.apply_master();
+        assert_eq!(p.find_object(1, free).unwrap(), &free_before);
+        // Eigener Folienhintergrund bleibt erhalten; Folien ohne eigenen Hintergrund bleiben None (Master greift beim Zeichnen).
+        p.slides[1].background = Some("#000000".into());
+        let back = Presentation::from_json(&p.to_json()).unwrap();
+        assert_eq!(back.master, p.master);
+        assert_eq!(back.slides[1].background.as_deref(), Some("#000000"));
+        assert!(back.slides[0].background.is_none());
+        // Neue Folie übernimmt den Master sofort.
+        let i = p.insert_slide(2, SlideLayout::TitleContent);
+        match &p.slides[i].objects[0].kind {
+            ShapeKind::Text { font, color, .. } => {
+                assert_eq!(font, "Georgia");
+                assert_eq!(color, "#112233");
+            }
+            _ => panic!("Titel muss Text sein"),
+        }
+        assert_eq!((p.slides[i].objects[0].x, p.slides[i].objects[0].y, p.slides[i].objects[0].w, p.slides[i].objects[0].h), (100.0, 20.0, 700.0, 90.0));
+        // Zurücksetzen: Master leer, erbende Felder wieder im Design, eigenes Format bleibt.
+        p.reset_master();
+        assert!(p.master.is_empty());
+        let t = *p.theme();
+        match &p.slides[0].objects[0].kind {
+            ShapeKind::Text { font, color, .. } => {
+                assert_eq!(font, t.font);
+                assert_eq!(color, t.title_color);
+            }
+            _ => panic!("Titel muss Text sein"),
+        }
+        match &p.find_object(1, title_id).unwrap().kind {
+            ShapeKind::Text { color, .. } => assert_eq!(color, "#ff0000"),
+            _ => panic!("Titel muss Text sein"),
+        }
     }
 }

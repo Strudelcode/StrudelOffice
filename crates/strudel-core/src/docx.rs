@@ -10,7 +10,7 @@
 //! `export_docx` schreibt denselben Umfang wieder als .docx (Office Open XML).
 
 use crate::ooxml::{self, XEl, Zip};
-use crate::writer::{Align, DocShape, Document, ListKind, Merge, Paragraph, Run, Table, TextBox};
+use crate::writer::{Align, Comment, DocShape, Document, Footnote, ListKind, Merge, Paragraph, Run, Table, TextBox, TOC_STYLE, CM};
 
 pub(crate) struct Styles {
     font: Option<String>,
@@ -102,6 +102,16 @@ impl Styles {
         None
     }
 
+    /// Ist der Stil ein Verzeichnis-Stil (TOC 1–3, TOC Heading)?
+    fn is_toc_style(&self, style_id: &str) -> bool {
+        let id = style_id.to_lowercase();
+        if id.starts_with("toc") || id.starts_with("inhaltsverzeichnis") {
+            return true;
+        }
+        let n = self.map.get(style_id).map(|d| d.name.trim().to_lowercase()).unwrap_or_default();
+        n.starts_with("toc") || n.starts_with("inhaltsverzeichnis")
+    }
+
     /// Überschrift oder Preset anhand des Stilnamens ("heading 1" usw.).
     fn preset_of(&self, style_id: &str) -> Option<&'static str> {
         let def = self.map.get(style_id)?;
@@ -114,6 +124,8 @@ impl Styles {
         } else if n.starts_with("heading") || n.starts_with("überschrift") {
             match n.chars().filter(|c| c.is_ascii_digit()).next() {
                 Some('1') => Some("h1"),
+                Some('2') => Some("h2"),
+                Some('3') => Some("h3"),
                 _ => Some("h2"),
             }
         } else if n.contains("quote") || n.contains("zitat") {
@@ -251,7 +263,9 @@ fn run_image(r: &XEl, zip: &Zip, rels: &[ooxml::Rel], usable: f32) -> Option<Run
         let behind = a.attr("behindDoc") == Some("1");
         let mut wrap = if behind { "behind" } else { "front" };
         if !behind {
-            if let Some(ws) = a.find("wrapSquare") {
+            if a.find("wrapTight").is_some() {
+                wrap = "tight";
+            } else if let Some(ws) = a.find("wrapSquare") {
                 wrap = if ws.attr("wrapText") == Some("left") { "squareRight" } else { "squareLeft" };
             }
         }
@@ -280,6 +294,9 @@ fn run_image(r: &XEl, zip: &Zip, rels: &[ooxml::Rel], usable: f32) -> Option<Run
 enum Item {
     Run(Run),
     PageBreak,
+    CommentStart(u32),
+    CommentEnd(u32),
+    CommentRef(u32),
 }
 
 /// Sammelt den Inhalt eines Absatzes in Lesereihenfolge.
@@ -290,6 +307,11 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
     for k in el.elems() {
         match k.name.as_str() {
             "pPr" => {}
+            "commentRangeStart" | "commentRangeEnd" => {
+                if let Some(id) = k.attr("id").and_then(|v| v.parse::<u32>().ok()) {
+                    out.push(if k.name == "commentRangeStart" { Item::CommentStart(id) } else { Item::CommentEnd(id) });
+                }
+            }
             "r" => {
                 // Felder (z. B. Seitenzahl, Datum) werden samt ihrem Ergebnis
                 // übersprungen: alles zwischen fldChar begin und end.
@@ -319,10 +341,18 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
                 }
                 let mut text = String::new();
                 let mut page_break = false;
+                let mut footnote: Option<u32> = None;
+                let mut comment_ref: Option<u32> = None;
                 for c in k.elems() {
                     match c.name.as_str() {
                         "t" => text.push_str(&c.all_text()),
                         "tab" => text.push(' '),
+                        "footnoteReference" => {
+                            footnote = c.attr("id").and_then(|v| v.parse::<u32>().ok());
+                        }
+                        "commentReference" => {
+                            comment_ref = c.attr("id").and_then(|v| v.parse::<u32>().ok());
+                        }
                         "br" => {
                             if c.attr("type") == Some("page") {
                                 page_break = true;
@@ -334,6 +364,9 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
                         "noBreakHyphen" => text.push('-'),
                         _ => {}
                     }
+                }
+                if let Some(id) = footnote {
+                    out.push(Item::Run(Run { footnote: Some(id), ..Default::default() }));
                 }
                 if !text.is_empty() {
                     let mut run = Run { text, ..Default::default() };
@@ -347,6 +380,9 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
                 }
                 if page_break {
                     out.push(Item::PageBreak);
+                }
+                if let Some(id) = comment_ref {
+                    out.push(Item::CommentRef(id));
                 }
             }
             "fldSimple" => {
@@ -374,7 +410,7 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
 
 /// Wandelt ein `<w:p>` in Absätze um. Seitenumbrüche teilen den Absatz bzw.
 /// lassen den nächsten Absatz auf einer neuen Seite beginnen.
-fn convert_paragraph(p: &XEl, zip: &Zip, rels: &[ooxml::Rel], styles: &Styles, theme: &ooxml::Theme, pending_break: &mut bool, out: &mut Vec<Paragraph>, usable: f32) {
+fn convert_paragraph(p: &XEl, zip: &Zip, rels: &[ooxml::Rel], styles: &Styles, theme: &ooxml::Theme, pending_break: &mut bool, out: &mut Vec<Paragraph>, usable: f32, comment_open: &mut Vec<u32>, comment_range_ids: &mut std::collections::HashSet<u32>, comment_has_text: &mut std::collections::HashSet<u32>) {
     let ppr = p.child("pPr");
     let style_id = ppr.and_then(|x| x.child("pStyle")).and_then(|x| x.attr("val")).map(|s| s.to_string());
     let preset = style_id.as_deref().and_then(|id| styles.preset_of(id));
@@ -420,11 +456,46 @@ fn convert_paragraph(p: &XEl, zip: &Zip, rels: &[ooxml::Rel], styles: &Styles, t
     let mut items = Vec::new();
     let mut in_field = 0u32;
     collect_items(p, zip, rels, theme, &mut items, &mut in_field, 0, usable);
+    // Kommentarbereiche dieses Absatzes zuerst sammeln: ein commentReference
+    // ohne commentRangeStart/End ist ein Punkt-Anker an der Cursorstelle.
+    for it in &items {
+        match it {
+            Item::CommentStart(id) | Item::CommentEnd(id) => {
+                comment_range_ids.insert(*id);
+            }
+            _ => {}
+        }
+    }
     let mut segments: Vec<Vec<Run>> = vec![Vec::new()];
     let mut had_break = false;
     for it in items {
         match it {
-            Item::Run(r) => segments.last_mut().unwrap().push(r),
+            Item::Run(mut r) => {
+                if !comment_open.is_empty() && !r.text.is_empty() {
+                    for id in comment_open.iter() {
+                        if !r.comments.contains(id) {
+                            r.comments.push(*id);
+                        }
+                        comment_has_text.insert(*id);
+                    }
+                }
+                segments.last_mut().unwrap().push(r);
+            }
+            Item::CommentStart(id) => {
+                if !comment_open.contains(&id) {
+                    comment_open.push(id);
+                }
+            }
+            Item::CommentEnd(id) => {
+                comment_open.retain(|x| *x != id);
+            }
+            Item::CommentRef(id) => {
+                // Ohne Text im Bereich (Punkt-Anker) bleibt die Referenz ein
+                // unsichtbarer Anker an der Cursorstelle.
+                if !comment_has_text.contains(&id) {
+                    segments.last_mut().unwrap().push(Run { comments: vec![id], ..Default::default() });
+                }
+            }
             Item::PageBreak => {
                 had_break = true;
                 segments.push(Vec::new());
@@ -726,14 +797,33 @@ pub fn import_hints(data: &[u8]) -> Vec<String> {
     let mut hints: Vec<String> = Vec::new();
     let Ok(zip) = Zip::open(data) else { return hints };
     let Ok(Some(xml)) = zip.read_text("word/document.xml") else { return hints };
-    if xml.contains("footnoteReference") {
-        hints.push("Fußnoten".to_string());
-    }
     if xml.contains("<w:pict") && !xml.contains("wps:wsp") {
         hints.push("Formen in älterer Darstellung (VML)".to_string());
     }
     // Nicht übernommene Formarten nennt der Import selbst (siehe export_notes).
     hints
+}
+
+fn is_toc_paragraph(el: &XEl, styles: &Styles) -> bool {
+    if let Some(sid) = el.child("pPr").and_then(|p| p.child("pStyle")).and_then(|p| p.attr("val")) {
+        if styles.is_toc_style(sid) {
+            return true;
+        }
+    }
+    let mut instr: Vec<&XEl> = Vec::new();
+    el.find_all("instrText", &mut instr);
+    instr.iter().any(|i| i.all_text().to_ascii_uppercase().contains("TOC"))
+}
+
+fn body_has_toc(el: &XEl) -> bool {
+    let mut instr: Vec<&XEl> = Vec::new();
+    el.find_all("instrText", &mut instr);
+    if instr.iter().any(|i| i.all_text().to_ascii_uppercase().contains("TOC")) {
+        return true;
+    }
+    let mut styles: Vec<&XEl> = Vec::new();
+    el.find_all("pStyle", &mut styles);
+    styles.iter().any(|s| s.attr("val").map(|v| v.to_ascii_lowercase().starts_with("toc")).unwrap_or(false))
 }
 
 /// Hinweise für den Export: Inhalte, die beim Import nicht übernommen wurden
@@ -769,10 +859,87 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
     doc.shapes.clear();
     doc.export_notes.clear();
     doc.columns = 1;
+    doc.footnotes.clear();
+    doc.comments.clear();
+    // Kommentare aus word/comments.xml und Thread-/Erledigt-Daten aus
+    // word/commentsExtended.xml (Word 2013+: paraId, paraIdParent, done).
+    let mut para_id_to_cid: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    if let Ok(Some(cxml)) = zip.read_text("word/comments.xml") {
+        if let Ok(croot) = ooxml::parse_xml(&cxml) {
+            for c in croot.kids_named("comment") {
+                let Some(id) = c.attr("id").and_then(|v| v.parse::<i64>().ok()) else { continue };
+                if id < 0 || doc.comments.iter().any(|x| x.id == id as u32) {
+                    continue;
+                }
+                let author_raw = c.attr("author").unwrap_or("").trim();
+                let author = if author_raw.is_empty() { "StrudelOffice".to_string() } else { author_raw.to_string() };
+                let date = c.attr("date").unwrap_or("").to_string();
+                let mut lines: Vec<String> = Vec::new();
+                let mut last_para_id = String::new();
+                for p in c.kids_named("p") {
+                    if let Some(pid) = p.attr("paraId") {
+                        last_para_id = pid.to_string();
+                    }
+                    let mut t = String::new();
+                    collect_plain_text(p, &mut t, 0);
+                    lines.push(t.trim().to_string());
+                }
+                let text = lines.join("\n").trim().to_string();
+                doc.comments.push(Comment { id: id as u32, author, date, text, done: false, parent: None });
+                if !last_para_id.is_empty() {
+                    para_id_to_cid.insert(last_para_id, id as u32);
+                }
+            }
+        }
+    }
+    if let Ok(Some(exml)) = zip.read_text("word/commentsExtended.xml") {
+        if let Ok(eroot) = ooxml::parse_xml(&exml) {
+            for ce in eroot.kids_named("commentEx") {
+                let Some(pid) = ce.attr("paraId") else { continue };
+                let Some(cid) = para_id_to_cid.get(pid).copied() else { continue };
+                let done = matches!(ce.attr("done"), Some("1" | "true" | "on"));
+                let parent = ce.attr("paraIdParent").and_then(|pp| para_id_to_cid.get(pp).copied());
+                if let Some(c) = doc.comments.iter_mut().find(|c| c.id == cid) {
+                    c.done = done;
+                    c.parent = parent.filter(|p| *p != c.id);
+                }
+            }
+        }
+    }
+    // Fußnoten aus word/footnotes.xml (Trennlinien mit negativer/0-Kennung
+    // werden übersprungen).
+    if let Ok(Some(fxml)) = zip.read_text("word/footnotes.xml") {
+        if let Ok(froot) = ooxml::parse_xml(&fxml) {
+            for f in froot.kids_named("footnote") {
+                let Some(id) = f.attr("id").and_then(|v| v.parse::<i64>().ok()) else { continue };
+                if id <= 0 {
+                    continue;
+                }
+                let kind = f.attr("type").unwrap_or("");
+                if kind == "separator" || kind == "continuationSeparator" || kind == "continuationNotice" {
+                    continue;
+                }
+                let mut lines: Vec<String> = Vec::new();
+                for p in f.kids_named("p") {
+                    let mut t = String::new();
+                    collect_plain_text(p, &mut t, 0);
+                    let t = t.trim().to_string();
+                    if !t.is_empty() {
+                        lines.push(t);
+                    }
+                }
+                let text = lines.join("\n");
+                if !doc.footnotes.iter().any(|n| n.id == id as u32) {
+                    doc.footnotes.push(Footnote { id: id as u32, text });
+                }
+            }
+        }
+    }
+    let has_toc = body_has_toc(body);
     scan_textboxes_and_shapes(body, &mut doc);
     // Satzspiegelbreite vorab aus sectPr lesen, damit importierte Bilder mit
     // „Quadrat rechts“ ihren X-Versatz richtig zurückrechnen können.
-    let mut import_usable = (doc.page.width - doc.page.margin_left - doc.page.margin_right).max(120.0);
+    let mut import_usable = doc.page.usable_width();
     if let Some(sect) = root.find("sectPr") {
         let mut pw = doc.page.width;
         if let Some(sz) = sect.child("pgSz") {
@@ -801,10 +968,25 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
     let mut pending: Vec<&XEl> = Vec::new();
     flatten(body, &mut pending);
     let mut pending_break = false;
+    let mut comment_open: Vec<u32> = Vec::new();
+    let mut comment_range_ids: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut comment_has_text: std::collections::HashSet<u32> = std::collections::HashSet::new();
 
     for el in pending {
         match el.name.as_str() {
             "p" => {
+                // Verzeichnis-Feld und seine Einträge werden übersprungen;
+                // das Verzeichnis wird unten aus den Überschriften neu gebaut.
+                if has_toc && is_toc_paragraph(el, &styles) {
+                    continue;
+                }
+                if has_toc && el.find("fldChar").is_some() {
+                    let mut t = String::new();
+                    collect_plain_text(el, &mut t, 0);
+                    if t.trim().is_empty() {
+                        continue;
+                    }
+                }
                 // Absätze, die nur ein Textfeld oder eine Form tragen, sind
                 // keine Textabsätze (werden oben als Textfeld/Form gelesen).
                 if el.find("wsp").is_some() && {
@@ -814,7 +996,10 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
                 } {
                     continue;
                 }
-                convert_paragraph(el, &zip, &rels, &styles, &theme, &mut pending_break, &mut doc.paragraphs, import_usable)
+                convert_paragraph(
+                    el, &zip, &rels, &styles, &theme, &mut pending_break, &mut doc.paragraphs, import_usable,
+                    &mut comment_open, &mut comment_range_ids, &mut comment_has_text,
+                )
             }
             "tbl" => {
                 #[derive(Clone)]
@@ -979,6 +1164,15 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
             doc.page.margin_right = pick("right", doc.page.margin_right);
             doc.page.margin_bottom = pick("bottom", doc.page.margin_bottom);
             doc.page.margin_left = pick("left", doc.page.margin_left);
+            doc.page.gutter = pick("gutter", 0.0).min(4.0 * CM);
+            doc.page.header_dist = pick("header", 48.0).min(10.0 * CM);
+            doc.page.footer_dist = pick("footer", 48.0).min(10.0 * CM);
+        }
+        // Spiegelränder stehen in settings.xml (<w:mirrorMargins/>).
+        if let Ok(Some(settings_xml)) = zip.read_text("word/settings.xml") {
+            if let Ok(sroot) = ooxml::parse_xml(&settings_xml) {
+                doc.page.mirror = sroot.find("mirrorMargins").is_some();
+            }
         }
         if let Some(c) = sect.child("cols") {
             let num = c.attr("num").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
@@ -1019,6 +1213,10 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
         }
         doc.page_numbers = page_field;
     }
+    if has_toc {
+        // Echtes Inhaltsverzeichnis wieder als interne TOC-Absätze aufbauen.
+        doc.insert_toc();
+    }
     doc.normalize();
     Ok(doc)
 }
@@ -1050,6 +1248,9 @@ const K_NUMBERING: &str = "http://schemas.openxmlformats.org/officeDocument/2006
 const K_SETTINGS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
 const K_HEADER: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
 const K_FOOTER: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+const K_FOOTNOTES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+const K_COMMENTS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+const K_COMMENTS_EXT: &str = "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
 const K_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const K_CORE: &str = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
 const K_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
@@ -1215,6 +1416,12 @@ fn image_run(run: &Run, media: &mut Media, rels: &mut Rels, docpr: &mut u32, usa
     let (ph_off, pv_off, wrap_xml, behind) = match wrap {
         "squareLeft" => (emu(dx), emu(dy), "<wp:wrapSquare wrapText=\"right\"/>".to_string(), false),
         "squareRight" => (emu(usable - w + dx), emu(dy), "<wp:wrapSquare wrapText=\"left\"/>".to_string(), false),
+        "tight" => (
+            emu(dx),
+            emu(dy),
+            "<wp:wrapTight wrapText=\"right\"><wp:wrapPolygon edited=\"0\"><wp:start x=\"0\" y=\"0\"/><wp:lineTo x=\"0\" y=\"21600\"/><wp:lineTo x=\"21600\" y=\"21600\"/><wp:lineTo x=\"21600\" y=\"0\"/><wp:lineTo x=\"0\" y=\"0\"/></wp:wrapPolygon></wp:wrapTight>".to_string(),
+            false,
+        ),
         "behind" => (emu(dx), emu(dy), "<wp:wrapNone/>".to_string(), true),
         _ => (emu(dx), emu(dy), "<wp:wrapNone/>".to_string(), false),
     };
@@ -1232,12 +1439,93 @@ fn image_run(run: &Run, media: &mut Media, rels: &mut Rels, docpr: &mut u32, usa
     )
 }
 
-fn para_xml(p: &Paragraph, media: &mut Media, rels: &mut Rels, docpr: &mut u32, usable: f32) -> String {
+struct TocEntryCtx<'a> {
+    anchor: Option<&'a str>,
+    first: bool,
+    last: bool,
+}
+
+/// Verzeichnis-Eintrag als Teil eines echten Word-TOC-Felds: Hyperlink zum
+/// Textmarken-Ziel der Überschrift, Tab mit Füllpunkten und PAGEREF-Feld.
+fn toc_entry_xml(p: &Paragraph, ctx: &TocEntryCtx, usable: f32) -> String {
+    let level = p.toc_level.unwrap_or(1);
+    let style_n = if level == 0 { 1 } else { level.min(3) };
+    let tab_pos = (usable * 15.0).round().clamp(1000.0, 20000.0) as i64;
+    let indent = level as i64 * 284;
+    let text = ooxml::xesc(&p.text());
+    let page = p.toc_page.unwrap_or(1);
+    let mut inner = format!("<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r><w:r><w:tab/></w:r>");
+    if let Some(anchor) = ctx.anchor {
+        inner.push_str(&format!(
+            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGEREF {anchor} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{page}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+        ));
+    } else {
+        inner.push_str(&format!("<w:r><w:t>{page}</w:t></w:r>"));
+    }
+    let body = if let Some(anchor) = ctx.anchor {
+        format!("<w:hyperlink w:anchor=\"{anchor}\">{inner}</w:hyperlink>")
+    } else {
+        inner
+    };
+    let mut runs = String::new();
+    if ctx.first {
+        runs.push_str("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>");
+    }
+    runs.push_str(&body);
+    if ctx.last {
+        runs.push_str("<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
+    }
+    format!(
+        "<w:p><w:pPr><w:pStyle w:val=\"TOC{style_n}\"/><w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"{tab_pos}\"/></w:tabs><w:ind w:left=\"{indent}\"/></w:pPr>{runs}</w:p>"
+    )
+}
+
+struct CommentExportState<'a> {
+    roots: &'a std::collections::HashSet<u32>,
+    replies: &'a std::collections::HashMap<u32, Vec<u32>>,
+    refs_done: &'a mut std::collections::HashSet<u32>,
+}
+
+fn comment_thread(replies: &std::collections::HashMap<u32, Vec<u32>>, id: u32) -> Vec<u32> {
+    let mut v = vec![id];
+    if let Some(rs) = replies.get(&id) {
+        v.extend(rs.iter().copied());
+    }
+    v
+}
+
+fn comment_starts(replies: &std::collections::HashMap<u32, Vec<u32>>, id: u32) -> String {
+    let mut s = String::new();
+    for cid in comment_thread(replies, id) {
+        s.push_str(&format!("<w:commentRangeStart w:id=\"{cid}\"/>"));
+    }
+    s
+}
+
+fn comment_ends(replies: &std::collections::HashMap<u32, Vec<u32>>, refs_done: &mut std::collections::HashSet<u32>, id: u32) -> String {
+    let mut s = String::new();
+    for cid in comment_thread(replies, id) {
+        s.push_str(&format!("<w:commentRangeEnd w:id=\"{cid}\"/>"));
+        if refs_done.insert(cid) {
+            s.push_str(&format!(
+                "<w:r><w:rPr><w:rStyle w:val=\"CommentReference\"/></w:rPr><w:commentReference w:id=\"{cid}\"/></w:r>"
+            ));
+        }
+    }
+    s
+}
+
+fn para_xml(p: &Paragraph, media: &mut Media, rels: &mut Rels, docpr: &mut u32, usable: f32, toc: Option<TocEntryCtx>, cstate: &mut CommentExportState) -> String {
+    if let Some(ctx) = &toc {
+        return toc_entry_xml(p, ctx, usable);
+    }
     let mut ppr = String::new();
     match p.style.as_deref() {
         Some("title") => ppr.push_str("<w:pStyle w:val=\"Title\"/>"),
         Some("h1") => ppr.push_str("<w:pStyle w:val=\"Heading1\"/>"),
         Some("h2") => ppr.push_str("<w:pStyle w:val=\"Heading2\"/>"),
+        Some("h3") => ppr.push_str("<w:pStyle w:val=\"Heading3\"/>"),
+        Some("toc") => ppr.push_str("<w:pStyle w:val=\"TOCHeading\"/>"),
         Some("quote") => ppr.push_str("<w:pStyle w:val=\"Quote\"/>"),
         _ => {}
     }
@@ -1266,12 +1554,37 @@ fn para_xml(p: &Paragraph, media: &mut Media, rels: &mut Rels, docpr: &mut u32, 
         ppr.push_str(&format!("<w:jc w:val=\"{j}\"/>"));
     }
     let mut runs = String::new();
+    let mut active: Vec<u32> = Vec::new();
     for r in &p.runs {
-        if r.image.is_some() {
+        let ids: Vec<u32> = r.comments.iter().copied().filter(|id| cstate.roots.contains(id)).collect();
+        for id in active.clone() {
+            if !ids.contains(&id) {
+                runs.push_str(&comment_ends(cstate.replies, cstate.refs_done, id));
+                active.retain(|x| *x != id);
+            }
+        }
+        for id in &ids {
+            if !active.contains(id) {
+                runs.push_str(&comment_starts(cstate.replies, *id));
+                active.push(*id);
+            }
+        }
+        if let Some(id) = r.footnote {
+            runs.push_str(&format!("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"));
+        } else if r.image.is_some() {
             runs.push_str(&image_run(r, media, rels, docpr, usable));
         } else if !r.text.is_empty() {
             runs.push_str(&text_run_xml(r));
+        } else if !ids.is_empty() {
+            // Punkt-Anker: Bereich sofort schließen und Referenz ausgeben.
+            for id in active.clone() {
+                runs.push_str(&comment_ends(cstate.replies, cstate.refs_done, id));
+            }
+            active.clear();
         }
+    }
+    for id in active.clone() {
+        runs.push_str(&comment_ends(cstate.replies, cstate.refs_done, id));
     }
     let ppr = if ppr.is_empty() { String::new() } else { format!("<w:pPr>{ppr}</w:pPr>") };
     format!("<w:p>{ppr}{runs}</w:p>")
@@ -1469,11 +1782,111 @@ fn footer_xml(text: &str, page_numbers: bool) -> String {
     format!("{XML_HEAD}<w:ftr xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\"><w:p>{runs}</w:p></w:ftr>")
 }
 
+/// Echte Word-Fußnoten: Trennlinien und je Fußnote ein Absatz mit
+/// `footnoteRef` (automatische Nummer) und Text.
+fn footnotes_xml(doc: &Document) -> String {
+    let mut s = format!(
+        "{XML_HEAD}<w:footnotes xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\">"
+    );
+    s.push_str("<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote>");
+    s.push_str("<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+    for f in &doc.footnotes {
+        let referenced = doc.paragraphs.iter().flat_map(|p| p.runs.iter()).any(|r| r.footnote == Some(f.id));
+        if !referenced {
+            continue;
+        }
+        let mut text_runs = String::new();
+        for (li, line) in f.text.split('\n').enumerate() {
+            if li > 0 {
+                text_runs.push_str("<w:r><w:br/></w:r>");
+            }
+            if !line.is_empty() {
+                text_runs.push_str(&format!("<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>", ooxml::xesc(line)));
+            }
+        }
+        s.push_str(&format!(
+            "<w:footnote w:id=\"{}\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{text_runs}</w:p></w:footnote>",
+            f.id
+        ));
+    }
+    s.push_str("</w:footnotes>");
+    s
+}
+
+fn comment_para_id(id: u32) -> String {
+    format!("{:08X}", 0x20000000u32.wrapping_add(id))
+}
+
+fn comment_initials(author: &str) -> String {
+    let s: String = author
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .flat_map(|c| c.to_uppercase())
+        .collect();
+    if s.is_empty() { "S".to_string() } else { s }
+}
+
+/// Echte Word-Kommentare in `word/comments.xml` (Autor, Datum, Text).
+fn comments_xml(doc: &Document, ids: &[u32]) -> String {
+    let mut s = format!(
+        "{XML_HEAD}<w:comments xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\">"
+    );
+    for id in ids {
+        let Some(c) = doc.comment(*id) else { continue };
+        let author = if c.author.trim().is_empty() { "StrudelOffice" } else { c.author.trim() };
+        let date_attr = if c.date.trim().is_empty() { String::new() } else { format!(" w:date=\"{}\"", ooxml::xesc(c.date.trim())) };
+        s.push_str(&format!(
+            "<w:comment w:id=\"{}\" w:author=\"{}\" w:initials=\"{}\"{}>",
+            c.id,
+            ooxml::xesc(author),
+            ooxml::xesc(&comment_initials(author)),
+            date_attr
+        ));
+        let lines: Vec<&str> = if c.text.is_empty() { vec![""] } else { c.text.split('\n').collect() };
+        let n_lines = lines.len();
+        for (li, line) in lines.iter().enumerate() {
+            let pid_attr = if li + 1 == n_lines { format!(" w14:paraId=\"{}\"", comment_para_id(c.id)) } else { String::new() };
+            let mut runs = String::new();
+            if li == 0 {
+                runs.push_str("<w:r><w:rPr><w:rStyle w:val=\"CommentReference\"/></w:rPr><w:annotationRef/></w:r>");
+            }
+            if !line.is_empty() {
+                runs.push_str(&format!("<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>", ooxml::xesc(line)));
+            }
+            s.push_str(&format!("<w:p{pid_attr}><w:pPr><w:pStyle w:val=\"CommentText\"/></w:pPr>{runs}</w:p>"));
+        }
+        s.push_str("</w:comment>");
+    }
+    s.push_str("</w:comments>");
+    s
+}
+
+/// Thread- und Erledigt-Daten für Word (commentsExtended.xml): paraId,
+/// paraIdParent für Antworten und w15:done für erledigte Kommentare.
+fn comments_extended_xml(doc: &Document, ids: &[u32]) -> String {
+    let mut s = format!(
+        "{XML_HEAD}<w15:commentsEx xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\">"
+    );
+    for id in ids {
+        let Some(c) = doc.comment(*id) else { continue };
+        let parent_attr = c.parent.map(|p| format!(" w15:paraIdParent=\"{}\"", comment_para_id(p))).unwrap_or_default();
+        s.push_str(&format!(
+            "<w15:commentEx w15:paraId=\"{}\"{} w15:done=\"{}\"/>",
+            comment_para_id(c.id),
+            parent_attr,
+            if c.done { "1" } else { "0" }
+        ));
+    }
+    s.push_str("</w15:commentsEx>");
+    s
+}
+
 fn styles_xml(font_family: &str, font_size: f32) -> String {
     let ff = ooxml::xesc(font_family);
     let sz = (font_size * 2.0).round().clamp(2.0, 400.0) as i64;
     format!(
-        r#"{XML_HEAD}<w:styles xmlns:w="{NS_W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{ff}" w:hAnsi="{ff}" w:cs="{ff}"/><w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="1F3864"/><w:sz w:val="56"/><w:szCs w:val="56"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="2B579A"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="2B579A"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="2B579A"/></w:pBdr><w:ind w:left="284"/></w:pPr><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:color w:val="404040"/></w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>"#
+        r#"{XML_HEAD}<w:styles xmlns:w="{NS_W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{ff}" w:hAnsi="{ff}" w:cs="{ff}"/><w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="1F3864"/><w:sz w:val="56"/><w:szCs w:val="56"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="2B579A"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="2B579A"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/><w:color w:val="2B579A"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs><w:spacing w:after="60"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs><w:spacing w:after="60"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs><w:spacing w:after="60"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="2B579A"/></w:pBdr><w:ind w:left="284"/></w:pPr><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:color w:val="404040"/></w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="CommentText"><w:name w:val="annotation text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="CommentReference"><w:name w:val="annotation reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>"#
     )
 }
 
@@ -1499,8 +1912,9 @@ fn numbering_xml() -> String {
 /// der Import liest: Überschriften, Absätze, Schrift, Größe, Fett/Kursiv/
 /// Unterstrichen/Durchgestrichen, Farben, Ausrichtung, Listen, Tabellen,
 /// Bilder, Seitenumbrüche, Seitenformat mit Rändern sowie Kopf- und Fußzeile
-/// mit Seitenzahl-Feld. Nicht geschrieben werden Spalten, Textfelder, Formen
-/// und Fußnoten (die das Modell nicht kennt).
+/// mit Seitenzahl-Feld. Fußnoten werden als echte Word-Fußnoten
+/// (`footnotes.xml`), das Inhaltsverzeichnis als echtes TOC-Feld geschrieben.
+/// Nicht geschrieben werden Spalten, Textfelder und Formen.
 pub fn export_docx(doc: &Document) -> Vec<u8> {
     let mut rels = Rels::new();
     rels.add(K_STYLES, "styles.xml");
@@ -1508,15 +1922,78 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
     rels.add(K_SETTINGS, "settings.xml");
     let header_rid = if !doc.header.is_empty() { Some(rels.add(K_HEADER, "header1.xml")) } else { None };
     let footer_rid = if !doc.footer.is_empty() || doc.page_numbers { Some(rels.add(K_FOOTER, "footer1.xml")) } else { None };
+    let has_footnotes = doc
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.runs.iter())
+        .filter_map(|r| r.footnote)
+        .any(|id| doc.footnote(id).is_some());
+    let footnote_rid = if has_footnotes { Some(rels.add(K_FOOTNOTES, "footnotes.xml")) } else { None };
+    let anchored_roots: std::collections::HashSet<u32> = doc
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.runs.iter())
+        .flat_map(|r| r.comments.iter().copied())
+        .filter(|id| doc.comment(*id).map(|c| c.parent.is_none()).unwrap_or(false))
+        .collect();
+    let has_comments = !anchored_roots.is_empty();
+    let mut comment_replies: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for c in &doc.comments {
+        if let Some(p) = c.parent {
+            if anchored_roots.contains(&p) {
+                comment_replies.entry(p).or_default().push(c.id);
+            }
+        }
+    }
+    let comment_ids: Vec<u32> = doc
+        .comments
+        .iter()
+        .filter(|c| match c.parent {
+            None => anchored_roots.contains(&c.id),
+            Some(p) => anchored_roots.contains(&p),
+        })
+        .map(|c| c.id)
+        .collect();
+    let comment_rid = if has_comments { Some(rels.add(K_COMMENTS, "comments.xml")) } else { None };
+    let comment_ext_rid = if has_comments { Some(rels.add(K_COMMENTS_EXT, "commentsExtended.xml")) } else { None };
 
     let mut media = Media { items: Vec::new() };
     let mut docpr = 1u32;
     let n = doc.paragraphs.len();
+    // Textmarken für Überschriften und Positionen der Verzeichnis-Einträge.
+    let mut anchors: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+    for (k, (pi, _, _)) in doc.toc_entries().into_iter().enumerate() {
+        anchors.insert(pi, format!("_TocStrudel{}", k + 1));
+    }
+    let toc_indices: Vec<usize> = doc
+        .paragraphs
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.style.as_deref() == Some(TOC_STYLE) && p.toc_level.is_some())
+        .map(|(i, _)| i)
+        .collect();
+    let first_toc = toc_indices.first().copied();
+    let last_toc = toc_indices.last().copied();
     let mut body = String::new();
     let mut last_table = false;
-    let usable = (doc.page.width - doc.page.margin_left - doc.page.margin_right).max(120.0);
+    let usable = doc.page.usable_width();
+    let mut comment_refs_done: std::collections::HashSet<u32> = std::collections::HashSet::new();
     for (i, p) in doc.paragraphs.iter().enumerate() {
-        body.push_str(&para_xml(p, &mut media, &mut rels, &mut docpr, usable));
+        let is_toc_entry = p.style.as_deref() == Some(TOC_STYLE) && p.toc_level.is_some();
+        let toc_ctx = if is_toc_entry {
+            let anchor = p.toc_target.and_then(|t| anchors.get(&t)).map(|s| s.as_str());
+            Some(TocEntryCtx { anchor, first: first_toc == Some(i), last: last_toc == Some(i) })
+        } else {
+            None
+        };
+        let mut cstate = CommentExportState { roots: &anchored_roots, replies: &comment_replies, refs_done: &mut comment_refs_done };
+        let mut xml = para_xml(p, &mut media, &mut rels, &mut docpr, usable, toc_ctx, &mut cstate);
+        if let Some(name) = anchors.get(&i) {
+            let id = i + 1;
+            xml = xml.replacen("<w:p>", &format!("<w:p><w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>"), 1);
+            xml = xml.replacen("</w:p>", &format!("<w:bookmarkEnd w:id=\"{id}\"/></w:p>"), 1);
+        }
+        body.push_str(&xml);
         last_table = false;
         for t in doc.tables.iter().filter(|t| t.after == i) {
             body.push_str(&table_xml(t));
@@ -1555,11 +2032,14 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
     }
     sect.push_str(&format!("<w:pgSz w:w=\"{pw}\" w:h=\"{ph}\"{} />", if pw > ph { " w:orient=\"landscape\"" } else { "" }));
     sect.push_str(&format!(
-        "<w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>",
+        "<w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"{}\"/>",
         tw(doc.page.margin_top),
         tw(doc.page.margin_right),
         tw(doc.page.margin_bottom),
-        tw(doc.page.margin_left)
+        tw(doc.page.margin_left),
+        tw(doc.page.header_dist),
+        tw(doc.page.footer_dist),
+        tw(doc.page.gutter)
     ));
     if doc.columns > 1 {
         sect.push_str(&format!("<w:cols w:num=\"{}\" w:space=\"720\"/><w:docGrid w:linePitch=\"360\"/></w:sectPr>", doc.columns.clamp(1, 4)));
@@ -1578,6 +2058,15 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
     if footer_rid.is_some() {
         overrides.push_str("<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
     }
+    if footnote_rid.is_some() {
+        overrides.push_str("<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>");
+    }
+    if comment_rid.is_some() {
+        overrides.push_str("<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>");
+    }
+    if comment_ext_rid.is_some() {
+        overrides.push_str("<Override PartName=\"/word/commentsExtended.xml\" ContentType=\"application/vnd.ms-word.commentsExtended+xml\"/>");
+    }
     let content_types = format!(
         r#"{XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="bmp" ContentType="image/bmp"/><Default Extension="webp" ContentType="image/webp"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>{overrides}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>"#
     );
@@ -1585,7 +2074,8 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
         r#"{XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{K_OFFICE_DOC}" Target="word/document.xml"/><Relationship Id="rId2" Type="{K_CORE}" Target="docProps/core.xml"/><Relationship Id="rId3" Type="{K_APP}" Target="docProps/app.xml"/></Relationships>"#
     );
     let settings = format!(
-        r#"{XML_HEAD}<w:settings xmlns:w="{NS_W}"><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/></w:settings>"#
+        r#"{XML_HEAD}<w:settings xmlns:w="{NS_W}"><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>{}</w:settings>"#,
+        if doc.page.mirror { "<w:mirrorMargins/>" } else { "" }
     );
 
     let mut zip = ooxml::ZipWriter::new();
@@ -1603,6 +2093,13 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
     }
     if footer_rid.is_some() {
         zip.add_text("word/footer1.xml", &footer_xml(&doc.footer, doc.page_numbers));
+    }
+    if footnote_rid.is_some() {
+        zip.add_text("word/footnotes.xml", &footnotes_xml(doc));
+    }
+    if comment_rid.is_some() {
+        zip.add_text("word/comments.xml", &comments_xml(doc, &comment_ids));
+        zip.add_text("word/commentsExtended.xml", &comments_extended_xml(doc, &comment_ids));
     }
     for (i, (ext, bytes, _)) in media.items.iter().enumerate() {
         zip.add(&format!("word/media/image{}.{ext}", i + 1), bytes);
@@ -1799,5 +2296,366 @@ mod tests_j {
         assert!(xml.contains("prst=\"ellipse\""));
         assert!(xml.contains("<wp:posOffset>1714500</wp:posOffset>")); // 180 px
         assert!(import_hints(&out).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_o {
+    use super::*;
+
+    #[test]
+    fn table_merges_borders_and_repeated_header_survive_docx_roundtrip() {
+        let mut doc = Document::default();
+        // Absatz vor und nach der Tabelle (Word braucht am Dokumentende einen Absatz).
+        doc.paragraphs = vec![Paragraph::new(), Paragraph::new()];
+        let mut t = Table::new(3, 3);
+        t.header = true;
+        t.repeat_header = true;
+        t.border = "outer".to_string();
+        t.rows = vec![
+            vec!["A".into(), "B".into(), "C".into()],
+            vec!["D".into(), "E".into(), "F".into()],
+            vec!["G".into(), "H".into(), "".into()],
+        ];
+        t.merges = vec![Merge { r: 0, c: 0, rs: 1, cs: 2 }, Merge { r: 1, c: 2, rs: 2, cs: 1 }];
+        t.set_cell(0, 1, "");
+        t.set_cell(2, 2, "");
+        doc.tables.push(t);
+
+        let out = export_docx(&doc);
+        let xml = ooxml::Zip::open(&out).unwrap().read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<w:gridSpan w:val=\"2\"/>"), "gridSpan fehlt");
+        assert!(xml.contains("<w:vMerge w:val=\"restart\"/>"), "vMerge restart fehlt");
+        assert!(xml.contains("<w:vMerge/>"), "vMerge continue fehlt");
+        assert!(xml.contains("<w:tblHeader/>"), "tblHeader fehlt");
+        assert!(xml.contains("<w:insideV w:val=\"nil\"/>"));
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        let bt = back.tables.first().expect("Tabelle fehlt");
+        assert!(bt.header);
+        assert!(bt.repeat_header, "wiederholte Kopfzeile ging verloren");
+        assert_eq!(bt.border_mode(), "outer");
+        let mut want = doc.tables[0].merges.clone();
+        let mut got = bt.merges.clone();
+        want.sort_by_key(|m| (m.r, m.c));
+        got.sort_by_key(|m| (m.r, m.c));
+        assert_eq!(got, want, "verbundene Zellen gingen verloren");
+        assert_eq!(bt.rows, doc.tables[0].rows);
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+    }
+
+    #[test]
+    fn square_right_image_keeps_x_offset_through_docx_roundtrip() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let mut doc = Document::default();
+        doc.paragraphs = vec![Paragraph::new()];
+        let mut run = Run::image(PNG, 320.0);
+        run.image_h = Some(260.0);
+        run.wrap = Some("squareRight".to_string());
+        run.pos = Some([40.0, 12.0]);
+        doc.paragraphs[0].runs.push(run);
+
+        let out = export_docx(&doc);
+        let xml = ooxml::Zip::open(&out).unwrap().read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<wp:wrapSquare wrapText=\"left\"/>"), "Quadrat rechts fehlt im Export");
+        // Satzspiegel 602 px − Bildbreite 320 px + X-Versatz 40 px = 322 px = 3.067.050 EMU.
+        assert!(xml.contains("<wp:posOffset>3067050</wp:posOffset>"), "X-Lage im Export weicht ab");
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        let r = back.paragraphs[0].runs.iter().find(|r| r.image.is_some()).expect("Bild fehlt nach dem Reimport");
+        assert_eq!(r.image_wrap(), "squareRight");
+        let (x, y) = r.image_pos();
+        assert!((x - 40.0).abs() < 0.5, "X-Versatz nach Reimport: {x}");
+        assert!((y - 12.0).abs() < 0.5, "Y-Versatz nach Reimport: {y}");
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+    }
+
+    #[test]
+    fn square_left_image_offset_is_unchanged_through_docx_roundtrip() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let mut doc = Document::default();
+        doc.paragraphs = vec![Paragraph::new()];
+        let mut run = Run::image(PNG, 320.0);
+        run.image_h = Some(260.0);
+        run.wrap = Some("squareLeft".to_string());
+        run.pos = Some([40.0, 12.0]);
+        doc.paragraphs[0].runs.push(run);
+
+        let out = export_docx(&doc);
+        let xml = ooxml::Zip::open(&out).unwrap().read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<wp:wrapSquare wrapText=\"right\"/>"), "Quadrat links fehlt im Export");
+        // X-Versatz bleibt bei Quadrat links unverändert 40 px = 381.000 EMU.
+        assert!(xml.contains("<wp:posOffset>381000</wp:posOffset>"), "X-Lage bei Quadrat links weicht ab");
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        let r = back.paragraphs[0].runs.iter().find(|r| r.image.is_some()).expect("Bild fehlt nach dem Reimport");
+        assert_eq!(r.image_wrap(), "squareLeft");
+        let (x, y) = r.image_pos();
+        assert!((x - 40.0).abs() < 0.5, "X-Versatz nach Reimport: {x}");
+        assert!((y - 12.0).abs() < 0.5, "Y-Versatz nach Reimport: {y}");
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+    }
+
+    #[test]
+    fn tight_image_keeps_wrap_through_docx_roundtrip() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let mut doc = Document::default();
+        doc.paragraphs = vec![Paragraph::new()];
+        let mut run = Run::image(PNG, 200.0);
+        run.image_h = Some(140.0);
+        run.wrap = Some("tight".to_string());
+        run.pos = Some([24.0, 8.0]);
+        doc.paragraphs[0].runs.push(run);
+
+        let out = export_docx(&doc);
+        let xml = ooxml::Zip::open(&out).unwrap().read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<wp:wrapTight wrapText=\"right\">"), "Eng fehlt im Export");
+        assert!(xml.contains("<wp:wrapPolygon"), "Umgrenzung für Eng fehlt im Export");
+        // X-Versatz bleibt bei Eng unverändert 24 px = 228.600 EMU.
+        assert!(xml.contains("<wp:posOffset>228600</wp:posOffset>"), "X-Lage bei Eng weicht ab");
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        let r = back.paragraphs[0].runs.iter().find(|r| r.image.is_some()).expect("Bild fehlt nach dem Reimport");
+        assert_eq!(r.image_wrap(), "tight");
+        let (x, y) = r.image_pos();
+        assert!((x - 24.0).abs() < 0.5, "X-Versatz nach Reimport: {x}");
+        assert!((y - 8.0).abs() < 0.5, "Y-Versatz nach Reimport: {y}");
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+
+        // Der Rundlauf-Vergleich erkennt eine geänderte Umbruchart.
+        let mut changed = doc.clone();
+        if let Some(run) = changed.paragraphs[0].runs.iter_mut().find(|r| r.image.is_some()) {
+            run.wrap = Some("squareLeft".to_string());
+        }
+        let diffs = crate::roundtrip::compare_docx(&changed, &back);
+        assert!(diffs.iter().any(|d| d.contains("Bildumbruch squareLeft -> tight")), "compare_docx meldet den Umbruch nicht: {diffs:?}");
+    }
+
+    #[test]
+    fn wrap_around_images_survive_docx_roundtrip_with_same_pages() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let img = |wrap: &str| {
+            let mut r = Run::image(PNG, 180.0);
+            r.image_h = Some(120.0);
+            r.wrap = Some(wrap.to_string());
+            r
+        };
+        let mut doc = Document::default();
+        doc.paragraphs = vec![
+            Paragraph { runs: vec![Run::plain("Einleitung.")], ..Default::default() },
+            Paragraph { runs: vec![img("squareLeft")], ..Default::default() },
+            Paragraph { runs: vec![img("squareRight")], ..Default::default() },
+            Paragraph { runs: vec![img("tight")], ..Default::default() },
+            Paragraph { runs: vec![Run::plain("Neben dem Bild läuft der Text weiter und bleibt neben dem Bild. ".repeat(5))], ..Default::default() },
+        ];
+        let out = export_docx(&doc);
+        let xml = ooxml::Zip::open(&out).unwrap().read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<wp:wrapSquare wrapText=\"right\"/>"));
+        assert!(xml.contains("<wp:wrapSquare wrapText=\"left\"/>"));
+        assert!(xml.contains("<wp:wrapTight"));
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        let wraps: Vec<&str> = back.paragraphs.iter().flat_map(|p| p.runs.iter()).filter(|r| r.image.is_some()).map(|r| r.image_wrap()).collect();
+        assert_eq!(wraps, vec!["squareLeft", "squareRight", "tight"]);
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+        assert_eq!(doc.paginate(), back.paginate(), "Seitenumbruch nach dem Reimport");
+    }
+
+    #[test]
+    fn footnotes_and_toc_roundtrip_as_real_word_parts() {
+        let mut doc = Document::with_text("T", &["Einleitung", "Text", "Anhang"]);
+        doc.paragraphs[0].style = Some("h1".into());
+        doc.paragraphs[1].style = Some("h2".into());
+        doc.paragraphs[2].style = Some("h1".into());
+        doc.paragraphs[2].break_before = true;
+        let (id1, _) = doc.insert_footnote(4);
+        if let Some(f) = doc.footnotes.iter_mut().find(|f| f.id == id1) {
+            f.text = "Erste Fußnote".into();
+        }
+        let at2 = doc.para_range(2).0 + 2;
+        let (id2, _) = doc.insert_footnote(at2);
+        if let Some(f) = doc.footnotes.iter_mut().find(|f| f.id == id2) {
+            f.text = "Zweite Fußnote".into();
+        }
+        doc.insert_toc();
+        let out = export_docx(&doc);
+        let zip = Zip::open(&out).unwrap();
+        let document = zip.read_text("word/document.xml").unwrap().unwrap();
+        let footnotes = zip.read_text("word/footnotes.xml").unwrap().expect("footnotes.xml fehlt");
+        let styles = zip.read_text("word/styles.xml").unwrap().unwrap();
+        let rels = zip.read_text("word/_rels/document.xml.rels").unwrap().unwrap();
+        let ct = zip.read_text("[Content_Types].xml").unwrap().unwrap();
+        assert!(footnotes.contains("<w:footnoteRef/>") && footnotes.contains("Erste Fußnote") && footnotes.contains("Zweite Fußnote"));
+        assert_eq!(document.matches("<w:footnoteReference").count(), 2);
+        assert!(document.contains("TOC \\o \"1-3\""));
+        assert!(document.contains("PAGEREF _TocStrudel") && document.contains("<w:hyperlink w:anchor=\"_TocStrudel"));
+        assert!(document.contains("w:leader=\"dot\"") && document.contains("<w:bookmarkStart"));
+        assert!(styles.contains("Heading3") && styles.contains("FootnoteText") && styles.contains("TOC1") && styles.contains("TOCHeading"));
+        assert!(rels.contains("footnotes.xml") && ct.contains("footnotes+xml"));
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        assert_eq!(back.footnotes.len(), 2);
+        assert_eq!(back.footnote(id1).map(|f| f.text.as_str()), Some("Erste Fußnote"));
+        assert_eq!(back.footnote(id2).map(|f| f.text.as_str()), Some("Zweite Fußnote"));
+        assert_eq!(back.footnote_number(id1), Some(1));
+        assert_eq!(back.footnote_number(id2), Some(2));
+        let toc_texts: Vec<String> = back.paragraphs.iter().filter(|p| p.toc_level.is_some()).map(|p| p.text()).collect();
+        assert_eq!(toc_texts, vec!["Einleitung", "Text", "Anhang"]);
+        assert_eq!(back.toc_entries().len(), 3);
+        assert_eq!(back.paragraphs.iter().filter(|p| p.style.as_deref() == Some("toc")).count(), 4);
+        let pages = back.paginate();
+        for p in back.paragraphs.iter().filter(|p| p.toc_level.is_some()) {
+            let target = p.toc_target.unwrap();
+            let page = pages.iter().position(|pg| pg.paragraphs.contains(&target)).unwrap() as u32 + 1;
+            assert_eq!(p.toc_page, Some(page));
+        }
+        // Fußnoten bleiben auf ihren Seiten (Verweis 1 auf Seite 1, Verweis 2 auf Seite 2).
+        assert_eq!(pages[0].footnotes, vec![id1]);
+        assert_eq!(pages[1].footnotes, vec![id2]);
+    }
+
+    #[test]
+    fn comments_and_replies_roundtrip_as_real_word_parts() {
+        let mut doc = Document::with_text("T", &["Erster Satz.", "Zweiter Satz."]);
+        let p2 = doc.para_range(1).0;
+        let c1 = doc.add_comment(0, 6, "Anna Prüfer", "2026-12-25T10:00:00Z", "Hinweis eins");
+        let c2 = doc.add_comment(p2, p2 + 7, "Bert", "2026-12-25T10:01:00Z", "Hinweis zwei");
+        let r1 = doc.add_comment_reply(c1, "StrudelOffice", "2026-12-25T10:02:00Z", "Antwort eins").unwrap();
+        doc.set_comment_done(c1, true);
+        let out = export_docx(&doc);
+        let zip = Zip::open(&out).unwrap();
+        let document = zip.read_text("word/document.xml").unwrap().unwrap();
+        let comments = zip.read_text("word/comments.xml").unwrap().expect("comments.xml fehlt");
+        let ext = zip.read_text("word/commentsExtended.xml").unwrap().expect("commentsExtended.xml fehlt");
+        let styles = zip.read_text("word/styles.xml").unwrap().unwrap();
+        let rels = zip.read_text("word/_rels/document.xml.rels").unwrap().unwrap();
+        let ct = zip.read_text("[Content_Types].xml").unwrap().unwrap();
+        assert!(comments.contains("<w:comments") && comments.contains("w14:paraId=\""));
+        assert!(comments.contains("w:author=\"Anna Prüfer\"") && comments.contains("w:date=\"2026-12-25T10:00:00Z\""));
+        assert!(comments.contains("Hinweis eins") && comments.contains("Hinweis zwei") && comments.contains("Antwort eins"));
+        assert!(comments.contains("<w:pStyle w:val=\"CommentText\"/>") && comments.contains("<w:annotationRef/>"));
+        assert!(ext.contains("<w15:commentsEx") && ext.contains("w15:paraIdParent=\""));
+        assert!(ext.contains("w15:done=\"1\"") && ext.contains("w15:done=\"0\""));
+        assert!(document.contains(&format!("<w:commentRangeStart w:id=\"{c1}\"/>")));
+        assert!(document.contains(&format!("<w:commentRangeEnd w:id=\"{c1}\"/>")));
+        assert!(document.contains(&format!("<w:commentReference w:id=\"{c1}\"/>")));
+        assert!(document.contains(&format!("<w:commentRangeStart w:id=\"{r1}\"/>")));
+        assert!(document.contains(&format!("<w:commentReference w:id=\"{r1}\"/>")));
+        assert!(document.contains(&format!("<w:commentReference w:id=\"{c2}\"/>")));
+        assert!(styles.contains("CommentText") && styles.contains("CommentReference"));
+        assert!(rels.contains("comments.xml") && rels.contains("commentsExtended.xml") && ct.contains("comments+xml") && ct.contains("commentsExtended+xml"));
+
+        let back = import_docx(&out, "export.docx").unwrap();
+        assert_eq!(back.comments.len(), 3);
+        let b1 = back.comment(c1).expect("Kommentar 1 fehlt");
+        assert_eq!(b1.author, "Anna Prüfer");
+        assert_eq!(b1.date, "2026-12-25T10:00:00Z");
+        assert_eq!(b1.text, "Hinweis eins");
+        assert!(b1.done);
+        assert_eq!(b1.parent, None);
+        let br = back.comment(r1).expect("Antwort fehlt");
+        assert_eq!(br.parent, Some(c1));
+        assert_eq!(br.author, "StrudelOffice");
+        assert_eq!(br.text, "Antwort eins");
+        let b2 = back.comment(c2).expect("Kommentar 2 fehlt");
+        assert_eq!(b2.author, "Bert");
+        assert!(!b2.done);
+        assert_eq!(back.comment_number(c1), Some(1));
+        assert_eq!(back.comment_number(c2), Some(2));
+        assert!(back.paragraphs[0].runs.iter().any(|r| r.text == "Erster" && r.comments == vec![c1]));
+        assert!(back.paragraphs[1].runs.iter().any(|r| r.text == "Zweiter" && r.comments == vec![c2]));
+        assert!(!back.paragraphs[0].runs.iter().any(|r| r.comments.contains(&r1)));
+
+        // Punkt-Anker (leere Auswahl) überlebt Export und Import.
+        let mut pt = Document::with_text("P", &["Punkttext"]);
+        let c3 = pt.add_comment(2, 2, "Anna", "2026-12-25T10:04:00Z", "Am Cursor");
+        let out2 = export_docx(&pt);
+        let back2 = import_docx(&out2, "punkt.docx").unwrap();
+        assert_eq!(back2.comments.len(), 1);
+        assert_eq!(back2.comment(c3).unwrap().text, "Am Cursor");
+        assert!(back2.paragraphs[0].runs.iter().any(|r| r.text.is_empty() && r.comments == vec![c3]));
+    }
+
+    #[test]
+    fn placeholders_stay_normal_text_in_docx_roundtrip() {
+        // Platzhalter des Seriendrucks sind gewöhnlicher Text («…») und müssen
+        // beim Export als .docx und beim Reimport unverändert erhalten bleiben.
+        let mut doc = Document::with_text(
+            "Serienbrief",
+            &["«Anrede»", "«Name»", "«Straße»", "«PLZ» «Ort»", "Ohne Platzhalter."],
+        );
+        doc.header = "An: «Name»".to_string();
+        let out = export_docx(&doc);
+        let back = import_docx(&out, "export.docx").unwrap();
+        let texts: Vec<String> = back.paragraphs.iter().map(|p| p.text()).collect();
+        assert_eq!(texts, vec!["«Anrede»", "«Name»", "«Straße»", "«PLZ» «Ort»", "Ohne Platzhalter."]);
+        assert_eq!(back.header, "An: «Name»");
+        assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+    }
+}
+
+#[cfg(test)]
+mod tests_page_setup {
+    use super::*;
+    use crate::writer::PageSetup;
+
+    #[test]
+    fn page_format_margins_gutter_mirror_and_header_distance_roundtrip() {
+        let mut doc = Document::default();
+        let mut page = PageSetup::a5();
+        page.margin_top = 2.0 * CM;
+        page.margin_bottom = 2.2 * CM;
+        page.margin_left = 3.0 * CM;
+        page.margin_right = 1.8 * CM;
+        page.gutter = 0.7 * CM;
+        page.mirror = true;
+        page.header_dist = 1.1 * CM;
+        page.footer_dist = 1.4 * CM;
+        doc.page = page.clone();
+        doc.header = "Kopfzeile".into();
+        doc.footer = "Fußzeile".into();
+        doc.paragraphs = vec![Paragraph::new()];
+
+        let bytes = export_docx(&doc);
+        let zip = Zip::open(&bytes).unwrap();
+        let document_xml = zip.read_text("word/document.xml").unwrap().unwrap();
+        let settings_xml = zip.read_text("word/settings.xml").unwrap().unwrap();
+        let pgsz = format!("<w:pgSz w:w=\"{}\" w:h=\"{}\"", (page.width * 15.0).round() as i64, (page.height * 15.0).round() as i64);
+        assert!(document_xml.contains(&pgsz), "pgSz fehlt: {}", &document_xml[document_xml.find("pgSz").unwrap_or(0)..]);
+        assert!(document_xml.contains(&format!("w:gutter=\"{}\"", (page.gutter * 15.0).round() as i64)));
+        assert!(document_xml.contains(&format!("w:header=\"{}\"", (page.header_dist * 15.0).round() as i64)));
+        assert!(document_xml.contains(&format!("w:footer=\"{}\"", (page.footer_dist * 15.0).round() as i64)));
+        assert!(settings_xml.contains("<w:mirrorMargins/>"));
+        let back = import_docx(&bytes, "seite.docx").unwrap();
+        assert!((back.page.width - page.width).abs() < 1.0);
+        assert!((back.page.height - page.height).abs() < 1.0);
+        assert!((back.page.margin_top - page.margin_top).abs() < 0.5);
+        assert!((back.page.margin_bottom - page.margin_bottom).abs() < 0.5);
+        assert!((back.page.margin_left - page.margin_left).abs() < 0.5);
+        assert!((back.page.margin_right - page.margin_right).abs() < 0.5);
+        assert!((back.page.gutter - page.gutter).abs() < 0.5);
+        assert!((back.page.header_dist - page.header_dist).abs() < 0.5);
+        assert!((back.page.footer_dist - page.footer_dist).abs() < 0.5);
+        assert!(back.page.mirror);
+        // A5 quer, ohne Spiegelränder
+        let mut p2 = PageSetup::a5().landscape();
+        p2.gutter = 0.0;
+        let mut d2 = Document::default();
+        d2.page = p2.clone();
+        let b2 = import_docx(&export_docx(&d2), "quer.docx").unwrap();
+        assert!(b2.page.width > b2.page.height);
+        assert!(!b2.page.mirror);
+        // Standard wiederherstellen: A4 hoch, 2,5 cm rundum
+        let std = PageSetup::standard();
+        assert!((std.width - 794.0).abs() < 1.0 && (std.height - 1123.0).abs() < 1.0);
+        let cm = 2.5 * CM;
+        assert!((std.margin_left - cm).abs() < 0.01 && (std.margin_top - cm).abs() < 0.01);
+        assert_eq!((std.gutter, std.mirror), (0.0, false));
+        // Spiegelränder: Seite 1 innen links, Seite 2 innen rechts
+        let (l0, r0) = page.side_margins(0);
+        let (l1, r1) = page.side_margins(1);
+        assert!((l0 - (page.margin_left + page.gutter)).abs() < 0.01 && (r0 - page.margin_right).abs() < 0.01);
+        assert!((l1 - page.margin_right).abs() < 0.01 && (r1 - (page.margin_left + page.gutter)).abs() < 0.01);
+        assert!((page.usable_width() - (page.width - page.margin_left - page.margin_right - page.gutter)).abs() < 0.01);
     }
 }

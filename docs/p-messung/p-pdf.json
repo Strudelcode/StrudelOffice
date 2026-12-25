@@ -1,0 +1,92 @@
+[
+ {
+  "teil": "writer",
+  "datei": "downloads/p1/p1-writer-raender.pdf",
+  "bytes": 14229,
+  "seiten_pdf": 2,
+  "seiten_vorschau": 2,
+  "seiten_erwartet_text": "2 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument",
+  "groessen_pt": [
+   [
+    595.0,
+    841.9
+   ],
+   [
+    595.0,
+    841.9
+   ]
+  ],
+  "text_seite1": "01 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem Buchlayout,  Spiegelrändern und Bundsteg. Satzspieg",
+  "text_seite2": "08 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem Buchlayout,  Spiegelrändern und Bundsteg. Satzspieg",
+  "rand_links_p1_pt": 116.2,
+  "rand_unten_p1_pt": 263.7,
+  "oberkante_p1_pt": 745.2,
+  "polsterung": "113.386px 75.5906px 75.5906px 154.961px",
+  "preview": "2 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument",
+  "errors": []
+ },
+ {
+  "teil": "calc",
+  "datei": "downloads/p1/p1-calc-diagramm.pdf",
+  "bytes": 20957,
+  "seiten_pdf": 1,
+  "seiten_vorschau": 1,
+  "groessen_pt": [
+   [
+    595.0,
+    841.9
+   ]
+  ],
+  "text_anfang": "Arbeitsmappe1 Tabelle1 A B C D E 1 Monat Produkt Umsatz 2 Jan A 10 3 Jan B 20 4 Feb A 15 5 Feb B 5 6 Mär A 8 7 8 9 10 11 12 13 14 15 16 17 18 19 Umsatz je Monat 0 5 10 15 20 Monat ",
+  "chart_box": {
+   "x": 46,
+   "y": 369,
+   "width": 460,
+   "height": 280
+  },
+  "cell_6_3": {
+   "x": 238,
+   "y": 337,
+   "width": 96,
+   "height": 24
+  },
+  "hat_zahlen": true,
+  "hat_diagrammtitel": true,
+  "hat_raster_zeile": true,
+  "hat_chart_svg": 1,
+  "errors": []
+ },
+ {
+  "teil": "slides",
+  "datei": "downloads/p1/p1-slides-handzettel2.pdf",
+  "bytes": 19955,
+  "seiten_pdf": 2,
+  "seiten_vorschau": 2,
+  "seiten_hinweis": "3 Folie(n) · Handzettel mit 2 Folie(n) pro Seite · kleine Folienbilder mit Foliennummern",
+  "groessen_pt": [
+   [
+    841.9,
+    595.0
+   ],
+   [
+    841.9,
+    595.0
+   ]
+  ],
+  "text_s1": "Folie 1 Folie 2 Folie 1: PDF-Handzettel Untertitel Folie 2: PDF-Handzettel Untertitel Präsentation1 Handzettel · 2 Folie(n) pro Seite · Seite 1 / 2",
+  "text_s2": "Folie 3 Folie 3: PDF-Handzettel Untertitel Präsentation1 Handzettel · 2 Folie(n) pro Seite · Seite 2 / 2",
+  "fuss1": true,
+  "fuss2": true,
+  "folien": [
+   true,
+   true,
+   true
+  ],
+  "nummern": [
+   true,
+   true,
+   true
+  ],
+  "errors": []
+ }
+]

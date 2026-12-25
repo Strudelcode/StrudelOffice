@@ -9,7 +9,8 @@ use crate::dom;
 use crate::icons::icon;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_WRITER};
 use strudel_core::writer::{
-    style_preset, Align, DocShape, Document, FormatPatch, ListKind, Merge, Paragraph, Run, SelectionFormat, Table, DEFAULT_COLOR, STYLE_PRESETS,
+    placeholder_text, style_preset, Align, DocShape, Document, FormatPatch, ListKind, Merge, Paragraph, Recipient, Run, SelectionFormat, Table, DEFAULT_COLOR,
+    MERGE_FIELDS, STYLE_PRESETS,
 };
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, HtmlInputElement, HtmlSelectElement, MouseEvent, Node, Range};
@@ -25,9 +26,16 @@ const TABS: &[(&str, &str)] = &[
     ("references", "Verweise"),
     ("move", "Format übertragen"),
     ("review", "Überprüfen"),
+    ("sendungen", "Sendungen"),
     ("view", "Ansicht"),
     ("help", "Hilfe"),
 ];
+/// Speichert die Empfängerliste des Seriendrucks im Browser (bis der Nutzer sie ändert).
+const STORE_RECIPIENTS: &str = "strudel.writer.recipients";
+/// Gemerkter Autor für Kommentare.
+const STORE_COMMENT_AUTHOR: &str = "strudel.writer.comment_author";
+/// Bis zu dieser Fensterbreite erscheinen Kommentare als Liste unter der Seite.
+const COMMENT_NARROW_PX: f64 = 1120.0;
 
 /// Gemerktes Format für „Format übertragen“ (Schrift und Absatz).
 #[derive(Clone)]
@@ -82,11 +90,45 @@ pub struct WriterState {
     pub tbl_sel: Option<(usize, usize, usize)>,
     /// Markierter Tabellenbereich `(Tabelle, r1, c1, r2, c2)`.
     pub tbl_range: Option<(usize, usize, usize, usize, usize)>,
+    /// Empfängerliste (bleibt im Browser gespeichert, bis der Nutzer sie ändert).
+    pub recipients: Vec<Recipient>,
+    /// Dialog „Empfängerliste“ ist offen.
+    pub rc_open: bool,
+    /// Auswahl „Platzhalter einfügen“ ist offen.
+    pub ph_open: bool,
+    /// Fertig gestellte Seriendruck-Dokumente (eines je Empfänger) und ihre Anzeigenamen.
+    pub merge_docs: Vec<Document>,
+    pub merge_names: Vec<String>,
+    /// Angezeigtes fertiges Dokument und ob gerade die fertigen Dokumente zu sehen sind.
+    pub merge_idx: usize,
+    pub merge_view: bool,
+    /// Fenster „Seite einrichten“ ist offen.
+    pub page_setup_open: bool,
+    /// Im Fenster „Seite einrichten“ ist „Eigenes Maß“ gewählt.
+    pub ps_custom: bool,
+    /// Aktive Fußnote (Fokus in Fußnotentext oder auf einer Marke).
+    pub fn_sel: Option<u32>,
+    /// Kommentare anzeigen (Kästchen am Rand) und Markup eingefärbt anzeigen.
+    pub show_comments: bool,
+    pub show_markup: bool,
+    /// Autor für neue Kommentare und Antworten (im Browser gemerkt).
+    pub comment_author: String,
+    /// Hervorgehobener Kommentar (Wurzel) und offener Antwort-Entwurf.
+    pub cmt_active: Option<u32>,
+    pub cmt_reply: Option<u32>,
+    pub cmt_reply_draft: String,
+    /// Offener Entwurf für einen neuen Kommentar: Ankerbereich und Text.
+    pub cmt_new_range: Option<(usize, usize)>,
+    pub cmt_draft: String,
 }
 
 impl WriterState {
     pub fn load() -> Self {
         let doc = dom::storage_get(STORE_WRITER).and_then(|json| Document::from_json(&json).ok()).unwrap_or_else(seed_document);
+        // Beim ersten Öffnen (noch nichts gespeichert) stehen zwei Beispielzeilen bereit.
+        let recipients: Vec<Recipient> = dom::storage_get(STORE_RECIPIENTS)
+            .and_then(|json| serde_json::from_str::<Vec<Recipient>>(&json).ok())
+            .unwrap_or_else(strudel_core::writer::recipient_samples);
         Self {
             doc,
             sel: (0, 0),
@@ -109,6 +151,27 @@ impl WriterState {
             crop_drag: None,
             tbl_sel: None,
             tbl_range: None,
+            recipients,
+            rc_open: false,
+            ph_open: false,
+            merge_docs: Vec::new(),
+            merge_names: Vec::new(),
+            merge_idx: 0,
+            merge_view: false,
+            page_setup_open: false,
+            ps_custom: false,
+            fn_sel: None,
+            show_comments: true,
+            show_markup: true,
+            comment_author: dom::storage_get(STORE_COMMENT_AUTHOR)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "StrudelOffice".to_string()),
+            cmt_active: None,
+            cmt_reply: None,
+            cmt_reply_draft: String::new(),
+            cmt_new_range: None,
+            cmt_draft: String::new(),
         }
     }
 
@@ -128,6 +191,22 @@ impl WriterState {
         st.crop_drag = None;
         st.tbl_sel = None;
         st.tbl_range = None;
+        st.rc_open = false;
+        st.ph_open = false;
+        st.merge_docs.clear();
+        st.merge_names.clear();
+        st.merge_idx = 0;
+        st.merge_view = false;
+        st.page_setup_open = false;
+        st.ps_custom = false;
+        st.fn_sel = None;
+        st.cmt_active = None;
+        st.cmt_reply = None;
+        st.cmt_reply_draft.clear();
+        st.cmt_new_range = None;
+        st.cmt_draft.clear();
+        st.show_comments = true;
+        st.show_markup = true;
         st.undo.clear();
         st.redo.clear();
         st
@@ -245,15 +324,16 @@ fn run_style(run: &Run) -> String {
     s
 }
 
-fn sheet_style(doc: &Document) -> String {
+fn sheet_style(doc: &Document, page_index: usize) -> String {
+    let (ml, mr) = doc.page.side_margins(page_index);
     format!(
         "width:{}px;min-height:{}px;padding:{}px {}px {}px {}px;font-family:{};font-size:{}pt;",
         doc.page.width,
         doc.page.height,
         doc.page.margin_top,
-        doc.page.margin_right,
+        mr,
         doc.page.margin_bottom,
-        doc.page.margin_left,
+        ml,
         font_stack(&doc.font_family),
         doc.font_size
     )
@@ -331,6 +411,7 @@ fn image_html(src: &str, run: &Run, pi: usize, ri: usize, is_sel: bool, editable
     match wrap {
         "squareLeft" => cls.push_str(" wrap-left"),
         "squareRight" => cls.push_str(" wrap-right"),
+        "tight" => cls.push_str(" wrap-tight"),
         "behind" => cls.push_str(" wrap-behind"),
         "front" => cls.push_str(" wrap-front"),
         _ => {}
@@ -348,6 +429,8 @@ fn image_html(src: &str, run: &Run, pi: usize, ri: usize, is_sel: bool, editable
     }
     if matches!(wrap, "squareLeft" | "squareRight") {
         st.push_str(&format!("margin-left:{}px;margin-top:{}px;", 12.0 + dx, 6.0 + dy));
+    } else if wrap == "tight" {
+        st.push_str(&format!("margin-left:{}px;margin-top:{}px;", dx, 6.0 + dy));
     } else if wrap == "behind" || wrap == "front" {
         st.push_str(&format!("left:{dx:.1}px;top:{dy:.1}px;"));
     } else if dx.abs() > 0.01 || dy.abs() > 0.01 {
@@ -424,19 +507,69 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
         }
         extra.push_str(&format!(" data-style=\"{}\"", dom::esc(sid)));
     }
-    let mut out = format!("<p class=\"{class}\"{marker_attr}{extra} style=\"{style}\">");
+    // Absatz mit nur verankerten Bildern: keine Zeilenhöhe, damit der Text der
+    // Folgeabsätze neben dem Bild beginnt.
+    let float_only = !p.runs.is_empty()
+        && p.runs.iter().all(|r| {
+            r.image.is_some() && r.text.is_empty() && matches!(r.image_wrap(), "squareLeft" | "squareRight" | "tight")
+        });
+    if float_only {
+        class.push_str(" w-float-only");
+    }
+    // Verzeichnis-Eintrag: Link zur Überschrift, Füllpunkte und Seitenzahl.
+    if p.style.as_deref() == Some("toc") {
+        if let Some(level) = p.toc_level {
+            let target = p.toc_target.unwrap_or(0);
+            let page = p.toc_page.unwrap_or(1);
+            let text = dom::esc(&p.text());
+            let toc_style = format!("text-align:left;margin-left:{:.0}px;", p.indent as f32 * 28.0);
+            let meta = if editable {
+                format!(" data-toc-level=\"{level}\" data-toc-target=\"{target}\" data-toc-page=\"{page}\" data-toc-text=\"{}\"", dom::esc(&p.text()))
+            } else {
+                String::new()
+            };
+            let link_action = if editable { format!(" data-action=\"writer:toc-jump:{target}\" role=\"link\" tabindex=\"0\"") } else { String::new() };
+            return format!(
+                "<p class=\"w-p w-toc w-toc-entry\" data-style=\"toc\"{meta} style=\"{toc_style}\" contenteditable=\"false\"><a class=\"w-toc-link\"{link_action}><span class=\"w-toc-text\">{text}</span><span class=\"w-toc-dots\"></span><span class=\"w-toc-page\">{page}</span></a></p>"
+            );
+        }
+    }
+    let mut out = format!("<p class=\"{class}\"{marker_attr}{extra} data-pi=\"{i}\" style=\"{style}\">");
     let mut has_content = false;
     for (ri, run) in p.runs.iter().enumerate() {
+        if let Some(id) = run.footnote {
+            has_content = true;
+            let n = doc.footnote_number(id).unwrap_or(0);
+            out.push_str(&format!(
+                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"Fußnote {n}\">{n}</sup>"
+            ));
+            continue;
+        }
         if let Some(src) = &run.image {
             has_content = true;
             out.push_str(&image_html(src, run, i, ri, img_sel == Some((i, ri)), editable));
             continue;
         }
         if run.text.is_empty() {
+            // Punkt-Anker: leere Auswahl als unsichtbare Marke an der Cursorstelle.
+            if editable && !run.comments.is_empty() {
+                let ids = run.comments.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
+                out.push_str(&format!("<span class=\"w-cmt-point\" contenteditable=\"false\" data-comments=\"{}\"></span>", ids));
+            }
             continue;
         }
         has_content = true;
-        out.push_str(&format!("<span style=\"{}\">{}</span>", run_style(run), dom::esc(&run.text)));
+        if editable && !run.comments.is_empty() {
+            let ids = run.comments.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
+            out.push_str(&format!(
+                "<span class=\"w-cmt-mark\" data-comments=\"{}\" style=\"{}\">{}</span>",
+                ids,
+                run_style(run),
+                dom::esc(&run.text)
+            ));
+        } else {
+            out.push_str(&format!("<span style=\"{}\">{}</span>", run_style(run), dom::esc(&run.text)));
+        }
     }
     if !has_content {
         out.push_str("<br>");
@@ -459,23 +592,27 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
     let ed = if editable { " contenteditable=\"false\"" } else { "" };
     for (pi, page) in pages.iter().enumerate() {
         let class = if page.auto { "w-sheet w-auto" } else { "w-sheet" };
+        let (ml, mr) = doc.page.side_margins(pi);
         html.push_str(&format!(
             "<div class=\"{class}\" data-page=\"{}\" data-auto=\"{}\" style=\"{}\">",
             pi + 1,
             if page.auto { 1 } else { 0 },
-            sheet_style(doc)
+            sheet_style(doc, pi)
         ));
+        if editable {
+            // Ränder als Fläche sichtbar machen; der Rahmen umschließt den Satzspiegel.
+            html.push_str(&format!(
+                "<div class=\"w-mguides\" contenteditable=\"false\"><div class=\"w-mg\" style=\"left:0;top:0;right:0;height:{:.1}px\"></div><div class=\"w-mg\" style=\"left:0;bottom:0;right:0;height:{:.1}px\"></div><div class=\"w-mg\" style=\"left:0;top:0;bottom:0;width:{:.1}px\"></div><div class=\"w-mg\" style=\"right:0;top:0;bottom:0;width:{:.1}px\"></div><div class=\"w-mg-frame\" style=\"left:{:.1}px;right:{:.1}px;top:{:.1}px;bottom:{:.1}px\"></div></div>",
+                doc.page.margin_top, doc.page.margin_bottom, ml, mr, ml, mr, doc.page.margin_top, doc.page.margin_bottom
+            ));
+        }
         let hdr_style = format!(
-            "left:{}px;right:{}px;top:{:.0}px",
-            doc.page.margin_left,
-            doc.page.margin_right,
-            (doc.page.margin_top * 0.42).max(24.0)
+            "left:{:.1}px;right:{:.1}px;top:{:.1}px",
+            ml, mr, doc.page.header_dist
         );
         let ftr_style = format!(
-            "left:{}px;right:{}px;bottom:{:.0}px",
-            doc.page.margin_left,
-            doc.page.margin_right,
-            (doc.page.margin_bottom * 0.34).max(20.0)
+            "left:{:.1}px;right:{:.1}px;bottom:{:.1}px",
+            ml, mr, doc.page.footer_dist
         );
         if !doc.header.trim().is_empty() {
             html.push_str(&format!("<div class=\"w-hdr\"{ed} style=\"{hdr_style}\">{}</div>", dom::esc(&doc.header)));
@@ -493,11 +630,27 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
             String::new()
         };
         let cols_cls = if doc.columns > 1 { " w-cols" } else { "" };
+        let fn_reserve = if page.footnotes.is_empty() { 0.0 } else { doc.footnote_area_height(&page.footnotes) };
         html.push_str(&format!(
             "<div class=\"w-body{cols_cls}\" style=\"min-height:{:.0}px;{cols_css}\">{}</div>",
-            (doc.usable_height() - 2.0).max(60.0),
+            (doc.usable_height() - fn_reserve - 2.0).max(60.0),
             body
         ));
+        // Fußnotenbereich am Seitenende: nur Noten, deren Verweis auf dieser Seite steht.
+        if !page.footnotes.is_empty() {
+            html.push_str("<div class=\"w-fn-area\" data-page-fn=\"1\"><div class=\"w-fn-sep\"></div>");
+            for &id in &page.footnotes {
+                if let Some(f) = doc.footnote(id) {
+                    let n = doc.footnote_number(id).unwrap_or(0);
+                    let ce = if editable { " contenteditable=\"true\"" } else { "" };
+                    html.push_str(&format!(
+                        "<div class=\"w-fn\" data-fn-id=\"{id}\"><sup class=\"w-fn-num\">{n}</sup><span class=\"w-fn-text\"{ce} data-fn=\"{id}\">{}</span></div>",
+                        dom::esc(&f.text)
+                    ));
+                }
+            }
+            html.push_str("</div>");
+        }
         // Textfelder und Formen an fester Stelle: auf der ersten Seite anzeigen.
         if pi == 0 {
             for tb in &doc.textboxes {
@@ -568,6 +721,428 @@ pub fn print_pages(doc: &Document) -> String {
     pages_html(doc, false)
 }
 
+// ---------------------------------------------------------------------------
+// Kommentare (Randnotizen): Anzeige, Layout, Aktionen
+// ---------------------------------------------------------------------------
+
+fn now_iso() -> String {
+    js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default()
+}
+
+fn comment_author_of(st: &WriterState) -> String {
+    let a = st.comment_author.trim();
+    if a.is_empty() { "StrudelOffice".to_string() } else { a.to_string() }
+}
+
+fn comment_date_label(date: &str) -> String {
+    let t = date.trim();
+    if t.len() >= 16 {
+        format!("{} {}", &t[..10], &t[11..16])
+    } else {
+        t.to_string()
+    }
+}
+
+fn text_lines_html(text: &str) -> String {
+    text.split('\n').map(dom::esc).collect::<Vec<_>>().join("<br>")
+}
+
+fn comment_root_of(doc: &Document, id: u32) -> Option<u32> {
+    doc.comment(id).map(|c| c.parent.unwrap_or(id))
+}
+
+/// Kommentar, dessen Anker die Auswahl berührt (für „Kommentar löschen“ ohne aktives Kästchen).
+fn comment_at_selection(doc: &Document, sel: (usize, usize)) -> Option<u32> {
+    for id in doc.comment_roots() {
+        let mut flat = 0usize;
+        for p in &doc.paragraphs {
+            for r in &p.runs {
+                let len = r.char_len();
+                if r.comments.contains(&id) {
+                    if sel.0 == sel.1 {
+                        if sel.0 >= flat && sel.0 <= flat + len {
+                            return Some(id);
+                        }
+                    } else if sel.0 < flat + len && sel.1 > flat {
+                        return Some(id);
+                    }
+                }
+                flat += len;
+            }
+            flat += 1;
+        }
+    }
+    None
+}
+
+fn comments_panel_inner(st: &WriterState) -> String {
+    let mut html = String::new();
+    let mut any = false;
+    if let Some((s, e)) = st.cmt_new_range {
+        any = true;
+        let where_txt = if s == e { "An der Cursorstelle" } else { "Zur markierten Stelle" };
+        html.push_str(&format!(
+            r##"<div class="w-cmt-card w-cmt-new" id="w-cmt-new" data-cmt="new">
+  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
+  <textarea id="w-cmt-draft" class="w-cmt-input" data-field="w-cmt-draft" rows="3" placeholder="Kommentartext …" aria-label="Kommentartext">{draft}</textarea>
+  <div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-save">Speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-cancel">Abbrechen</button></div>
+</div>"##,
+            author = dom::esc(&comment_author_of(st)),
+            where_txt = where_txt,
+            draft = dom::esc(&st.cmt_draft),
+        ));
+    }
+    for id in st.doc.comment_roots() {
+        let Some(c) = st.doc.comment(id) else { continue };
+        any = true;
+        let num = st.doc.comment_number(id).unwrap_or(0);
+        let active = if st.cmt_active == Some(id) { " active" } else { "" };
+        let done = if c.done { " done" } else { "" };
+        html.push_str(&format!(
+            r##"<div class="w-cmt-card{active}{done}" id="w-cmt-card-{id}" data-cmt="{id}">
+  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
+  <div class="w-cmt-text">{text}</div>"##,
+            active = active,
+            done = done,
+            id = id,
+            num = num,
+            author = dom::esc(&c.author),
+            date = dom::esc(&comment_date_label(&c.date)),
+            text = text_lines_html(&c.text),
+        ));
+        for r in st.doc.comments.iter().filter(|x| x.parent == Some(id)) {
+            html.push_str(&format!(
+                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b>{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext">{text}</div></div>"##,
+                author = dom::esc(&r.author),
+                date = dom::esc(&comment_date_label(&r.date)),
+                text = text_lines_html(&r.text),
+            ));
+        }
+        html.push_str(&format!(
+            r##"<div class="w-cmt-actions">
+    <button class="w-cmt-btn keep-focus" data-action="writer:comment-done:{id}">{done_lbl}</button>
+    <button class="w-cmt-btn keep-focus" data-action="writer:comment-reply-open:{id}">Antworten</button>
+    <button class="w-cmt-btn keep-focus" data-action="writer:comment-jump:{id}">Zur Stelle</button>
+  </div>"##,
+            id = id,
+            done_lbl = if c.done { "Wieder öffnen" } else { "Erledigt" },
+        ));
+        if st.cmt_reply == Some(id) {
+            html.push_str(&format!(
+                r##"<div class="w-cmt-replybox"><textarea id="w-cmt-reply-input" class="w-cmt-input" data-field="w-cmt-reply" rows="2" placeholder="Antwort schreiben …" aria-label="Antworttext">{draft}</textarea><div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-reply-save">Antwort speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-reply-cancel">Abbrechen</button></div></div>"##,
+                draft = dom::esc(&st.cmt_reply_draft),
+            ));
+        }
+        html.push_str("</div>");
+    }
+    if !any {
+        html.push_str("<div class=\"w-cmt-empty\">Noch keine Kommentare. Markieren Sie Text oder setzen Sie den Cursor und wählen Sie „Überprüfen → Neuer Kommentar“.</div>");
+    }
+    html
+}
+
+fn comments_panel_html(st: &WriterState) -> String {
+    format!("<aside id=\"w-comments\" class=\"w-comments\" aria-label=\"Kommentare\">{}</aside>", comments_panel_inner(st))
+}
+
+/// Aktualisiert Kästchen und Verbindungslinien, ohne die Seite neu zu zeichnen.
+pub fn sync_comment_view(app: &mut App) {
+    {
+        let st = &mut app.writer;
+        if let Some(id) = st.cmt_active {
+            if st.doc.comment(id).is_none() {
+                st.cmt_active = None;
+            }
+        }
+        if let Some(id) = st.cmt_reply {
+            if st.doc.comment(id).is_none() {
+                st.cmt_reply = None;
+                st.cmt_reply_draft.clear();
+            }
+        }
+        if let Some((s, e)) = st.cmt_new_range {
+            let total = st.doc.total_chars();
+            if s > total || e > total {
+                let s = s.min(total);
+                st.cmt_new_range = Some((s, e.min(total).max(s)));
+            }
+        }
+    }
+    if let Some(aside) = dom::el_by_id::<Element>("w-comments") {
+        aside.set_inner_html(&comments_panel_inner(&app.writer));
+    }
+    layout_comments(&app.writer);
+}
+
+/// Setzt Kästchen und Linien: breit am rechten Rand mit Kollisionsstapelung,
+/// schmal als Liste unter der Seite (ohne Überlappung).
+fn layout_comments(st: &WriterState) {
+    let Some(work) = dom::qs("#w-work") else { return };
+    let Some(aside) = dom::el_by_id::<HtmlElement>("w-comments") else { return };
+    let win_w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0);
+    let narrow = win_w <= COMMENT_NARROW_PX;
+    let cls = work.class_list();
+    let _ = if narrow { cls.add_1("narrow") } else { cls.remove_1("narrow") };
+    let _ = if st.show_comments { cls.remove_1("comments-off") } else { cls.add_1("comments-off") };
+    let _ = if st.show_markup { cls.remove_1("no-markup") } else { cls.add_1("no-markup") };
+    let svg = dom::el_by_id::<Element>("w-cmt-svg");
+    let cards: Vec<Element> = aside
+        .query_selector_all(".w-cmt-card")
+        .map(|list| (0..list.length()).filter_map(|i| list.item(i)).filter_map(|n| n.dyn_into::<Element>().ok()).collect())
+        .unwrap_or_default();
+    if narrow || !st.show_comments {
+        for c in &cards {
+            let _ = c.remove_attribute("style");
+        }
+        if let Some(s) = &svg {
+            s.set_inner_html("");
+        }
+        if narrow {
+            let _ = aside.remove_attribute("style");
+        }
+        return;
+    }
+    let work_rect = work.get_bounding_client_rect();
+    let aside_rect = aside.get_bounding_client_rect();
+    struct Slot {
+        id: Option<u32>,
+        desired: f64,
+        height: f64,
+        top: f64,
+        el: Element,
+    }
+    let mut slots: Vec<Slot> = Vec::new();
+    for c in cards {
+        let key = c.get_attribute("data-cmt").unwrap_or_default();
+        let id = key.parse::<u32>().ok();
+        // Kästchen zuerst messen (feste Breite aus CSS, absolut positioniert).
+        let _ = c.set_attribute("style", "top:0px;left:0px;");
+        let height = c.dyn_ref::<HtmlElement>().map(|h| h.offset_height() as f64).unwrap_or(90.0).max(20.0);
+        let desired = if let Some(id) = id {
+            dom::qs(&format!("#w-page [data-comments~=\"{id}\"]"))
+                .map(|a| (a.get_bounding_client_rect().top() - aside_rect.top()).max(0.0))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        slots.push(Slot { id, desired, height, top: 0.0, el: c });
+    }
+    slots.sort_by(|a, b| a.desired.partial_cmp(&b.desired).unwrap_or(std::cmp::Ordering::Equal));
+    let mut prev_bottom: Option<f64> = None;
+    let mut max_bottom = 0.0f64;
+    for s in slots.iter_mut() {
+        let mut top = s.desired.max(0.0);
+        if let Some(pb) = prev_bottom {
+            top = top.max(pb + 8.0);
+        }
+        s.top = top;
+        let _ = s.el.set_attribute("style", &format!("top:{top:.1}px;left:0px;"));
+        prev_bottom = Some(top + s.height);
+        max_bottom = max_bottom.max(top + s.height);
+    }
+    let page_h = dom::qs(".w-page-wrap").map(|p| p.get_bounding_client_rect().height()).unwrap_or(0.0);
+    let aside_h = page_h.max(max_bottom + 16.0).max(40.0);
+    let _ = aside.set_attribute("style", &format!("height:{aside_h:.0}px;"));
+    if let Some(svg) = svg {
+        let mut paths = String::new();
+        for s in &slots {
+            let Some(id) = s.id else { continue };
+            let Some(anchor) = dom::qs(&format!("#w-page [data-comments~=\"{id}\"]")) else { continue };
+            let ar = anchor.get_bounding_client_rect();
+            let x1 = ar.right() - work_rect.left();
+            let y1 = ar.top() + ar.height() / 2.0 - work_rect.top();
+            let x2 = aside_rect.left() - work_rect.left();
+            let y2 = aside_rect.top() - work_rect.top() + s.top + 14.0;
+            let mid = (x1 + x2) / 2.0;
+            let active = st.cmt_active == Some(id);
+            let stroke = if active { "#2b579a" } else { "#c9a227" };
+            let sw = if active { 2.0 } else { 1.2 };
+            paths.push_str(&format!(
+                "<path d=\"M{x1:.1} {y1:.1} H{mid:.1} V{y2:.1} H{x2:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{sw}\" opacity=\"{}\"/><circle cx=\"{x1:.1}\" cy=\"{y1:.1}\" r=\"{}\" fill=\"{stroke}\"/>" ,
+                if active { 1.0 } else { 0.75 },
+                if active { 3.2 } else { 2.2 },
+            ));
+        }
+        svg.set_inner_html(&paths);
+    }
+}
+
+fn comment_new(app: &mut App) {
+    let total = app.writer.doc.total_chars();
+    let (s, e) = app.writer.sel;
+    let s = s.min(total);
+    let e = e.min(total).max(s);
+    let st = &mut app.writer;
+    st.cmt_new_range = Some((s, e));
+    st.cmt_draft.clear();
+    st.cmt_reply = None;
+    st.cmt_reply_draft.clear();
+    st.show_comments = true;
+    refresh_chrome(app);
+    sync_comment_view(app);
+    dom::focus_id("w-cmt-draft");
+}
+
+fn comment_save(app: &mut App) {
+    let Some((s, e)) = app.writer.cmt_new_range else { return };
+    let text = app.writer.cmt_draft.trim().to_string();
+    if text.is_empty() {
+        dom::toast("Bitte zuerst den Kommentartext eingeben.");
+        dom::focus_id("w-cmt-draft");
+        return;
+    }
+    let author = comment_author_of(&app.writer);
+    let date = now_iso();
+    push_undo(app);
+    let id = app.writer.doc.add_comment(s, e, &author, &date, &text);
+    let st = &mut app.writer;
+    st.cmt_new_range = None;
+    st.cmt_draft.clear();
+    st.cmt_active = Some(id);
+    st.cmt_reply = None;
+    st.cmt_reply_draft.clear();
+    st.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    let sel = app.writer.sel;
+    render_page(app, sel);
+    refresh_chrome(app);
+    let n = app.writer.doc.comment_number(id).unwrap_or(0);
+    dom::toast(&format!("Kommentar {n} angelegt (Strg+Z macht es rückgängig)."));
+}
+
+fn comment_cancel(app: &mut App) {
+    let st = &mut app.writer;
+    st.cmt_new_range = None;
+    st.cmt_draft.clear();
+    refresh_chrome(app);
+    sync_comment_view(app);
+}
+
+fn comment_delete(app: &mut App, id: Option<u32>) {
+    let sel = app.writer.sel;
+    let id = id
+        .or(app.writer.cmt_active)
+        .or_else(|| comment_at_selection(&app.writer.doc, sel));
+    let Some(id) = id else {
+        dom::toast("Kein Kommentar markiert. Bitte ein Kommentarkästchen oder eine Markierung im Text anklicken.");
+        return;
+    };
+    if app.writer.doc.comment(id).is_none() {
+        dom::toast("Der Kommentar wurde nicht gefunden.");
+        return;
+    }
+    push_undo(app);
+    if !app.writer.doc.remove_comment(id) {
+        app.writer.undo.pop();
+        return;
+    }
+    let st = &mut app.writer;
+    if st.cmt_reply == Some(id) || st.cmt_reply.map(|r| st.doc.comment(r).is_none()).unwrap_or(false) {
+        st.cmt_reply = None;
+        st.cmt_reply_draft.clear();
+    }
+    st.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    let sel = app.writer.sel;
+    render_page(app, sel);
+    refresh_chrome(app);
+    dom::toast("Kommentar gelöscht (Strg+Z macht es rückgängig).");
+}
+
+fn comment_done(app: &mut App, id: u32) {
+    let Some(c) = app.writer.doc.comment(id).cloned() else { return };
+    let next = !c.done;
+    push_undo(app);
+    if !app.writer.doc.set_comment_done(id, next) {
+        app.writer.undo.pop();
+        return;
+    }
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    let sel = app.writer.sel;
+    render_page(app, sel);
+    dom::toast(if next { "Kommentar als erledigt markiert (Strg+Z macht es rückgängig)." } else { "Kommentar wieder geöffnet (Strg+Z macht es rückgängig)." });
+}
+
+fn comment_reply_open(app: &mut App, id: u32) {
+    let Some(root) = comment_root_of(&app.writer.doc, id) else { return };
+    let st = &mut app.writer;
+    st.cmt_active = Some(root);
+    st.cmt_reply = Some(root);
+    st.cmt_reply_draft.clear();
+    st.show_comments = true;
+    refresh_chrome(app);
+    sync_comment_view(app);
+    dom::focus_id("w-cmt-reply-input");
+}
+
+fn comment_reply_save(app: &mut App) {
+    let Some(parent) = app.writer.cmt_reply else { return };
+    let text = app.writer.cmt_reply_draft.trim().to_string();
+    if text.is_empty() {
+        dom::toast("Bitte zuerst den Antworttext eingeben.");
+        dom::focus_id("w-cmt-reply-input");
+        return;
+    }
+    let author = comment_author_of(&app.writer);
+    let date = now_iso();
+    push_undo(app);
+    if app.writer.doc.add_comment_reply(parent, &author, &date, &text).is_none() {
+        app.writer.undo.pop();
+        return;
+    }
+    let st = &mut app.writer;
+    st.cmt_reply = None;
+    st.cmt_reply_draft.clear();
+    st.cmt_active = Some(parent);
+    st.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    let sel = app.writer.sel;
+    render_page(app, sel);
+    refresh_chrome(app);
+    dom::toast("Antwort gespeichert (Strg+Z macht es rückgängig).");
+}
+
+fn comment_reply_cancel(app: &mut App) {
+    let st = &mut app.writer;
+    st.cmt_reply = None;
+    st.cmt_reply_draft.clear();
+    sync_comment_view(app);
+}
+
+fn comment_select(app: &mut App, id: u32) {
+    let Some(root) = comment_root_of(&app.writer.doc, id) else { return };
+    if app.writer.cmt_active != Some(root) {
+        app.writer.cmt_active = Some(root);
+        sync_comment_view(app);
+    }
+}
+
+fn comment_jump(app: &mut App, id: u32) {
+    let Some(root) = comment_root_of(&app.writer.doc, id) else { return };
+    app.writer.cmt_active = Some(root);
+    app.writer.show_comments = true;
+    refresh_chrome(app);
+    sync_comment_view(app);
+    if let Some(el) = dom::qs(&format!("#w-page [data-comments~=\"{root}\"]")) {
+        el.scroll_into_view();
+    }
+}
+
+pub fn on_comment_input(app: &mut App, field: &str, value: &str) {
+    match field {
+        "w-cmt-draft" => app.writer.cmt_draft = value.to_string(),
+        "w-cmt-reply" => app.writer.cmt_reply_draft = value.to_string(),
+        "w-cmt-author" => {
+            let a = value.trim();
+            let a = if a.is_empty() { "StrudelOffice" } else { a };
+            app.writer.comment_author = a.to_string();
+            dom::storage_set(STORE_COMMENT_AUTHOR, a);
+        }
+        _ => {}
+    }
+}
+
 fn ribbon_panel(st: &WriterState) -> String {
     match st.tab.as_str() {
         "start" => start_panel(st),
@@ -577,6 +1152,7 @@ fn ribbon_panel(st: &WriterState) -> String {
         "references" => references_panel(st),
         "move" => move_panel(st),
         "review" => review_panel(st),
+        "sendungen" => sendungen_panel(st),
         "view" => view_panel(st),
         "help" => help_panel(),
         "pic" => pic_panel(st),
@@ -832,6 +1408,9 @@ fn layout_panel(st: &WriterState) -> String {
     <button class="rbtn keep-focus {act_letter}" data-action="writer:paper:letter" title="US Letter">{page}<span class="lbl">Letter</span></button>
   </div><div class="rgroup-label">Papierformat</div></div>
   <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:page-setup" title="Seite einrichten: Format, Ausrichtung, Ränder, Bundsteg, Spiegelränder, Abstand von Kopf- und Fußzeile">{margins}<span class="lbl">Seite einrichten</span></button>
+  </div><div class="rgroup-label">Seite</div></div>
+  <div class="rgroup"><div class="rgroup-body">
     <button class="rbtn keep-focus" data-action="writer:header" title="Kopfzeile bearbeiten">{header}<span class="lbl">Kopfzeile</span></button>
     <button class="rbtn keep-focus" data-action="writer:footer" title="Fußzeile bearbeiten">{footer}<span class="lbl">Fußzeile</span></button>
     <button class="rbtn keep-focus {act_pn}" data-action="writer:page-numbers" title="Seitenzahlen ein-/ausblenden">{page}<span class="lbl">Seitenzahl</span></button>
@@ -854,43 +1433,77 @@ fn layout_panel(st: &WriterState) -> String {
 
 fn references_panel(st: &WriterState) -> String {
     let entries = st.doc.toc_entries().len();
+    let fn_count = st.doc.footnotes.len();
+    let active = st
+        .fn_sel
+        .and_then(|id| st.doc.footnote_number(id))
+        .map(|n| format!(" Aktiv: Fußnote {n}."))
+        .unwrap_or_default();
     format!(
         r##"<div class="ribbon-panel">
   <div class="rgroup"><div class="rgroup-body">
-    <button class="rbtn keep-focus" data-action="writer:toc" title="Inhaltsverzeichnis aus den Formatvorlagen erstellen oder aktualisieren">{toc}<span class="lbl">Inhaltsverzeichnis</span></button>
+    <button class="rbtn keep-focus" data-action="writer:footnote" title="Fußnote an der Cursorstelle einfügen: hochgestellte Marke setzen und in den Fußnotenbereich am Seitenende springen">{fnote}<span class="lbl">Fußnote einfügen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:footnote-del" title="Fußnote an der Marke bzw. im Fußnotentext löschen; die übrigen werden neu nummeriert">{fndel}<span class="lbl">Fußnote löschen</span></button>
+  </div><div class="rgroup-label">Fußnoten ({fn_count})</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:toc" title="Inhaltsverzeichnis aus den Formatvorlagen Überschrift 1–3 am Dokumentanfang einfügen">{toc}<span class="lbl">Inhaltsverzeichnis einfügen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:toc-update" title="Verzeichnis nach Textänderungen neu berechnen: Einträge und Seitenzahlen aktualisieren">{tocu}<span class="lbl">Verzeichnis aktualisieren</span></button>
   </div><div class="rgroup-label">Inhaltsverzeichnis</div></div>
   <div class="rgroup"><div class="rgroup-body">
     <button class="rbtn keep-focus" data-action="writer:header" title="Kopfzeile bearbeiten">{header}<span class="lbl">Kopfzeile</span></button>
     <button class="rbtn keep-focus" data-action="writer:footer" title="Fußzeile bearbeiten">{footer}<span class="lbl">Fußzeile</span></button>
     <button class="rbtn keep-focus {act_pn}" data-action="writer:page-numbers" title="Seitenzahlen ein-/ausblenden">{page}<span class="lbl">Seitenzahl</span></button>
   </div><div class="rgroup-label">Kopf- und Fußzeile</div></div>
-  <div class="rgroup low"><div class="rgroup-body"><div class="hint">{entries} Überschrift(en) gefunden. Das Verzeichnis nutzt die Formatvorlagen „Titel“, „Überschrift 1“ und „Überschrift 2“.</div></div><div class="rgroup-label">Hinweis</div></div>
+  <div class="rgroup low"><div class="rgroup-body"><div class="hint">{entries} Überschrift(en), {fn_count} Fußnote(n). Das Verzeichnis nutzt die Formatvorlagen „Titel“ und „Überschrift 1“ bis „Überschrift 3“.{active}</div></div><div class="rgroup-label">Hinweis</div></div>
 </div>"##,
+        fnote = icon("footnote"),
+        fndel = icon("trash"),
         toc = icon("toc"),
+        tocu = icon("redo"),
         header = icon("header"),
         footer = icon("footer"),
         page = icon("page"),
         entries = entries,
+        fn_count = fn_count,
+        active = active,
         act_pn = if st.doc.page_numbers { "active" } else { "" },
     )
 }
 
 fn review_panel(st: &WriterState) -> String {
+    let roots = st.doc.comment_roots();
     format!(
         r##"<div class="ribbon-panel">
   <div class="rgroup"><div class="rgroup-body">
     <div class="rrow"><span class="stat"><b>{words}</b> Wörter</span><span class="stat"><b>{chars}</b> Zeichen</span><span class="stat"><b>{paras}</b> Absätze</span></div>
   </div><div class="rgroup-label">Dokumentstatistik</div></div>
   <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:comment-new" title="Neuen Kommentar zur markierten Stelle oder an der Cursorstelle anlegen">{cnew}<span class="lbl">Neuer Kommentar</span></button>
+    <button class="rbtn keep-focus" data-action="writer:comment-del" title="Markierten Kommentar löschen (Strg+Z macht es rückgängig)">{cdel}<span class="lbl">Kommentar löschen</span></button>
+    <button class="rbtn keep-focus {act_show}" data-action="writer:comment-show" title="Kommentarkästchen am Rand ein-/ausblenden">{cshow}<span class="lbl">Kommentare anzeigen</span></button>
+    <button class="rbtn keep-focus {act_markup}" data-action="writer:comment-markup" title="Markierung der kommentierten Stellen im Text ein-/ausblenden">{cmark}<span class="lbl">Markup anzeigen</span></button>
+  </div><div class="rgroup-label">Kommentare ({n})</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <label class="w-cmt-author-wrap" title="Autor für neue Kommentare und Antworten"><span class="w-cmt-author-lbl">Autor</span><input id="w-cmt-author" class="w-cmt-author-in" data-field="w-cmt-author" type="text" maxlength="60" value="{author}" aria-label="Autor für Kommentare"></label>
+  </div><div class="rgroup-label">Kommentar-Autor</div></div>
+  <div class="rgroup"><div class="rgroup-body">
     <button class="rbtn keep-focus {act_spell}" data-action="writer:spellcheck" title="Rechtschreibprüfung des Browsers ein-/ausschalten">{check}<span class="lbl">Rechtschreibung</span></button>
   </div><div class="rgroup-label">Prüfung</div></div>
-  <div class="rgroup"><div class="rgroup-body"><div class="hint">Die Rechtschreibprüfung nutzt die eingebaute Prüfung Ihres Browsers (Sprache: Deutsch).</div></div><div class="rgroup-label">Hinweis</div></div>
+  <div class="rgroup low"><div class="rgroup-body"><div class="hint">Die Rechtschreibprüfung nutzt die eingebaute Prüfung Ihres Browsers (Sprache: Deutsch).</div></div><div class="rgroup-label">Hinweis</div></div>
 </div>"##,
         words = st.doc.word_count(),
         chars = st.doc.char_count(),
         paras = st.doc.paragraphs.len(),
         check = icon("check"),
+        cnew = icon("comment"),
+        cdel = icon("trash"),
+        cshow = icon("eye"),
+        cmark = icon("markup"),
+        n = roots.len(),
+        author = dom::esc(if st.comment_author.trim().is_empty() { "StrudelOffice" } else { st.comment_author.trim() }),
         act_spell = if st.spellcheck { "active" } else { "" },
+        act_show = if st.show_comments { "active" } else { "" },
+        act_markup = if st.show_markup { "active" } else { "" },
     )
 }
 
@@ -964,6 +1577,12 @@ pub fn after_render(app: &mut App) {
             focus_table_cell(ti, r, c);
         }
         update_status(&app.writer);
+        layout_comments(&app.writer);
+        if app.writer.cmt_new_range.is_some() {
+            dom::focus_id("w-cmt-draft");
+        } else if app.writer.cmt_reply.is_some() {
+            dom::focus_id("w-cmt-reply-input");
+        }
     }
 }
 
@@ -998,6 +1617,7 @@ fn apply_live_zoom(st: &WriterState) {
         let _ = r.set_attribute("style", &format!("width:{}px;zoom:{z}", st.doc.page.width));
     }
     dom::set_text("sb-zoom-val", &format!("{} %", (z * 100.0).round() as i32));
+    layout_comments(st);
 }
 
 /// Fenstergröße geändert: Seite neu an das Fenster anpassen, ohne neu zu zeichnen.
@@ -1009,6 +1629,8 @@ pub fn on_resize(app: &mut App) {
     if (fit - app.writer.fit).abs() > 0.001 {
         app.writer.fit = fit;
         apply_live_zoom(&app.writer);
+    } else {
+        layout_comments(&app.writer);
     }
 }
 
@@ -1149,6 +1771,8 @@ impl StyleState {
             crop: None,
             wrap: None,
             pos: None,
+            footnote: None,
+            comments: Vec::new(),
         }
     }
 }
@@ -1258,6 +1882,15 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
                 runs.push(inherited.to_run("\n".into()));
                 return;
             }
+            if tag == "SUP" {
+                let cls = el.get_attribute("class").unwrap_or_default();
+                if cls.split_whitespace().any(|c| c == "w-fnref") {
+                    if let Some(id) = el.get_attribute("data-fn").and_then(|v| v.parse::<u32>().ok()) {
+                        runs.push(Run { footnote: Some(id), ..Default::default() });
+                    }
+                    return;
+                }
+            }
             if tag == "IMG" {
                 if let Some(src) = el.get_attribute("data-src").or_else(|| el.get_attribute("src")) {
                     let w = el.get_attribute("data-w").and_then(|v| v.parse::<f32>().ok()).unwrap_or(240.0);
@@ -1270,7 +1903,7 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
                         }
                     }
                     if let Some(wrap) = el.get_attribute("data-wrap") {
-                        if matches!(wrap.as_str(), "squareLeft" | "squareRight" | "behind" | "front") {
+                        if matches!(wrap.as_str(), "squareLeft" | "squareRight" | "tight" | "behind" | "front") {
                             run.wrap = Some(wrap);
                         }
                     }
@@ -1284,6 +1917,19 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
                 }
                 return;
             }
+            // Kommentarmarken: data-comments (Leerzeichen-getrennt) an alle
+            // Text-Läufe im Element hängen; Punkt-Anker sind leere Läufe.
+            let cmt_ids: Vec<u32> = el
+                .get_attribute("data-comments")
+                .map(|v| v.split_whitespace().filter_map(|x| x.parse::<u32>().ok()).collect())
+                .unwrap_or_default();
+            if tag == "SPAN" && el.get_attribute("class").unwrap_or_default().split_whitespace().any(|c| c == "w-cmt-point") {
+                if !cmt_ids.is_empty() {
+                    runs.push(Run { comments: cmt_ids, ..Default::default() });
+                }
+                return;
+            }
+            let cmt_start = runs.len();
             let mut style = inherited.clone();
             match tag.as_str() {
                 "B" | "STRONG" => style.bold = true,
@@ -1299,6 +1945,18 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
             for i in 0..children.length() {
                 if let Some(child) = children.item(i) {
                     walk_inline(&child, &style, runs, doc);
+                }
+            }
+            if !cmt_ids.is_empty() {
+                for r in &mut runs[cmt_start..] {
+                    if r.text.is_empty() {
+                        continue;
+                    }
+                    for id in &cmt_ids {
+                        if !r.comments.contains(id) {
+                            r.comments.push(*id);
+                        }
+                    }
                 }
             }
         }
@@ -1522,7 +2180,22 @@ fn parse_page(page: &HtmlElement, doc: &Document) -> (Vec<Paragraph>, Vec<Table>
             }
             continue;
         }
-        let mut p = parse_paragraph(&el, doc);
+        let mut p = if el.get_attribute("data-toc-level").is_some() {
+            // Verzeichnis-Eintrag: Text und Metadaten aus den Datenattributen,
+            // damit Seitenzahl und Sprungziel erhalten bleiben.
+            let level = el.get_attribute("data-toc-level").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1);
+            Paragraph {
+                runs: vec![Run::plain(el.get_attribute("data-toc-text").unwrap_or_default())],
+                style: Some("toc".to_string()),
+                indent: level.min(3),
+                toc_level: Some(level),
+                toc_target: el.get_attribute("data-toc-target").and_then(|v| v.parse::<usize>().ok()),
+                toc_page: el.get_attribute("data-toc-page").and_then(|v| v.parse::<u32>().ok()),
+                ..Default::default()
+            }
+        } else {
+            parse_paragraph(&el, doc)
+        };
         if let Some(auto) = sheet_marker {
             if !paras.is_empty() && !auto {
                 p.break_before = true;
@@ -1546,6 +2219,18 @@ fn text_len_node(node: &Node) -> usize {
             // has no equivalent character in the flat document text.
             if node_is_br(node) {
                 return 0;
+            }
+            // Fußnotenmarken haben wie im Modell keine Zeichen.
+            if let Ok(el) = node.clone().dyn_into::<Element>() {
+                let cls = el.get_attribute("class").unwrap_or_default();
+                // Fußnotenmarken und die Seitenzahl/Füllpunkte der
+                // Verzeichnis-Einträge stehen nicht im Modelltext.
+                if cls
+                    .split_whitespace()
+                    .any(|c| c == "w-fnref" || c == "w-toc-page" || c == "w-toc-dots" || c == "w-cmt-point")
+                {
+                    return 0;
+                }
             }
             let children = node.child_nodes();
             let mut len = 0;
@@ -1686,6 +2371,79 @@ fn node_in_table(node: &Node) -> bool {
     false
 }
 
+/// Liegt der Knoten im Fußnotenbereich (nicht im Seitentext)?
+fn node_in_footnote(node: &Node) -> bool {
+    let mut cur: Option<Element> = match node.node_type() {
+        Node::TEXT_NODE => node.parent_element(),
+        Node::ELEMENT_NODE => Some(node.unchecked_ref::<Element>().clone()),
+        _ => None,
+    };
+    while let Some(e) = cur {
+        let cls = e.get_attribute("class").unwrap_or_default();
+        if cls.split_whitespace().any(|c| c == "w-fn-area" || c == "w-fn-text") {
+            return true;
+        }
+        if e.tag_name() == "BODY" {
+            return false;
+        }
+        cur = e.parent_element();
+    }
+    false
+}
+
+/// Fußnoten-Kennung eines DOM-Knotens (Marke oder Fußnotentext).
+fn fn_id_from_node(node: &Node) -> Option<u32> {
+    let mut cur: Option<Element> = match node.node_type() {
+        Node::TEXT_NODE => node.parent_element(),
+        Node::ELEMENT_NODE => Some(node.unchecked_ref::<Element>().clone()),
+        _ => None,
+    };
+    while let Some(e) = cur {
+        let cls = e.get_attribute("class").unwrap_or_default();
+        if cls.split_whitespace().any(|c| c == "w-fn-text" || c == "w-fnref") {
+            if let Some(id) = e.get_attribute("data-fn").and_then(|v| v.parse::<u32>().ok()) {
+                return Some(id);
+            }
+        }
+        if e.tag_name() == "BODY" || e.tag_name() == "P" {
+            break;
+        }
+        cur = e.parent_element();
+    }
+    None
+}
+
+fn selection_fn_id() -> Option<u32> {
+    let sel = dom::win().get_selection().ok()??;
+    let anchor = sel.anchor_node()?;
+    if let Some(id) = fn_id_from_node(&anchor) {
+        return Some(id);
+    }
+    let focus = sel.focus_node()?;
+    fn_id_from_node(&focus)
+}
+
+fn selection_in_fn_text() -> Option<u32> {
+    let sel = dom::win().get_selection().ok()??;
+    let node = sel.anchor_node()?;
+    let mut cur: Option<Element> = match node.node_type() {
+        Node::TEXT_NODE => node.parent_element(),
+        Node::ELEMENT_NODE => Some(node.unchecked_ref::<Element>().clone()),
+        _ => None,
+    };
+    while let Some(e) = cur {
+        let cls = e.get_attribute("class").unwrap_or_default();
+        if cls.split_whitespace().any(|c| c == "w-fn-text") {
+            return e.get_attribute("data-fn").and_then(|v| v.parse::<u32>().ok());
+        }
+        if e.tag_name() == "BODY" {
+            break;
+        }
+        cur = e.parent_element();
+    }
+    None
+}
+
 /// Current selection as flat character offsets, if it is inside the page text
 /// (selections inside table cells are handled by the browser and return None).
 pub fn page_selection(page: &HtmlElement) -> Option<(usize, usize)> {
@@ -1701,6 +2459,9 @@ pub fn page_selection(page: &HtmlElement) -> Option<(usize, usize)> {
         return None;
     }
     if node_in_table(&anchor) || node_in_table(&focus) {
+        return None;
+    }
+    if node_in_footnote(&anchor) || node_in_footnote(&focus) {
         return None;
     }
     let start = dom_point_offset(page, &range.start_container().ok()?, range.start_offset().unwrap_or(0))?;
@@ -1771,6 +2532,7 @@ fn render_page(app: &mut App, sel: (usize, usize)) {
         page.set_inner_html(&html);
     }
     app.writer.sel = (sel.0.min(app.writer.doc.total_chars()), sel.1.min(app.writer.doc.total_chars()));
+    sync_comment_view(app);
     restore_selection(app.writer.sel.0, app.writer.sel.1);
     sync_toolbar(&app.writer);
     update_status(&app.writer);
@@ -1785,7 +2547,37 @@ pub fn autosave(app: &App) {
 // ---------------------------------------------------------------------------
 
 pub fn on_page_input(app: &mut App) {
+    // Fertig gestellte Seriendruck-Dokumente sind nur zur Ansicht (Schreibschutz).
+    if app.writer.merge_view {
+        return;
+    }
     let Some(page) = dom::el_by_id::<HtmlElement>("w-page") else { return };
+    // Eingabe im Fußnotentext: nur die Fußnoten aus dem DOM übernehmen; der
+    // Seitentext bleibt unangetastet.
+    if let Some(id) = selection_in_fn_text() {
+        if let Ok(list) = page.query_selector_all(".w-fn-text") {
+            for i in 0..list.length() {
+                if let Some(n) = list.item(i) {
+                    if let Ok(el) = n.dyn_into::<Element>() {
+                        let fid = el.get_attribute("data-fn").and_then(|v| v.parse::<u32>().ok());
+                        let text = el.text_content().unwrap_or_default();
+                        let text = text.trim_end_matches('\n').to_string();
+                        if let Some(fid) = fid {
+                            if let Some(f) = app.writer.doc.footnotes.iter_mut().find(|f| f.id == fid) {
+                                f.text = text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let st = &mut app.writer;
+        st.fn_sel = Some(id);
+        st.doc.normalize();
+        st.saved_label = "Lokal gespeichert".to_string();
+        autosave(app);
+        return;
+    }
     let (mut paras, tables) = parse_page(&page, &app.writer.doc);
     if paras.is_empty() {
         paras.push(Paragraph::new());
@@ -1795,6 +2587,12 @@ pub fn on_page_input(app: &mut App) {
     let st = &mut app.writer;
     st.doc.paragraphs = paras;
     st.doc.tables = tables;
+    // Die Vorlage hat sich geändert: fertige Seriendruck-Dokumente sind veraltet.
+    if !st.merge_docs.is_empty() {
+        st.merge_docs.clear();
+        st.merge_names.clear();
+        st.merge_idx = 0;
+    }
     let mut need_render = false;
     if !st.pending.is_empty() && before.0 == before.1 && after.0 == after.1 && after.0 > before.0 {
         let patch = st.pending.clone();
@@ -1828,9 +2626,23 @@ pub fn on_selection_change(app: &mut App) {
         return;
     }
     // Kontextregister „Tabelle“: aktive Zelle und markierten Bereich merken.
+    let now_fn = selection_fn_id();
+    if app.writer.fn_sel != now_fn {
+        app.writer.fn_sel = now_fn;
+    }
     let info = table_selection_info();
-    let now_cell = info.as_ref().and_then(|x| x.0);
-    let now_range = info.as_ref().and_then(|x| x.1);
+    let mut now_cell = info.as_ref().and_then(|x| x.0);
+    let mut now_range = info.as_ref().and_then(|x| x.1);
+    // Fokus in einem Tabellen-Feld des Menübands (Rahmen-Auswahl, Kopfzeile):
+    // die Tabellenauswahl bleibt erhalten, auch wenn der Browser sie beim
+    // Fokuswechsel nicht mehr als Dokumentauswahl meldet.
+    if now_cell.is_none() && app.writer.tbl_sel.is_some() {
+        let fid = dom::doc().active_element().map(|e| e.id()).unwrap_or_default();
+        if matches!(fid.as_str(), "w-tbl-border" | "w-tbl-header" | "w-tbl-repeat") {
+            now_cell = app.writer.tbl_sel;
+            now_range = app.writer.tbl_range;
+        }
+    }
     if app.writer.tbl_sel != now_cell || app.writer.tbl_range != now_range {
         let was_cell = app.writer.tbl_sel.is_some();
         let multi = |r: Option<(usize, usize, usize, usize, usize)>| r.map(|(_, r1, c1, r2, c2)| r1 != r2 || c1 != c2).unwrap_or(false);
@@ -1956,7 +2768,143 @@ pub fn apply_patch(app: &mut App, patch: FormatPatch) {
     }
 }
 
+const CM_PX: f32 = strudel_core::writer::CM;
+
+fn fmt_cm(px: f32) -> String {
+    format!("{:.2}", px / CM_PX)
+}
+
+fn parse_cm(text: &str) -> Option<f32> {
+    text.trim().replace(',', ".").parse::<f32>().ok()
+}
+
+/// Erkennt das Papierformat aus Breite/Höhe (Ausrichtung bleibt offen).
+fn page_format_of(p: &strudel_core::writer::PageSetup) -> &'static str {
+    let mut w = p.width / CM_PX * 10.0;
+    let mut h = p.height / CM_PX * 10.0;
+    if w > h {
+        std::mem::swap(&mut w, &mut h);
+    }
+    let near = |a: f32, b: f32, tol: f32| (a - b).abs() <= tol;
+    if near(w, 210.0, 3.0) && near(h, 297.0, 3.0) {
+        "a4"
+    } else if near(w, 148.0, 2.0) && near(h, 210.0, 2.0) {
+        "a5"
+    } else if near(w, 215.9, 3.0) && near(h, 279.4, 3.0) {
+        "letter"
+    } else {
+        "custom"
+    }
+}
+
+/// Übernahme der Felder aus „Seite einrichten“ (alle Längen in cm).
+fn page_setup_change(app: &mut App, field: &str, value: &str) {
+    let key = field.trim_start_matches("w-ps-");
+    let mut changed = true;
+    match key {
+        "format" => match value {
+            "custom" => {
+                app.writer.ps_custom = true;
+                changed = false;
+            }
+            v => {
+                let cur = app.writer.doc.page.clone();
+                let landscape = cur.width > cur.height;
+                let mut base = match v {
+                    "a5" => strudel_core::writer::PageSetup::a5(),
+                    "letter" => strudel_core::writer::PageSetup::letter(),
+                    _ => strudel_core::writer::PageSetup::a4(),
+                };
+                base.margin_top = cur.margin_top;
+                base.margin_bottom = cur.margin_bottom;
+                base.margin_left = cur.margin_left;
+                base.margin_right = cur.margin_right;
+                base.gutter = cur.gutter;
+                base.mirror = cur.mirror;
+                base.header_dist = cur.header_dist;
+                base.footer_dist = cur.footer_dist;
+                if landscape {
+                    base = base.landscape();
+                }
+                push_undo(app);
+                app.writer.doc.page = base;
+                app.writer.ps_custom = false;
+            }
+        },
+        "orient" => {
+            push_undo(app);
+            let p = &app.writer.doc.page;
+            app.writer.doc.page = if value == "landscape" { p.clone().landscape() } else { p.clone().portrait() };
+        }
+        "w" | "h" => {
+            if let Some(cm) = parse_cm(value) {
+                let px = (cm.clamp(5.0, 60.0)) * CM_PX;
+                push_undo(app);
+                if key == "w" {
+                    app.writer.doc.page.width = px;
+                } else {
+                    app.writer.doc.page.height = px;
+                }
+                app.writer.ps_custom = true;
+            } else {
+                changed = false;
+            }
+        }
+        "top" | "bottom" | "left" | "right" => {
+            if let Some(cm) = parse_cm(value) {
+                let px = (cm.clamp(0.0, 15.0)) * CM_PX;
+                push_undo(app);
+                let p = &mut app.writer.doc.page;
+                match key {
+                    "top" => p.margin_top = px,
+                    "bottom" => p.margin_bottom = px,
+                    "left" => p.margin_left = px,
+                    _ => p.margin_right = px,
+                }
+            } else {
+                changed = false;
+            }
+        }
+        "gutter" => {
+            if let Some(cm) = parse_cm(value) {
+                push_undo(app);
+                app.writer.doc.page.gutter = (cm.clamp(0.0, 5.0)) * CM_PX;
+            } else {
+                changed = false;
+            }
+        }
+        "mirror" => {
+            push_undo(app);
+            app.writer.doc.page.mirror = value == "1" || value == "on";
+        }
+        "header" | "footer" => {
+            if let Some(cm) = parse_cm(value) {
+                let px = (cm.clamp(0.0, 10.0)) * CM_PX;
+                push_undo(app);
+                if key == "header" {
+                    app.writer.doc.page.header_dist = px;
+                } else {
+                    app.writer.doc.page.footer_dist = px;
+                }
+            } else {
+                changed = false;
+            }
+        }
+        _ => changed = false,
+    }
+    if changed {
+        app.writer.saved_label = "Ungespeicherte Änderung".into();
+        autosave(app);
+    }
+    render(app);
+    render_page_setup_ui(app);
+}
+
 pub fn on_change(app: &mut App, field: &str, value: &str) {
+    if field.starts_with("w-ps-") {
+        page_setup_change(app, field, value);
+        return;
+    }
     match field {
         "w-font" => {
             let font = value.trim();
@@ -1971,6 +2919,9 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
                     apply_patch(app, FormatPatch { size: Some(Some(size)), ..Default::default() });
                 }
             }
+        }
+        "w-cmt-author" => {
+            on_comment_input(app, "w-cmt-author", value);
         }
         "w-color" => {
             let color = norm_hex(value, "#000000");
@@ -1994,6 +2945,24 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
         }
         "w-tbl-border" | "w-tbl-header" | "w-tbl-repeat" => {
             tbl_field_change(app, field, value);
+        }
+        f if f.starts_with("w-rc-") => {
+            // Empfängerliste: Feld `w-rc-<Zeile>-<Feld>` (name, street, plz, city, salutation).
+            if let Some((idx, key)) = f.trim_start_matches("w-rc-").split_once('-') {
+                if let Ok(i) = idx.parse::<usize>() {
+                    if let Some(r) = app.writer.recipients.get_mut(i) {
+                        match key {
+                            "name" => r.name = value.to_string(),
+                            "street" => r.street = value.to_string(),
+                            "plz" => r.plz = value.to_string(),
+                            "city" => r.city = value.to_string(),
+                            "salutation" => r.salutation = value.to_string(),
+                            _ => {}
+                        }
+                        save_recipients(&app.writer);
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -2105,22 +3074,41 @@ fn apply_style(app: &mut App, id: &str) {
 }
 
 fn undo(app: &mut App) {
+    if app.writer.merge_view {
+        return;
+    }
     let Some((doc, sel)) = app.writer.undo.pop() else { return };
     let current = (std::mem::replace(&mut app.writer.doc, doc), app.writer.sel);
     app.writer.redo.push(current);
     app.writer.pending = FormatPatch::default();
     app.writer.pending_at = None;
+    app.writer.fn_sel = None;
     app.writer.saved_label = "Ungespeicherte Änderung".into();
     render_page(app, sel);
+    refresh_chrome(app);
+    // Tabellenauswahl auch nach Rückgängig/Wiederholen erhalten.
+    if let Some((ti, r, c)) = app.writer.tbl_sel {
+        focus_table_cell(ti, r, c);
+        refresh_chrome(app);
+    }
     autosave(app);
 }
 
 fn redo(app: &mut App) {
+    if app.writer.merge_view {
+        return;
+    }
     let Some((doc, sel)) = app.writer.redo.pop() else { return };
     let current = (std::mem::replace(&mut app.writer.doc, doc), app.writer.sel);
     app.writer.undo.push(current);
+    app.writer.fn_sel = None;
     app.writer.saved_label = "Ungespeicherte Änderung".into();
     render_page(app, sel);
+    refresh_chrome(app);
+    if let Some((ti, r, c)) = app.writer.tbl_sel {
+        focus_table_cell(ti, r, c);
+        refresh_chrome(app);
+    }
     autosave(app);
 }
 
@@ -2196,6 +3184,19 @@ pub fn on_imported(app: &mut App, name: &str, mut doc: Document, note: &str) {
     st.pending_at = None;
     st.undo.clear();
     st.redo.clear();
+    st.rc_open = false;
+    st.ph_open = false;
+    st.merge_docs.clear();
+    st.merge_names.clear();
+    st.merge_idx = 0;
+    st.merge_view = false;
+    st.cmt_active = None;
+    st.cmt_reply = None;
+    st.cmt_reply_draft.clear();
+    st.cmt_new_range = None;
+    st.cmt_draft.clear();
+    st.show_comments = true;
+    st.show_markup = true;
     st.tab = "start".to_string();
     st.saved_label = "Lokal gespeichert".to_string();
     autosave(app);
@@ -2214,6 +3215,19 @@ pub fn on_file_loaded(app: &mut App, name: &str, content: &str) {
             st.pending_at = None;
             st.undo.clear();
             st.redo.clear();
+            st.rc_open = false;
+            st.ph_open = false;
+            st.merge_docs.clear();
+            st.merge_names.clear();
+            st.merge_idx = 0;
+            st.merge_view = false;
+            st.cmt_active = None;
+            st.cmt_reply = None;
+            st.cmt_reply_draft.clear();
+            st.cmt_new_range = None;
+            st.cmt_draft.clear();
+            st.show_comments = true;
+            st.show_markup = true;
             st.tab = "start".to_string();
             st.saved_label = "Lokal gespeichert".to_string();
             autosave(app);
@@ -2264,6 +3278,10 @@ pub fn action(app: &mut App, rest: &str) {
         render(app);
         return;
     }
+    if let Some(sub) = rest.strip_prefix("rc:") {
+        rc_action(app, sub);
+        return;
+    }
     match rest {
         "new" => {
             app.writer = WriterState::blank();
@@ -2296,6 +3314,25 @@ pub fn action(app: &mut App, rest: &str) {
         "footer" => ask_header_footer(app, false),
         "page-numbers" => toggle_page_numbers(app),
         "toc" => insert_toc_action(app),
+        "toc-update" => update_toc_action(app),
+        "footnote" => insert_footnote_action(app),
+        "footnote-del" => delete_footnote_action(app),
+        "comment-new" => comment_new(app),
+        "comment-del" => comment_delete(app, None),
+        "comment-save" => comment_save(app),
+        "comment-cancel" => comment_cancel(app),
+        "comment-reply-save" => comment_reply_save(app),
+        "comment-reply-cancel" => comment_reply_cancel(app),
+        "comment-show" => {
+            app.writer.show_comments = !app.writer.show_comments;
+            refresh_chrome(app);
+            sync_comment_view(app);
+        }
+        "comment-markup" => {
+            app.writer.show_markup = !app.writer.show_markup;
+            refresh_chrome(app);
+            sync_comment_view(app);
+        }
         "undo" => undo(app),
         "redo" => redo(app),
         "find" => find_open(app),
@@ -2378,7 +3415,31 @@ pub fn action(app: &mut App, rest: &str) {
             dom::toast("Bild gelöscht (Strg+Z macht es rückgängig).");
         }
         _ => {
-            if let Some(kind) = rest.strip_prefix("tbl:") {
+            if let Some(v) = rest.strip_prefix("toc-jump:") {
+                if let Ok(target) = v.parse::<usize>() {
+                    toc_jump_action(app, target);
+                }
+            } else if let Some(v) = rest.strip_prefix("comment-del:") {
+                if let Ok(id) = v.parse::<u32>() {
+                    comment_delete(app, Some(id));
+                }
+            } else if let Some(v) = rest.strip_prefix("comment-done:") {
+                if let Ok(id) = v.parse::<u32>() {
+                    comment_done(app, id);
+                }
+            } else if let Some(v) = rest.strip_prefix("comment-reply-open:") {
+                if let Ok(id) = v.parse::<u32>() {
+                    comment_reply_open(app, id);
+                }
+            } else if let Some(v) = rest.strip_prefix("comment-select:") {
+                if let Ok(id) = v.parse::<u32>() {
+                    comment_select(app, id);
+                }
+            } else if let Some(v) = rest.strip_prefix("comment-jump:") {
+                if let Ok(id) = v.parse::<u32>() {
+                    comment_jump(app, id);
+                }
+            } else if let Some(kind) = rest.strip_prefix("tbl:") {
                 tbl_action(app, kind);
             } else if let Some(v) = rest.strip_prefix("img:sel:") {
                 pic_select(app, v);
@@ -2427,6 +3488,22 @@ pub fn action(app: &mut App, rest: &str) {
                 if !text.is_empty() {
                     insert_at_caret(app, text);
                 }
+            } else if rest == "page-setup" {
+                app.writer.page_setup_open = true;
+                render(app);
+                render_page_setup_ui(app);
+            } else if rest == "ps:close" {
+                app.writer.page_setup_open = false;
+                render(app);
+                render_page_setup_ui(app);
+            } else if rest == "ps:default" {
+                push_undo(app);
+                app.writer.doc.page = strudel_core::writer::PageSetup::standard();
+                app.writer.ps_custom = false;
+                app.writer.saved_label = "Ungespeicherte Änderung".into();
+                autosave(app);
+                render(app);
+                render_page_setup_ui(app);
             } else if let Some(m) = rest.strip_prefix("margins:") {
                 let px = match m {
                     "narrow" => 48.0,
@@ -2646,16 +3723,99 @@ fn toggle_page_numbers(app: &mut App) {
 }
 
 fn insert_toc_action(app: &mut App) {
+    rebuild_toc_action(app, "Inhaltsverzeichnis eingefügt");
+}
+
+fn update_toc_action(app: &mut App) {
+    rebuild_toc_action(app, "Inhaltsverzeichnis aktualisiert");
+}
+
+fn rebuild_toc_action(app: &mut App, label: &str) {
     push_undo(app);
-    let n = app.writer.doc.insert_toc();
+    let n = app.writer.doc.update_toc();
     app.writer.doc.normalize();
     let caret = if n < app.writer.doc.paragraphs.len() { app.writer.doc.para_range(n).0 } else { app.writer.doc.total_chars() };
     app.writer.pending = FormatPatch::default();
     app.writer.pending_at = None;
+    app.writer.fn_sel = None;
     app.writer.saved_label = "Ungespeicherte Änderung".into();
     render_page(app, (caret, caret));
+    refresh_chrome(app);
     autosave(app);
-    dom::toast(&format!("Inhaltsverzeichnis aktualisiert ({} Einträge).", n.saturating_sub(1)));
+    dom::toast(&format!("{label} ({} Einträge).", app.writer.doc.toc_entries().len()));
+}
+
+fn focus_footnote_text(id: u32, at_end: bool) {
+    let Some(page) = dom::el_by_id::<HtmlElement>("w-page") else { return };
+    let Ok(Some(el)) = page.query_selector(&format!(".w-fn-text[data-fn=\"{id}\"]")) else { return };
+    let Ok(el) = el.dyn_into::<HtmlElement>() else { return };
+    let _ = el.focus();
+    if let Ok(range) = dom::doc().create_range() {
+        let _ = range.select_node_contents(&el);
+        if at_end {
+            // DOM: collapse() ohne Argument faltet ans Ende.
+            let _ = range.collapse();
+        }
+        if let Ok(Some(sel)) = dom::win().get_selection().map(|s| s) {
+            let _ = sel.remove_all_ranges();
+            let _ = sel.add_range(&range);
+        }
+    }
+    el.scroll_into_view();
+}
+
+fn insert_footnote_action(app: &mut App) {
+    let total = app.writer.doc.total_chars();
+    let at = app.writer.sel.1.min(total);
+    push_undo(app);
+    let (id, caret) = app.writer.doc.insert_footnote(at);
+    app.writer.doc.normalize();
+    app.writer.pending = FormatPatch::default();
+    app.writer.pending_at = None;
+    app.writer.fn_sel = Some(id);
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    render_page(app, (caret, caret));
+    refresh_chrome(app);
+    focus_footnote_text(id, true);
+    autosave(app);
+    let n = app.writer.doc.footnote_number(id).unwrap_or(1);
+    dom::toast(&format!("Fußnote {n} eingefügt – schreiben Sie den Text im Fußnotenbereich am Seitenende."));
+}
+
+fn delete_footnote_action(app: &mut App) {
+    let id = app.writer.fn_sel.or_else(|| app.writer.doc.footnote_near(app.writer.sel.0));
+    let Some(id) = id else {
+        dom::toast("Keine Fußnote gefunden – klicken Sie auf eine Fußnotenmarke oder in den Fußnotentext.");
+        return;
+    };
+    let n = app.writer.doc.footnote_number(id).unwrap_or(0);
+    push_undo(app);
+    if !app.writer.doc.remove_footnote(id) {
+        app.writer.undo.pop();
+        return;
+    }
+    app.writer.doc.normalize();
+    app.writer.fn_sel = None;
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    render_page(app, app.writer.sel);
+    refresh_chrome(app);
+    autosave(app);
+    dom::toast(&format!("Fußnote {n} gelöscht – die übrigen Fußnoten sind neu nummeriert (Strg+Z macht es rückgängig)."));
+}
+
+fn toc_jump_action(app: &mut App, target: usize) {
+    let Some(p) = app.writer.doc.paragraphs.get(target) else { return };
+    if !matches!(p.style.as_deref(), Some("title" | "h1" | "h2" | "h3")) {
+        return;
+    }
+    let start = app.writer.doc.para_range(target).0;
+    app.writer.sel = (start, start);
+    restore_selection(start, start);
+    if let Some(el) = dom::qs(&format!("#w-page .w-p[data-pi=\"{target}\"]")) {
+        if let Some(h) = el.dyn_ref::<HtmlElement>() {
+            h.scroll_into_view();
+        }
+    }
 }
 
 /// Called when the image picker returned a file (data URL).
@@ -3032,12 +4192,31 @@ pub fn status_html() -> String {
 pub fn main_html(app: &App) -> String {
     let st = &app.writer;
     let zf = st.zoom * st.fit;
-    let ruler = if st.ruler {
-        let ml = st.doc.page.margin_left;
-        let mr = st.doc.page.width - st.doc.page.margin_right;
+    // Seriendruck: Fertig gestellte Dokumente werden anstelle der Vorlage angezeigt.
+    let merge_n = st.merge_docs.len();
+    let viewing_merge = st.merge_view && merge_n > 0;
+    let midx = st.merge_idx.min(merge_n.saturating_sub(1));
+    let view_doc = if viewing_merge { &st.merge_docs[midx] } else { &st.doc };
+    let merge_bar = if viewing_merge {
+        let name = st.merge_names.get(midx).cloned().unwrap_or_default();
+        let who = if name.is_empty() { String::new() } else { format!(" · {}", dom::esc(&name)) };
         format!(
-            "<div class=\"w-ruler-row\"><div class=\"w-ruler\" style=\"width:{}px;zoom:{zf}\"><div class=\"w-rmark\" style=\"left:{}px\"></div><div class=\"w-rmark right\" style=\"left:{}px\"></div></div></div>",
-            st.doc.page.width, ml, mr
+            "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}{}</span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
+            midx + 1,
+            merge_n,
+            who,
+            if midx == 0 { " disabled" } else { "" },
+            if midx + 1 >= merge_n { " disabled" } else { "" },
+        )
+    } else {
+        String::new()
+    };
+    let ruler = if st.ruler {
+        let (ml, mr) = view_doc.page.side_margins(0);
+        let rright = view_doc.page.width - mr;
+        format!(
+            "<div class=\"w-ruler-row\"><div class=\"w-ruler\" style=\"width:{}px;zoom:{zf}\"><div class=\"w-rband\" style=\"left:0;width:{}px\"></div><div class=\"w-rband\" style=\"left:{}px;width:{}px\"></div><div class=\"w-rmark\" style=\"left:{}px\"></div><div class=\"w-rmark right\" style=\"left:{}px\"></div></div></div>",
+            view_doc.page.width, ml, rright, mr, ml, rright
         )
     } else {
         String::new()
@@ -3045,7 +4224,7 @@ pub fn main_html(app: &App) -> String {
     // Senkrechtes Lineal: so hoch wie die erste Seite, mit grauen Bändern für
     // oberen und unteren Seitenrand und Marken an den Rändern des Textbereichs.
     let vruler = if st.ruler {
-        let p = &st.doc.page;
+        let p = &view_doc.page;
         format!(
             "<div id=\"w-vruler\" class=\"w-vruler\" title=\"Senkrechtes Lineal: grau = Seitenrand oben/unten (je {} mm), weiß = Textbereich\" style=\"height:{:.0}px\"><div class=\"w-vband top\" style=\"height:{:.0}px\"></div><div class=\"w-vband bottom\" style=\"top:{:.0}px;height:{:.0}px\"></div><div class=\"w-vmark\" style=\"top:{:.0}px\"></div><div class=\"w-vmark\" style=\"top:{:.0}px\"></div></div>",
             (p.margin_top / 96.0 * 25.4).round() as i32,
@@ -3060,15 +4239,28 @@ pub fn main_html(app: &App) -> String {
         String::new()
     };
     let find_bar = if st.find_open { find_bar_html(st) } else { String::new() };
+    let comments = comments_panel_html(st);
+    let narrow = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0) <= COMMENT_NARROW_PX;
+    let work_cls = format!(
+        "w-work{}{}{}",
+        if narrow { " narrow" } else { "" },
+        if st.show_comments { "" } else { " comments-off" },
+        if st.show_markup { "" } else { " no-markup" }
+    );
     format!(
         r##"<div class="app-body">
   <div class="writer-main">
     {ruler}
     {find_bar}
+    {merge_bar}
     <div class="w-scroll" id="w-scroll">
-      <div class="w-page-wrap{painting}" style="zoom:{zoom}">
-        {vruler}
-        <div id="w-page" class="w-pages" contenteditable="true" spellcheck="{spell}">{inner}</div>
+      <div id="w-work" class="{work_cls}">
+        <div class="w-page-wrap{painting}" style="zoom:{zoom}">
+          {vruler}
+          <div id="w-page" class="w-pages" contenteditable="{ed}" spellcheck="{spell}">{inner}</div>
+        </div>
+        {comments}
+        <svg id="w-cmt-svg" class="w-cmt-svg" aria-hidden="true"></svg>
       </div>
     </div>
   </div>
@@ -3079,9 +4271,13 @@ pub fn main_html(app: &App) -> String {
         find_bar = find_bar,
         vruler = vruler,
         zoom = zf,
-        painting = if st.painter.is_some() { " painting" } else { "" },
+        merge_bar = merge_bar,
+        work_cls = work_cls,
+        comments = comments,
+        painting = if st.painter.is_some() && !viewing_merge { " painting" } else { "" },
+        ed = if viewing_merge { "false" } else { "true" },
         spell = if st.spellcheck { "true" } else { "false" },
-        inner = page_inner_html_sel(&st.doc, st.img_sel),
+        inner = page_inner_html_sel(view_doc, if viewing_merge { None } else { st.img_sel }),
         status = status_html(),
     )
 }
@@ -3222,9 +4418,7 @@ fn table_panel(st: &WriterState) -> String {
         .map(|(_, r1, c1, r2, c2)| r1 != r2 || c1 != c2)
         .unwrap_or(false);
     let merged_cell = t.merge_covering(r, c).map(|m| m.rs > 1 || m.cs > 1).unwrap_or(false);
-    let opt = |val: &str, label: &str| {
-        format!("<option value=\"{val}\"{}>{label}</option>", if border == val { " selected" } else { "" })
-    };
+    let border_on = border != "none";
     let range_txt = match st.tbl_range {
         Some((_, r1, c1, r2, c2)) if r1 != r2 || c1 != c2 => format!(" · Bereich {}{}:{}{}", tbl_col_name(c1), r1 + 1, tbl_col_name(c2), r2 + 1),
         _ => String::new(),
@@ -3239,12 +4433,11 @@ fn table_panel(st: &WriterState) -> String {
     <button class="rbtn sm keep-focus" data-action="writer:tbl:col-right" title="Spalte rechts der aktuellen Zelle einfügen">Spalte rechts</button>
   </div></div><div class="rgroup-label">Einfügen</div></div>
   <div class="rgroup"><div class="rgroup-body"><div class="rrow">
-    <button class="rbtn sm keep-focus" data-action="writer:tbl:merge" title="Markierte Zellen zu einer Zelle verbinden" data-dis="merge"{merge_dis}>Verbinden</button>
-    <button class="rbtn sm keep-focus" data-action="writer:tbl:split" title="Verbundene Zelle wieder teilen"{split_dis}>Teilen</button>
+    <button class="rbtn sm keep-focus" data-action="writer:tbl:merge" title="Markierte Zellen zu einer Zelle verbinden" data-dis="merge"{merge_dis}>Zelle verbinden</button>
+    <button class="rbtn sm keep-focus" data-action="writer:tbl:split" title="Verbundene Zelle wieder teilen"{split_dis}>Zelle teilen</button>
   </div></div><div class="rgroup-label">Verbinden</div></div>
   <div class="rgroup"><div class="rgroup-body"><div class="rrow">
-    <label class="w-pic-l">Rahmen <select id="w-tbl-border" class="rsel" data-field="w-tbl-border" title="Rahmenlinien der Tabelle">{o_all}{o_none}{o_outer}{o_horiz}</select></label>
-    <label class="w-pic-l"><input type="checkbox" id="w-tbl-header" data-field="w-tbl-header"{hdr_chk}> Kopfzeile</label>
+    <button class="rbtn sm keep-focus{act_border}" data-action="writer:tbl:border" title="Rahmenlinien der Tabelle an- oder ausschalten">Rahmen an/aus</button>
     <label class="w-pic-l"><input type="checkbox" id="w-tbl-repeat" data-field="w-tbl-repeat"{rep_chk}> Kopfzeile wiederholen</label>
   </div></div><div class="rgroup-label">Format</div></div>
   <div class="rgroup low"><div class="rgroup-body"><div class="rrow">
@@ -3260,11 +4453,7 @@ fn table_panel(st: &WriterState) -> String {
         split_dis = if merged_cell { "" } else { " disabled" },
         rowdel_dis = if rows > 1 { "" } else { " disabled" },
         coldel_dis = if cols > 1 { "" } else { " disabled" },
-        o_all = opt("all", "Alle Linien"),
-        o_none = opt("none", "Keine"),
-        o_outer = opt("outer", "Nur außen"),
-        o_horiz = opt("horizontal", "Nur waagerecht"),
-        hdr_chk = if t.header { " checked" } else { "" },
+        act_border = if border_on { " active" } else { "" },
         rep_chk = if t.repeat_header { " checked" } else { "" },
     )
 }
@@ -3401,6 +4590,15 @@ fn tbl_action(app: &mut App, kind: &str) {
             }
             msg = "Zelle geteilt.";
         }
+        "border" => {
+            if t.border_mode() == "none" {
+                t.border = String::new();
+                msg = "Rahmen eingeschaltet.";
+            } else {
+                t.border = "none".to_string();
+                msg = "Rahmen ausgeschaltet.";
+            }
+        }
         _ => return,
     }
     push_undo(app);
@@ -3452,7 +4650,7 @@ fn pic_panel(st: &WriterState) -> String {
     <button class="rbtn sm keep-focus" data-action="writer:img:pos-reset" title="Versatz auf 0 setzen">0 / 0</button>
   </div></div><div class="rgroup-label">Position</div></div>
   <div class="rgroup"><div class="rgroup-body"><div class="rrow">
-    <select id="w-img-wrap" class="rsel" data-field="w-img-wrap" title="Wie der Text um das Bild fließt">{o_inline}{o_left}{o_right}{o_behind}{o_front}</select>
+    <select id="w-img-wrap" class="rsel" data-field="w-img-wrap" title="Wie der Text um das Bild fließt">{o_inline}{o_left}{o_right}{o_tight}{o_behind}{o_front}</select>
   </div></div><div class="rgroup-label">Umbruch</div></div>
   <div class="rgroup low"><div class="rgroup-body"><div class="rrow">
     <button class="rbtn sm keep-focus" data-action="writer:img:del" title="Bild löschen">{trash}<span class="lbl">Bild löschen</span></button>
@@ -3469,6 +4667,7 @@ fn pic_panel(st: &WriterState) -> String {
         o_inline = opt("inline", "Im Text"),
         o_left = opt("squareLeft", "Quadrat links (Text rechts)"),
         o_right = opt("squareRight", "Quadrat rechts (Text links)"),
+        o_tight = opt("tight", "Eng (Text direkt neben dem Bild)"),
         o_behind = opt("behind", "Hinter dem Text"),
         o_front = opt("front", "Vor dem Text"),
         trash = icon("trash"),
@@ -3526,7 +4725,7 @@ fn pic_field_change(app: &mut App, field: &str, value: &str) {
     match field {
         "w-img-wrap" => {
             let w = match value {
-                "squareLeft" | "squareRight" | "behind" | "front" => Some(value.to_string()),
+                "squareLeft" | "squareRight" | "tight" | "behind" | "front" => Some(value.to_string()),
                 _ => None,
             };
             pic_edit(app, |r| r.wrap = w);
@@ -3618,7 +4817,32 @@ fn pic_select(app: &mut App, v: &str) {
 
 /// Klick auf die Seite außerhalb eines Bildes: Bildmarkierung und Griffe entfernen.
 pub fn on_page_click(app: &mut App, target: &Element) {
-    if app.view != View::Writer || app.writer.img_sel.is_none() {
+    if app.view != View::Writer {
+        return;
+    }
+    // Klick auf ein Kommentarkästchen hebt es hervor; Klick auf eine Markierung
+    // im Text hebt das zugehörige Kästchen hervor.
+    if let Some(card) = target.closest(".w-cmt-card").ok().flatten() {
+        if let Some(id) = card.get_attribute("data-cmt").and_then(|v| v.parse::<u32>().ok()) {
+            comment_select(app, id);
+        }
+        return;
+    }
+    if let Some(mark) = target.closest(".w-cmt-mark,.w-cmt-point").ok().flatten() {
+        if let Some(ids) = mark.get_attribute("data-comments") {
+            if let Some(id) = ids.split_whitespace().next().and_then(|v| v.parse::<u32>().ok()) {
+                comment_select(app, id);
+            }
+        }
+        return;
+    }
+    // Klick auf Fußnotenmarke oder Fußnotentext merkt die aktive Fußnote.
+    if let Some(el) = target.closest(".w-fnref,.w-fn-text").ok().flatten() {
+        if let Some(id) = el.get_attribute("data-fn").and_then(|v| v.parse::<u32>().ok()) {
+            app.writer.fn_sel = Some(id);
+        }
+    }
+    if app.writer.img_sel.is_none() {
         return;
     }
     if target.closest(".w-imgwrap").ok().flatten().is_some() {
@@ -3970,4 +5194,342 @@ pub fn replace_all(app: &mut App) {
     mark_hit(false);
     dom::set_text("w-find-info", &format!("{} Ersetzung(en) vorgenommen", matches.len()));
     dom::toast(&format!("{} Ersetzung(en) vorgenommen – mit Strg+Z rückgängig zu machen.", matches.len()));
+}
+
+// ---------------------------------------------------------------------------
+// Register „Sendungen“: Seriendruck mit Empfängerliste und Platzhaltern
+// ---------------------------------------------------------------------------
+
+/// Speichert die Empfängerliste im Browser (localStorage), damit sie bis zur nächsten Änderung bleibt.
+fn save_recipients(st: &WriterState) {
+    if let Ok(json) = serde_json::to_string(&st.recipients) {
+        dom::storage_set(STORE_RECIPIENTS, &json);
+    }
+}
+
+fn sendungen_panel(st: &WriterState) -> String {
+    let n = st.recipients.len();
+    let status = if st.merge_view && !st.merge_docs.is_empty() {
+        format!(
+            "Fertig gestellt: {} Dokument(e), angezeigt wird Empfänger {} von {}.",
+            st.merge_docs.len(),
+            st.merge_idx.min(st.merge_docs.len() - 1) + 1,
+            st.merge_docs.len()
+        )
+    } else if !st.merge_docs.is_empty() {
+        format!("Fertig gestellt: {} Dokument(e). „Drucken“ druckt alle.", st.merge_docs.len())
+    } else if n == 0 {
+        "Die Empfängerliste ist leer. „Empfängerliste“ öffnet die Tabelle zum Anlegen von Empfängern.".to_string()
+    } else if n == 1 {
+        "1 Empfänger in der Liste. „Empfängerliste“ öffnet die Tabelle zum Bearbeiten.".to_string()
+    } else {
+        format!("{n} Empfänger in der Liste. „Seriendruck fertig stellen“ erzeugt ein Dokument je Empfänger.")
+    };
+    format!(
+        r##"<div class="ribbon-panel">
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:rc:list" title="Empfängerliste öffnen: Anrede, Name, Straße, PLZ und Ort bearbeiten">{list}<span class="lbl">Empfängerliste</span></button>
+    <button class="rbtn keep-focus" data-action="writer:rc:finish" title="Platzhalter durch die Empfängerdaten ersetzen und für jeden Empfänger ein Dokument erzeugen">{finish}<span class="lbl">Seriendruck fertig stellen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:rc:print" title="Fertigen Seriendruck drucken: Druckvorschau mit einem Dokument je Empfänger">{print}<span class="lbl">Drucken</span></button>
+  </div><div class="rgroup-label">Seriendruck</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:rc:ph:open" title="Platzhalter wie «Name» oder «Ort» an der Cursorstelle einfügen">{ph}<span class="lbl">Platzhalter einfügen</span></button>
+  </div><div class="rgroup-label">Platzhalter</div></div>
+  <div class="rgroup low"><div class="rgroup-body"><div class="hint">{status}</div></div><div class="rgroup-label">Status</div></div>
+</div>"##,
+        list = icon("list-bullet"),
+        finish = icon("page"),
+        print = icon("print"),
+        ph = icon("page"),
+        status = dom::esc(&status),
+    )
+}
+
+fn rc_action(app: &mut App, sub: &str) {
+    match sub {
+        "list" => {
+            app.writer.ph_open = false;
+            app.writer.rc_open = true;
+            render_sendungen_ui(app);
+        }
+        "close" => {
+            app.writer.rc_open = false;
+            render(app);
+            render_sendungen_ui(app);
+        }
+        "add" => {
+            app.writer.recipients.push(Recipient::default());
+            save_recipients(&app.writer);
+            render(app);
+            render_sendungen_ui(app);
+            let i = app.writer.recipients.len() - 1;
+            dom::focus_id(&format!("w-rc-{i}-salutation"));
+        }
+        "ph:open" => {
+            app.writer.rc_open = false;
+            app.writer.ph_open = true;
+            render_sendungen_ui(app);
+        }
+        "ph:close" => {
+            app.writer.ph_open = false;
+            render_sendungen_ui(app);
+        }
+        "finish" => merge_finish(app),
+        "prev" => {
+            if app.writer.merge_view && app.writer.merge_idx > 0 {
+                app.writer.merge_idx -= 1;
+                render(app);
+            }
+        }
+        "next" => {
+            if app.writer.merge_view && app.writer.merge_idx + 1 < app.writer.merge_docs.len() {
+                app.writer.merge_idx += 1;
+                render(app);
+            }
+        }
+        "exit" => {
+            if app.writer.merge_view {
+                app.writer.merge_view = false;
+                render(app);
+            }
+        }
+        "print" => {
+            if app.writer.merge_docs.is_empty() {
+                dom::toast("Noch kein fertiger Seriendruck. Bitte zuerst „Seriendruck fertig stellen“ wählen.");
+            } else {
+                crate::print_ui::open(app);
+            }
+        }
+        other => {
+            if let Some(key) = other.strip_prefix("ph:insert:") {
+                insert_placeholder(app, key);
+            } else if let Some(i) = other.strip_prefix("del:").and_then(|v| v.parse::<usize>().ok()) {
+                if i < app.writer.recipients.len() {
+                    app.writer.recipients.remove(i);
+                    save_recipients(&app.writer);
+                    render(app);
+                    render_sendungen_ui(app);
+                }
+            }
+        }
+    }
+}
+
+/// Setzt einen Platzhalter wie «Name» als normalen Text an der Cursorstelle ein.
+fn insert_placeholder(app: &mut App, key: &str) {
+    if !MERGE_FIELDS.contains(&key) || app.writer.tab == "file" {
+        return;
+    }
+    if app.writer.merge_view {
+        dom::toast("Der Seriendruck ist fertig gestellt und nur zur Ansicht. Mit „Zur Vorlage“ zurückkehren, um Platzhalter zu ändern.");
+        return;
+    }
+    app.writer.ph_open = false;
+    app.writer.rc_open = false;
+    render_sendungen_ui(app);
+    let text = placeholder_text(key);
+    // Schreibzeiger im Dokument: aktuelle Auswahl auf der Seite hat Vorrang vor der gemerkten Position.
+    let sel = dom::el_by_id::<HtmlElement>("w-page").and_then(|p| page_selection(&p)).unwrap_or(app.writer.sel);
+    let (s, e) = (sel.0.min(sel.1), sel.0.max(sel.1));
+    push_undo(app);
+    let changed = app.writer.doc.replace_range(s, e, &text);
+    if !changed {
+        app.writer.undo.pop();
+        return;
+    }
+    app.writer.doc.normalize();
+    let caret = s + text.chars().count();
+    app.writer.pending = FormatPatch::default();
+    app.writer.pending_at = None;
+    app.writer.saved_label = "Lokal gespeichert".into();
+    render_page(app, (caret, caret));
+    autosave(app);
+    dom::toast(&format!("Platzhalter {text} an der Cursorstelle eingefügt. Strg+Z macht es rückgängig."));
+}
+
+/// Erzeugt für jeden Empfänger ein Dokument mit eingesetzten Werten und zeigt das erste an.
+fn merge_finish(app: &mut App) {
+    if app.writer.recipients.is_empty() {
+        dom::toast("Die Empfängerliste ist leer. Bitte zuerst Empfänger anlegen („Empfängerliste“).");
+        return;
+    }
+    let template = app.writer.doc.clone();
+    let docs: Vec<Document> = app.writer.recipients.iter().map(|r| template.fill_merge_fields(r)).collect();
+    let names: Vec<String> = app
+        .writer
+        .recipients
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let n = r.name.trim();
+            if n.is_empty() {
+                format!("Empfänger {}", i + 1)
+            } else {
+                n.to_string()
+            }
+        })
+        .collect();
+    let n = docs.len();
+    let st = &mut app.writer;
+    st.rc_open = false;
+    st.ph_open = false;
+    st.merge_docs = docs;
+    st.merge_names = names;
+    st.merge_idx = 0;
+    st.merge_view = true;
+    st.tab = "sendungen".to_string();
+    render(app);
+    render_sendungen_ui(app);
+    dom::toast(&format!(
+        "Seriendruck fertig gestellt: {n} Dokument(e). Mit „Zurück“/„Weiter“ blättern, mit „Drucken“ alle drucken."
+    ));
+}
+
+fn placeholder_dialog_html() -> String {
+    let mut btns = String::new();
+    for key in MERGE_FIELDS {
+        btns.push_str(&format!(
+            "<button class=\"ph-opt keep-focus\" data-action=\"writer:rc:ph:insert:{key}\" title=\"Feld {key} als Platzhalter an der Cursorstelle einfügen\">«{key}»</button>"
+        ));
+    }
+    format!(
+        r##"<div class="modal-backdrop" data-action="writer:rc:ph:close">
+  <div id="w-ph-dialog" class="modal w-ph-dialog" data-action="modal:noop" role="dialog" aria-label="Platzhalter einfügen">
+    <h3>Platzhalter einfügen</h3>
+    <p class="cf-sub">Ein Klick setzt den Platzhalter an der Cursorstelle als normalen Text ein. Mit „Rückgängig“ (Strg+Z) ist er wieder entfernt.</p>
+    <div class="ph-list">{btns}</div>
+    <div class="ph-foot"><span class="ph-hint">Die Felder stammen aus der Empfängerliste.</span><button class="btn keep-focus" data-action="writer:rc:ph:close">Schließen</button></div>
+  </div>
+</div>"##,
+        btns = btns,
+    )
+}
+
+fn recipients_dialog_html(st: &WriterState) -> String {
+    let n = st.recipients.len();
+    let mut rows = String::new();
+    for (i, r) in st.recipients.iter().enumerate() {
+        let inp = |key: &str, val: &str, ph: &str| {
+            format!(
+                "<input id=\"w-rc-{i}-{key}\" class=\"rc-in\" type=\"text\" data-field=\"w-rc-{i}-{key}\" value=\"{}\" placeholder=\"{ph}\" spellcheck=\"false\" autocomplete=\"off\">",
+                dom::esc(val)
+            )
+        };
+        rows.push_str(&format!(
+            "<tr><td class=\"rc-nr\">{nr}</td><td>{salutation}</td><td>{name}</td><td>{street}</td><td>{plz}</td><td>{city}</td><td><button class=\"cf-mini danger keep-focus\" data-action=\"writer:rc:del:{i}\" title=\"Empfänger {nr} löschen\">Löschen</button></td></tr>",
+            nr = i + 1,
+            salutation = inp("salutation", &r.salutation, "Anrede"),
+            name = inp("name", &r.name, "Name"),
+            street = inp("street", &r.street, "Straße und Hausnummer"),
+            plz = inp("plz", &r.plz, "PLZ"),
+            city = inp("city", &r.city, "Ort"),
+        ));
+    }
+    if rows.is_empty() {
+        rows = "<tr><td colspan=\"7\" class=\"rc-empty\">Noch keine Empfänger. Mit „Zeile hinzufügen“ einen Empfänger anlegen.</td></tr>".to_string();
+    }
+    format!(
+        r##"<div class="modal-backdrop" data-action="writer:rc:close">
+  <div id="w-rc-dialog" class="modal w-rc-dialog" data-action="modal:noop" role="dialog" aria-label="Empfängerliste">
+    <h3>Empfängerliste</h3>
+    <p class="cf-sub">{n} Empfänger. Die Liste bleibt im Browser gespeichert, bis Sie sie ändern.</p>
+    <div class="rc-scroll"><table class="rc-table">
+      <thead><tr><th class="rc-nr">#</th><th>Anrede</th><th>Name</th><th>Straße</th><th>PLZ</th><th>Ort</th><th></th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table></div>
+    <div class="cf-actions"><button class="btn keep-focus" data-action="writer:rc:add" title="Neue Zeile am Ende der Liste anhängen">Zeile hinzufügen</button><button class="btn primary keep-focus" data-action="writer:rc:close">Schließen</button></div>
+  </div>
+</div>"##,
+        n = n,
+        rows = rows,
+    )
+}
+
+/// Zeichnet die Sendungen-Dialoge („Empfängerliste“ oder „Platzhalter einfügen“) in `#modal-root`;
+/// beim Schließen wird `#modal-root` geleert.
+pub fn render_sendungen_ui(app: &App) {
+    if app.modal.is_some() {
+        return;
+    }
+    if app.writer.rc_open {
+        dom::set_html("modal-root", &recipients_dialog_html(&app.writer));
+    } else if app.writer.ph_open {
+        dom::set_html("modal-root", &placeholder_dialog_html());
+    } else {
+        dom::set_html("modal-root", "");
+    }
+}
+
+
+/// Fenster „Seite einrichten“ (Register „Layout“).
+fn page_setup_dialog_html(st: &WriterState) -> String {
+    let p = &st.doc.page;
+    let fmt = if st.ps_custom { "custom" } else { page_format_of(p) };
+    let opt = |val: &str, cur: &str, label: &str| format!("<option value=\"{val}\"{}>{label}</option>", if val == cur { " selected" } else { "" });
+    let landscape = p.width > p.height;
+    let formats = format!(
+        "{}{}{}{}",
+        opt("a4", fmt, "A4 (21 × 29,7 cm)"),
+        opt("a5", fmt, "A5 (14,8 × 21 cm)"),
+        opt("letter", fmt, "US Letter (21,6 × 27,9 cm)"),
+        opt("custom", fmt, "Eigenes Maß")
+    );
+    let orients = format!("{}{}", opt("portrait", if landscape { "landscape" } else { "portrait" }, "Hochformat"), opt("landscape", if landscape { "landscape" } else { "portrait" }, "Querformat"));
+    let mirror = format!("{}{}", opt("0", if p.mirror { "1" } else { "0" }, "Nein"), opt("1", if p.mirror { "1" } else { "0" }, "Ja"));
+    let (l_lbl, r_lbl) = if p.mirror { ("Innen", "Außen") } else { ("Links", "Rechts") };
+    let num = |id: &str, label: &str, px: f32| {
+        format!(
+            "<label class=\"w-ps-field\"><span>{label}</span><span class=\"w-ps-unit\"><input type=\"number\" id=\"{id}\" class=\"w-ps-in\" data-field=\"{id}\" min=\"0\" max=\"60\" step=\"0.1\" value=\"{}\" spellcheck=\"false\" autocomplete=\"off\"><span>cm</span></span></label>",
+            fmt_cm(px)
+        )
+    };
+    format!(
+        r##"<div class="modal-backdrop" data-action="writer:ps:close">
+  <div id="w-ps-dialog" class="modal w-ps-dialog" data-action="modal:noop" role="dialog" aria-label="Seite einrichten">
+    <h3>Seite einrichten</h3>
+    <p class="w-ps-sub">Änderungen werden sofort auf der Seite, am Lineal und an den Rändern übernommen. Bei Spiegelrändern gilt „Innen“ für die Bindung (Bundsteg kommt innen dazu), „Außen“ für die Außenkante; die breite Seite wechselt wie im Buch.</p>
+    <div class="w-ps-grid">
+      <div class="w-ps-section">Papier und Ausrichtung</div>
+      <label class="w-ps-field"><span>Seitenformat</span><select id="w-ps-format" class="w-ps-in" data-field="w-ps-format">{formats}</select></label>
+      <label class="w-ps-field"><span>Ausrichtung</span><select id="w-ps-orient" class="w-ps-in" data-field="w-ps-orient">{orients}</select></label>
+      {w}{h}
+      <div class="w-ps-section">Seitenränder und Bundsteg</div>
+      {top}{bottom}
+      {left}{right}
+      {gutter}
+      <label class="w-ps-field"><span>Spiegelränder (innen/außen)</span><select id="w-ps-mirror" class="w-ps-in" data-field="w-ps-mirror">{mirror}</select></label>
+      <div class="w-ps-section">Kopf- und Fußzeile</div>
+      {hdr}{ftr}
+    </div>
+    <div class="w-ps-actions">
+      <button class="btn keep-focus" data-action="writer:ps:default" title="A4 hoch mit 2,5 cm Rändern rundum, ohne Bundsteg und ohne Spiegelränder">Standard wiederherstellen</button>
+      <button class="btn primary keep-focus" data-action="writer:ps:close">Schließen</button>
+    </div>
+  </div>
+</div>"##,
+        formats = formats,
+        orients = orients,
+        mirror = mirror,
+        w = num("w-ps-w", "Breite (eigenes Maß)", p.width),
+        h = num("w-ps-h", "Höhe (eigenes Maß)", p.height),
+        top = num("w-ps-top", "Oben", p.margin_top),
+        bottom = num("w-ps-bottom", "Unten", p.margin_bottom),
+        left = num("w-ps-left", l_lbl, p.margin_left),
+        right = num("w-ps-right", r_lbl, p.margin_right),
+        gutter = num("w-ps-gutter", "Bundsteg", p.gutter),
+        hdr = num("w-ps-header", "Abstand Kopfzeile zur Blattkante", p.header_dist),
+        ftr = num("w-ps-footer", "Abstand Fußzeile zur Blattkante", p.footer_dist),
+    )
+}
+
+/// Zeichnet das Fenster „Seite einrichten“ in `#modal-root` (leert es, wenn zu).
+pub fn render_page_setup_ui(app: &App) {
+    if app.modal.is_some() {
+        return;
+    }
+    if app.writer.page_setup_open {
+        dom::set_html("modal-root", &page_setup_dialog_html(&app.writer));
+    } else {
+        dom::set_html("modal-root", "");
+    }
 }

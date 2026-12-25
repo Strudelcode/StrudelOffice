@@ -5,7 +5,7 @@ use crate::dom;
 use crate::icons::icon;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_CALC};
 use std::collections::{BTreeMap, BTreeSet};
-use strudel_core::calc::{address, column_name, parse_address, Cell, CellFormat, Chart, Conditional, Engine, HAlign, NumberFormat, Shape, Sheet, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_COLS, MAX_ROWS};
+use strudel_core::calc::{address, column_name, parse_address, pivot_agg_label, pivot_compute, pivot_headers, pivot_write_sheet, Cell, CellFormat, Chart, Conditional, Engine, HAlign, NumberFormat, PivotSpec, Shape, Sheet, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_COLS, MAX_ROWS, PIVOT_AGGS};
 use wasm_bindgen::JsCast;
 use web_sys::{ClipboardEvent, Element, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, MouseEvent};
 
@@ -90,16 +90,23 @@ pub struct ShapeDrag {
     pub moved: bool,
 }
 
+/// Geöffnete Diagramm-Bearbeitung: Blatt und Diagramm-ID.
 #[derive(Clone)]
 pub struct ChartState {
     pub sheet: usize,
-    pub r0: u32,
-    pub r1: u32,
-    pub c0: u32,
-    pub c1: u32,
-    /// True when the chart was created with "Diagramm" (closing removes it again);
-    /// false for charts that already exist on the sheet (imported or previously saved).
-    pub created: bool,
+    pub id: u32,
+}
+
+/// Ziehen eines Diagramms (verschieben) oder seiner Größen-Ecke.
+#[derive(Clone)]
+pub struct ChartDrag {
+    pub id: u32,
+    pub resize: bool,
+    pub start_x: f64,
+    pub start_y: f64,
+    pub orig: (f32, f32, f32, f32),
+    pub cur: (f32, f32, f32, f32),
+    pub moved: bool,
 }
 
 /// Aktiver Autofilter: Bereich mit Kopfzeile und je Spalte erlaubte Werte.
@@ -141,6 +148,7 @@ pub struct CalcState {
     pub skip_click: bool,
     pub fill: Option<FillDrag>,
     pub chart: Option<ChartState>,
+    pub chart_drag: Option<ChartDrag>,
     pub zoom: f32,
     /// Selected shape on the active sheet.
     pub shape_sel: Option<u32>,
@@ -157,6 +165,20 @@ pub struct CalcState {
     pub tc_delim: String,
     /// Eigenes Trennzeichen (bei `custom`).
     pub tc_custom: String,
+    /// Dialog „Pivot-Tabelle“ ist offen.
+    pub pivot_open: bool,
+    /// Bereich im Dialog „Pivot-Tabelle“ (Text, z. B. A1:C7).
+    pub pivot_range: String,
+    /// Gewähltes Zeilenfeld.
+    pub pivot_row: String,
+    /// Gewähltes Spaltenfeld (darf leer sein).
+    pub pivot_col: String,
+    /// Gewähltes Wertefeld.
+    pub pivot_val: String,
+    /// Rechenart: sum, count, avg, min, max.
+    pub pivot_agg: String,
+    /// Feldnamen aus der Kopfzeile des aktuellen Bereichs.
+    pub pivot_fields: Vec<String>,
     /// Format übertragen: gemerktes Quellformat (aktiv, solange `Some`).
     pub painter: Option<CellFormat>,
     /// Autofilter auf dem aktiven Blatt.
@@ -197,6 +219,7 @@ impl CalcState {
             skip_click: false,
             fill: None,
             chart: None,
+            chart_drag: None,
             zoom: 1.0,
             shape_sel: None,
             shape_drag: None,
@@ -206,6 +229,13 @@ impl CalcState {
             tc_open: false,
             tc_delim: "semicolon".to_string(),
             tc_custom: String::new(),
+            pivot_open: false,
+            pivot_range: String::new(),
+            pivot_row: String::new(),
+            pivot_col: String::new(),
+            pivot_val: String::new(),
+            pivot_agg: "sum".to_string(),
+            pivot_fields: Vec::new(),
             painter: None,
             filter: None,
             filter_panel: None,
@@ -226,6 +256,7 @@ impl CalcState {
         st.sel = (1, 1);
         st.anchor = (1, 1);
         st.chart = None;
+        st.chart_drag = None;
         st.shape_sel = None;
         st.shape_drag = None;
         st.cf_open = false;
@@ -233,6 +264,13 @@ impl CalcState {
         st.tc_open = false;
         st.tc_delim = "semicolon".to_string();
         st.tc_custom.clear();
+        st.pivot_open = false;
+        st.pivot_range.clear();
+        st.pivot_row.clear();
+        st.pivot_col.clear();
+        st.pivot_val.clear();
+        st.pivot_agg = "sum".to_string();
+        st.pivot_fields.clear();
         st.painter = None;
         st.painter_sticky = false;
         st.filter = None;
@@ -678,14 +716,16 @@ fn data_panel() -> String {
     <button class="rbtn keep-focus" data-action="calc:autofilter" title="Autofilter ein-/ausschalten: Häkchen-Liste je Spalte in der Kopfzeile">{filteric}<span class="lbl">Autofilter</span></button>
     <button class="rbtn keep-focus" data-action="calc:filter:clear" title="Autofilter entfernen und alle Zeilen wieder anzeigen">{clearic}<span class="lbl">Filter löschen</span></button>
     <button class="rbtn keep-focus" data-action="calc:textcols" title="Markierte Spalte an einem Trennzeichen in mehrere Spalten aufteilen (mit Vorschau)">{textcols}<span class="lbl">Text in Spalten</span></button>
-  </div><div class="rgroup-label">Sortieren, Filtern &amp; Aufteilen</div></div>
-  <div class="rgroup"><div class="rgroup-body"><div class="hint">Sortiert die belegten Zellen der aktiven Spalte (inklusive Formatierung).<br>Der Autofilter bekommt in der Kopfzeile jeder Spalte einen Knopf ▾ mit einer Häkchen-Liste der Werte; nicht gewählte Zeilen werden ausgeblendet.</div></div><div class="rgroup-label">Hinweis</div></div>
+    <button class="rbtn keep-focus" data-action="calc:pivot" title="Pivot-Tabelle aus dem markierten Bereich erstellen (neues Blatt „Pivot“)">{pivotic}<span class="lbl">Pivot-Tabelle</span></button>
+  </div><div class="rgroup-label">Sortieren, Filtern &amp; Auswerten</div></div>
+  <div class="rgroup"><div class="rgroup-body"><div class="hint">Sortiert die belegten Zellen der aktiven Spalte (inklusive Formatierung).<br>Der Autofilter bekommt in der Kopfzeile jeder Spalte einen Knopf ▾ mit einer Häkchen-Liste der Werte; nicht gewählte Zeilen werden ausgeblendet.<br>Die Pivot-Tabelle wertet den markierten Bereich aus (erste Zeile = Kopfzeile) und legt das Ergebnis auf einem eigenen Blatt „Pivot“ ab.</div></div><div class="rgroup-label">Hinweis</div></div>
 </div>"##,
         az = "<span class=\"glyph sort-ic\">A↓Z</span>",
         za = "<span class=\"glyph sort-ic\">Z↓A</span>",
         filteric = icon("filter"),
         clearic = icon("trash"),
         textcols = icon("table"),
+        pivotic = icon("table"),
     )
 }
 
@@ -756,7 +796,7 @@ pub fn render(app: &mut App) {
         let info = format!("{} Blatt/Blätter · {} belegte Zellen · automatisch lokal gespeichert", app.calc.wb.sheets.len(), used_cell_count(&app.calc.wb));
         (String::new(), backstage_html("calc", &app.calc.wb.name, &info, "Arbeitsmappe"))
     } else {
-        let chart = format!("{}{}", chart_html(&mut app.calc), stored_charts_html(&mut app.calc));
+        let chart = chart_panel_html(&app.calc);
         (format!("<div class=\"ribbon-body\">{}</div>", ribbon_panel(&app.calc)), main_html(app, &chart))
     };
     dom::root().set_class_name("view-calc");
@@ -777,6 +817,7 @@ fn main_html(app: &App, chart: &str) -> String {
       <input id="calc-formula" class="calc-formula-input" value="" placeholder="Wert oder Formel eingeben (z. B. =SUMME(B4:B7))" spellcheck="false" autocomplete="off">
     </div>
     {findbar}
+    {pivotbar}
     <div class="calc-grid{grid_cls}" id="calc-grid">
       <div class="calc-corner"></div>
       <div class="calc-colheads" id="calc-colheads"></div>
@@ -793,10 +834,28 @@ fn main_html(app: &App, chart: &str) -> String {
         addr = range_address(st),
         fx = icon("fx"),
         findbar = findbar,
+        pivotbar = pivot_bar_html(st),
         grid_cls = if st.show_grid { "" } else { " no-grid" },
         sheetbar = sheet_bar_html(st),
         status = status_bar(st),
         chart = chart,
+    )
+}
+
+/// Leiste über dem Raster, wenn das aktive Blatt eine Pivot-Auswertung ist.
+fn pivot_bar_html(st: &CalcState) -> String {
+    let sheet = &st.wb.sheets[st.wb.sheet_index()];
+    let Some(p) = &sheet.pivot else { return String::new(); };
+    let range = format!("{}:{}", address(p.r0.min(p.r1), p.c0.min(p.c1)), address(p.r0.max(p.r1), p.c0.max(p.c1)));
+    let cols = if p.col_field.trim().is_empty() { "ohne Spaltenfeld".to_string() } else { format!("Spalten: {}", dom::esc(&p.col_field)) };
+    format!(
+        r##"<div class="calc-pivot-bar" id="calc-pivot-bar"><span class="pv-badge">Pivot</span><span class="pv-info">Quelle: Blatt „{src}“ · Bereich {range} · Zeilen: {row} · {cols} · Werte: {agg} von {val}</span><span class="pv-sp"></span><button class="pv-btn" data-action="calc:pivot:refresh" title="Auswertung aus den aktuellen Quelldaten neu berechnen">Aktualisieren</button><button class="pv-btn" data-action="calc:pivot:source" title="Zum Quellblatt wechseln">Zurück zur Quelle</button></div>"##,
+        src = dom::esc(&p.source_sheet),
+        range = range,
+        row = dom::esc(&p.row_field),
+        cols = cols,
+        agg = dom::esc(pivot_agg_label(&p.agg)),
+        val = dom::esc(&p.val_field),
     )
 }
 
@@ -1290,6 +1349,8 @@ fn render_cells_at(st: &mut CalcState) {
         let sh = &st.wb.sheets[sheet];
         html.push_str(&shapes_html(sh, st.shape_sel));
     }
+    // Diagramme liegen über den Zellen und scrollen mit dem Blattinhalt.
+    html.push_str(&charts_html(st));
     dom::set_html("calc-content", &html);
     if st.editing.is_some() {
         mount_editor_no_render(st);
@@ -1663,7 +1724,99 @@ fn set_cell_input(app: &mut App, row: u32, col: u32, text: &str) {
     }
 }
 
+fn chart_edit_mutate(app: &mut App, f: impl FnOnce(&mut Chart)) {
+    let Some(ch) = app.calc.chart.clone() else { return };
+    let mut changed = false;
+    if let Some(c) = app.calc.wb.sheets.get_mut(ch.sheet).and_then(|s| s.charts.iter_mut().find(|c| c.id == ch.id)) {
+        f(c);
+        changed = true;
+    }
+    if changed {
+        app.calc.saved_label = "Ungespeicherte Änderung".into();
+        autosave(app);
+        render(app);
+    }
+}
+
+fn chart_range_from_text(text: &str) -> Option<(u32, u32, u32, u32)> {
+    let txt = text.trim().replace(' ', "");
+    let parsed = if let Some((a, b)) = txt.split_once(':') {
+        parse_address(a).zip(parse_address(b))
+    } else {
+        parse_address(&txt).map(|p| (p, p))
+    }?;
+    let ((r1, c1), (r2, c2)) = parsed;
+    Some((r1.min(r2), r1.max(r2), c1.min(c2), c1.max(c2)))
+}
+
 pub fn on_change(app: &mut App, field: &str, value: &str) {
+    if let Some(key) = field.strip_prefix("calc-pivot:") {
+        match key {
+            "range" => {
+                app.calc.pivot_range = value.trim().to_string();
+                pivot_refresh_fields(app, false);
+                if app.calc.pivot_open {
+                    render_pivot_ui(app);
+                }
+            }
+            "row" => app.calc.pivot_row = value.to_string(),
+            "col" => app.calc.pivot_col = value.to_string(),
+            "val" => app.calc.pivot_val = value.to_string(),
+            "agg" => {
+                if PIVOT_AGGS.iter().any(|(id, _)| *id == value) {
+                    app.calc.pivot_agg = value.to_string();
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+    if let Some(key) = field.strip_prefix("calc-chart:") {
+        match key {
+            "kind" => {
+                let k = value.to_string();
+                if strudel_core::calc::CHART_KINDS.iter().any(|(id, _)| *id == k) {
+                    chart_edit_mutate(app, |c| c.kind = k);
+                } else {
+                    render(app);
+                }
+            }
+            "range" => match chart_range_from_text(value) {
+                Some((r0, r1, c0, c1)) => chart_edit_mutate(app, |c| {
+                    c.r0 = r0 - 1;
+                    c.r1 = r1 - 1;
+                    c.c0 = c0 - 1;
+                    c.c1 = c1 - 1;
+                }),
+                None => {
+                    render(app);
+                    dom::toast("Ungültiger Datenbereich. Beispiel: A1:B5");
+                }
+            },
+            "title" => {
+                let v = value.trim().to_string();
+                chart_edit_mutate(app, |c| c.title = v);
+            }
+            "xtitle" => {
+                let v = value.trim().to_string();
+                chart_edit_mutate(app, |c| c.x_title = v);
+            }
+            "ytitle" => {
+                let v = value.trim().to_string();
+                chart_edit_mutate(app, |c| c.y_title = v);
+            }
+            "legend" => {
+                let v = value == "1" || value == "on";
+                chart_edit_mutate(app, |c| c.show_legend = v);
+            }
+            "labels" => {
+                let v = value == "1" || value == "on";
+                chart_edit_mutate(app, |c| c.show_labels = v);
+            }
+            _ => {}
+        }
+        return;
+    }
     match field {
         "calc-formula" => {
             let (r, c) = app.calc.sel;
@@ -1995,6 +2148,74 @@ pub fn on_shape_end(app: &mut App) {
 }
 
 /// Mouse down on a cell or the fill handle. Returns true when handled.
+/// Mouse down on a chart: drag to move, or drag the bottom-right corner to resize.
+pub fn on_chart_mousedown(app: &mut App, target: &Element, ev: &MouseEvent) -> bool {
+    let Some(boxel) = target.closest(".calc-chart-box").ok().flatten() else { return false };
+    if target.closest("button").ok().flatten().is_some() {
+        return false;
+    }
+    let Some(id) = boxel.get_attribute("data-chart").and_then(|v| v.parse::<u32>().ok()) else { return false };
+    let resize = target.closest(".calc-chart-resize").ok().flatten().is_some();
+    let sheet = app.calc.wb.sheet_index();
+    let Some(c) = app.calc.wb.sheets[sheet].charts.iter().find(|c| c.id == id).cloned() else { return false };
+    if app.calc.editing.is_some() {
+        on_editor_blur(app);
+    }
+    app.calc.chart_drag = Some(ChartDrag {
+        id,
+        resize,
+        start_x: ev.client_x() as f64,
+        start_y: ev.client_y() as f64,
+        orig: (c.x, c.y, c.w, c.h),
+        cur: (c.x, c.y, c.w, c.h),
+        moved: false,
+    });
+    ev.prevent_default();
+    ev.stop_propagation();
+    true
+}
+
+/// Mouse move while a chart is dragged or resized. Updates the DOM live.
+pub fn on_chart_move(app: &mut App, client_x: f64, client_y: f64) {
+    let Some(drag) = app.calc.chart_drag.clone() else { return };
+    let z = app.calc.zoom.clamp(0.6, 1.6) as f64;
+    let dx = (client_x - drag.start_x) / z;
+    let dy = (client_y - drag.start_y) / z;
+    let (ox, oy, ow, oh) = drag.orig;
+    let (nx, ny, nw, nh) = if drag.resize {
+        (ox, oy, (ow + dx as f32).max(180.0), (oh + dy as f32).max(130.0))
+    } else {
+        ((ox + dx as f32).max(0.0), (oy + dy as f32).max(0.0), ow, oh)
+    };
+    if let Some(d) = app.calc.chart_drag.as_mut() {
+        d.cur = (nx, ny, nw, nh);
+        if dx != 0.0 || dy != 0.0 {
+            d.moved = true;
+        }
+    }
+    if let Some(el) = dom::qs(&format!(".calc-chart-box[data-chart=\"{}\"]", drag.id)) {
+        let _ = el.set_attribute("style", &format!("left:{nx:.1}px;top:{ny:.1}px;width:{nw:.1}px;height:{nh:.1}px;"));
+    }
+}
+
+/// Mouse up after a chart drag: keep the new position or size.
+pub fn on_chart_end(app: &mut App) {
+    let Some(drag) = app.calc.chart_drag.take() else { return };
+    if !drag.moved {
+        return;
+    }
+    let sheet = app.calc.wb.sheet_index();
+    if let Some(c) = app.calc.wb.sheets[sheet].charts.iter_mut().find(|c| c.id == drag.id) {
+        c.x = drag.cur.0;
+        c.y = drag.cur.1;
+        c.w = drag.cur.2;
+        c.h = drag.cur.3;
+    }
+    app.calc.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    render_viewport(app, true);
+}
+
 pub fn on_cell_mousedown(app: &mut App, target: &Element, ev: &MouseEvent) -> bool {
     if target.closest(".calc-fillhandle").ok().flatten().is_some() {
         if let Some((r, c)) = pointer_cell(app, ev.client_x() as f64, ev.client_y() as f64) {
@@ -2332,49 +2553,71 @@ pub fn action(app: &mut App, rest: &str) {
             dom::focus_id("calc-scroll");
         }
         "chart" => {
-            let st = &app.calc;
-            let (r0, r1, c0, c1) = range_sorted(st);
+            let (r0, r1, c0, c1) = range_sorted(&app.calc);
             if r0 == r1 && c0 == c1 {
                 dom::toast("Bitte zuerst einen Bereich mit Daten markieren (z. B. A1:B5), dann „Diagramm“.");
                 return;
             }
-            // Diagramm auch im Blatt speichern (Export als echtes Diagramm).
             let si = app.calc.wb.sheet_index();
             let (px, py) = {
                 let sh = &app.calc.wb.sheets[si];
-                (col_x(sh, c1 + 1) + 16.0, row_y(sh, r0))
+                // Unterhalb des markierten Bereichs, damit die Zellen sichtbar bleiben.
+                (col_x(sh, c0), row_y(sh, r1 + 1) + 8.0)
             };
             let sh = &mut app.calc.wb.sheets[si];
-            let mut created = false;
-            if !sh.charts.iter().any(|c| c.r0 + 1 == r0 && c.r1 + 1 == r1 && c.c0 + 1 == c0 && c.c1 + 1 == c1) {
-                let id = sh.charts.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-                sh.charts.push(Chart { id, kind: "bar".into(), r0: r0 - 1, c0: c0 - 1, r1: r1 - 1, c1: c1 - 1, x: px as f32, y: py as f32, w: 460.0, h: 280.0, title: String::new() });
-                created = true;
-            }
-            let sheet_idx = app.calc.wb.sheet_index();
-            app.calc.chart = Some(ChartState { sheet: sheet_idx, r0, r1, c0, c1, created });
-            if created {
-                app.calc.saved_label = "Ungespeicherte Änderung".into();
-                autosave(app);
-            }
+            let id = sh.charts.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+            sh.charts.push(Chart {
+                id,
+                kind: "bar".into(),
+                r0: r0 - 1,
+                c0: c0 - 1,
+                r1: r1 - 1,
+                c1: c1 - 1,
+                x: px as f32,
+                y: py as f32,
+                w: 460.0,
+                h: 280.0,
+                title: String::new(),
+                x_title: String::new(),
+                y_title: String::new(),
+                show_legend: true,
+                show_labels: false,
+            });
+            app.calc.chart = Some(ChartState { sheet: si, id });
+            app.calc.saved_label = "Ungespeicherte Änderung".into();
+            autosave(app);
             render(app);
-            dom::toast("Diagramm aus dem markierten Bereich erstellt.");
+            dom::toast("Diagramm aus dem markierten Bereich erstellt. Doppelklick öffnet die Bearbeitung.");
         }
         "chart-noop" => {}
         "chart-close" => {
-            if let Some(ch) = app.calc.chart.take() {
-                // Nur ein eben erst angelegtes Diagramm wieder aus dem Blatt
-                // entfernen; ein schon vorher vorhandenes bleibt erhalten.
-                if ch.created {
-                    if let Some(sh) = app.calc.wb.sheets.get_mut(ch.sheet) {
-                        sh.charts.retain(|c| !(c.r0 + 1 == ch.r0 && c.r1 + 1 == ch.r1 && c.c0 + 1 == ch.c0 && c.c1 + 1 == ch.c1));
-                    }
-                    app.calc.saved_label = "Ungespeicherte Änderung".into();
-                    autosave(app);
-                }
-            }
+            app.calc.chart = None;
             render(app);
-            dom::toast("Diagramm geschlossen.");
+        }
+        "chart-use-sel" => {
+            let (r0, r1, c0, c1) = range_sorted(&app.calc);
+            let Some(ch) = app.calc.chart.clone() else { return };
+            if let Some(c) = app.calc.wb.sheets.get_mut(ch.sheet).and_then(|s| s.charts.iter_mut().find(|c| c.id == ch.id)) {
+                c.r0 = r0 - 1;
+                c.r1 = r1 - 1;
+                c.c0 = c0 - 1;
+                c.c1 = c1 - 1;
+                app.calc.saved_label = "Ungespeicherte Änderung".into();
+                autosave(app);
+                render(app);
+                dom::toast("Markierter Bereich als Datenbereich übernommen.");
+            }
+        }
+        other if other.starts_with("chart-edit:") => {
+            if let Ok(id) = other.trim_start_matches("chart-edit:").parse::<u32>() {
+                chart_edit_open(app, id);
+            }
+        }
+        other if other.starts_with("chart-del:") || other == "chart-del" => {
+            let id = other.trim_start_matches("chart-del:").parse::<u32>().ok().or_else(|| app.calc.chart.as_ref().map(|c| c.id));
+            if let Some(id) = id {
+                chart_delete(app, id);
+            }
         }
         "zoom-in" => {
             app.calc.zoom = (app.calc.zoom + 0.1).min(1.6);
@@ -2387,6 +2630,9 @@ pub fn action(app: &mut App, rest: &str) {
         "autosum" => autosum(app),
         "cf" => cf_open_dialog(app),
         "textcols" => tc_open_dialog(app),
+        "pivot" => pivot_open_dialog(app),
+        "pivot:refresh" => pivot_refresh(app),
+        "pivot:source" => pivot_source(app),
         "painter" => toggle_painter(app),
         "painter:lock" => lock_painter(app),
         "find" => find_open(app),
@@ -2604,6 +2850,8 @@ pub fn action(app: &mut App, rest: &str) {
                 cf_action(app, sub);
             } else if let Some(sub) = rest.strip_prefix("tc:") {
                 tc_action(app, sub);
+            } else if let Some(sub) = rest.strip_prefix("pivot:") {
+                pivot_action(app, sub);
             } else if let Some(sub) = rest.strip_prefix("filter:") {
                 filter_action(app, sub);
             }
@@ -4502,6 +4750,8 @@ fn tc_apply(app: &mut App) {
     st.saved_label = "Ungespeicherte Änderung".into();
     autosave(app);
     render(app);
+    // Dialog schließen: `render` zeichnet nur die Calc-Ansicht, nicht `#modal-root`.
+    render_tc_ui(app);
     dom::toast(&format!(
         "Spalte {} aufgeteilt: {} Zeile(n) in {} Spalten (Spalte {} bis {}). Strg+Z macht es rückgängig.",
         column_name(col),
@@ -4669,6 +4919,14 @@ pub fn on_dblclick(app: &mut App, target: &Element) {
     }
     if target.closest(".sheet-tab").ok().flatten().is_some() {
         action(app, "sheet:rename");
+        return;
+    }
+    if let Some(boxel) = target.closest(".calc-chart-box").ok().flatten() {
+        if target.closest("button").ok().flatten().is_none() {
+            if let Some(id) = boxel.get_attribute("data-chart").and_then(|v| v.parse::<u32>().ok()) {
+                chart_edit_open(app, id);
+            }
+        }
         return;
     }
     if let Some(cell) = target.closest("[data-action^=\"calc:cell:\"]").ok().flatten() {
@@ -5124,103 +5382,217 @@ fn number_at(engine: &mut Engine, wb: &Workbook, sheet: usize, r: u32, c: u32) -
     }
 }
 
-/// Diagramme, die auf dem Blatt gespeichert sind (aus Import oder Anlage),
-/// aber nicht gerade im Diagrammfenster offen sind: als schreibgeschützte
-/// Vorschau anzeigen, damit man sieht, was in der Datei steht.
-fn stored_charts_html(st: &mut CalcState) -> String {
-    let open = st.chart.clone();
-    let sheet = st.wb.sheet_index();
-    let list: Vec<_> = st.wb.sheets[sheet]
-        .charts
-        .iter()
-        .filter(|c| !open.as_ref().map(|o| o.sheet == sheet && o.r0 == c.r0 + 1 && o.r1 == c.r1 + 1 && o.c0 == c.c0 + 1 && o.c1 == c.c1 + 1).unwrap_or(false))
-        .cloned()
-        .collect();
-    let mut out = String::new();
-    for (i, c) in list.iter().enumerate() {
-        st.chart = Some(ChartState { sheet, r0: c.r0 + 1, r1: c.r1 + 1, c0: c.c0 + 1, c1: c.c1 + 1, created: false });
-        let html = chart_html(st);
-        let html = html.replace("data-action=\"calc:chart-close\"", "data-action=\"calc:chart-noop\"");
-        // Neben einem offenen Diagramm nach links rücken, damit sich die
-        // Bedienelemente nicht überdecken.
-        let base_right = if open.is_some() { 18 + 490 } else { 18 };
-        out.push_str(&html.replace(
-            "class=\"calc-chart\"",
-            &format!("class=\"calc-chart calc-chart-stored\" style=\"right:{}px;bottom:{}px\"", base_right + i * 28, 74 + i * 28),
-        ));
+fn chart_edit_open(app: &mut App, id: u32) {
+    let sheet = app.calc.wb.sheet_index();
+    if app.calc.wb.sheets[sheet].charts.iter().any(|c| c.id == id) {
+        app.calc.chart = Some(ChartState { sheet, id });
+        render(app);
     }
-    st.chart = open;
-    out
 }
 
-/// Bar chart for the selected range (first column = labels, other columns = series).
-fn chart_html(st: &mut CalcState) -> String {
-    let Some(ch) = st.chart.clone() else { return String::new() };
-    if ch.sheet >= st.wb.sheets.len() {
-        return String::new();
+fn chart_delete(app: &mut App, id: u32) {
+    let sheet = app.calc.wb.sheet_index();
+    let before = app.calc.wb.sheets[sheet].charts.len();
+    app.calc.wb.sheets[sheet].charts.retain(|c| c.id != id);
+    if app.calc.wb.sheets[sheet].charts.len() != before {
+        if app.calc.chart.as_ref().map(|c| c.id == id).unwrap_or(false) {
+            app.calc.chart = None;
+        }
+        app.calc.saved_label = "Ungespeicherte Änderung".into();
+        autosave(app);
+        render(app);
+        dom::toast("Diagramm gelöscht.");
     }
+}
+
+const CHART_PALETTE: [&str; 6] = ["#2b579a", "#70ad47", "#ed7d31", "#ffc000", "#7030a0", "#5b9bd5"];
+
+/// Daten aus dem Diagrammbereich: (Kategorien, Serien mit Name und Werten).
+fn chart_data_on(st: &mut CalcState, sheet: usize, c: &Chart) -> (Vec<String>, Vec<(String, Vec<Option<f64>>)>) {
     let CalcState { wb, engine, .. } = st;
-    let sheet_name = wb.sheets[ch.sheet].name.clone();
+    let sheet = sheet.min(wb.sheets.len().saturating_sub(1));
+    let r0 = c.r0 + 1;
+    let r1 = c.r1.max(c.r0) + 1;
+    let c0 = c.c0 + 1;
+    let c1 = c.c1.max(c.c0) + 1;
+    let sheet_name = wb.sheets[sheet].name.clone();
     let mut cats: Vec<String> = Vec::new();
     let mut series: Vec<(String, Vec<Option<f64>>)> = Vec::new();
-    let single_row = ch.r0 == ch.r1;
-    if single_row {
+    if r0 == r1 {
         let mut vals = Vec::new();
-        for c in ch.c0..=ch.c1 {
-            cats.push(column_name(c));
-            vals.push(number_at(engine, wb, ch.sheet, ch.r0, c));
+        for col in c0..=c1 {
+            cats.push(column_name(col));
+            vals.push(number_at(engine, wb, sheet, r0, col));
         }
-        series.push((sheet_name.clone(), vals));
+        series.push((sheet_name, vals));
     } else {
-        for r in ch.r0..=ch.r1 {
-            let label = if ch.c1 > ch.c0 {
-                engine.display(wb, ch.sheet, r, ch.c0)
-            } else {
-                r.to_string()
-            };
+        for r in r0..=r1 {
+            let label = if c1 > c0 { engine.display(wb, sheet, r, c0) } else { r.to_string() };
             let label = if label.chars().count() > 12 { label.chars().take(11).collect::<String>() + "…" } else { label };
             cats.push(label);
         }
-        let first_val_col = if ch.c1 > ch.c0 { ch.c0 + 1 } else { ch.c0 };
-        for c in first_val_col..=ch.c1 {
+        let first_val_col = if c1 > c0 { c0 + 1 } else { c0 };
+        for col in first_val_col..=c1 {
             let mut vals = Vec::new();
-            for r in ch.r0..=ch.r1 {
-                vals.push(number_at(engine, wb, ch.sheet, r, c));
+            for r in r0..=r1 {
+                vals.push(number_at(engine, wb, sheet, r, col));
             }
-            series.push((column_name(c), vals));
+            series.push((column_name(col), vals));
         }
     }
-    let has_numbers = series.iter().any(|(_, v)| v.iter().any(|x| x.is_some()));
-    let body = if !has_numbers {
-        "<div class=\"calc-chart-empty\">Keine Zahlen im markierten Bereich gefunden. Das Diagramm nutzt die erste Spalte als Beschriftung und die weiteren Spalten als Werte.</div>".to_string()
+    (cats, series)
+}
+
+fn chart_legend_svg(items: &[(String, String)], w: f64, y: f64) -> String {
+    let mut total = 0.0;
+    for (label, _) in items {
+        total += 16.0 + label.chars().count() as f64 * 5.6;
+    }
+    let mut x = ((w - total) / 2.0).max(6.0);
+    let mut out = String::new();
+    for (label, color) in items {
+        out.push_str(&format!(
+            "<rect x=\"{x:.1}\" y=\"{:.1}\" width=\"9\" height=\"9\" rx=\"1\" fill=\"{color}\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9.5\" fill=\"#333\">{}</text>",
+            y - 8.0,
+            x + 12.0,
+            y,
+            dom::esc(label)
+        ));
+        x += 16.0 + label.chars().count() as f64 * 5.6;
+    }
+    out
+}
+
+fn chart_pie_svg(c: &Chart, cats: &[String], vals: &[Option<f64>]) -> String {
+    let w = 480.0f64;
+    let h = 260.0f64;
+    let has_title = !c.title.trim().is_empty();
+    let mt = if has_title { 28.0 } else { 10.0 };
+    let mb = 26.0 + if c.show_legend { 18.0 } else { 0.0 };
+    let vals: Vec<f64> = vals.iter().map(|v| v.unwrap_or(0.0).abs()).collect();
+    let total: f64 = vals.iter().sum();
+    if total <= 1e-9 {
+        return "<div class=\"calc-chart-empty\">Keine Zahlen im Datenbereich gefunden. Das Diagramm nutzt die erste Spalte als Beschriftung und die weiteren Spalten als Werte.</div>".to_string();
+    }
+    let cx = w / 2.0;
+    let cy = mt + (h - mt - mb) / 2.0;
+    let r = ((h - mt - mb).min(w * 0.6) / 2.0 * 0.88).max(20.0);
+    let mut svg = format!("<svg viewBox=\"0 0 {w} {h}\" width=\"100%\" height=\"100%\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Kreisdiagramm\">");
+    if has_title {
+        svg.push_str(&format!("<text x=\"{:.1}\" y=\"16\" font-size=\"12\" font-weight=\"600\" fill=\"#222\" text-anchor=\"middle\">{}</text>", w / 2.0, dom::esc(c.title.trim())));
+    }
+    let mut a0 = -std::f64::consts::FRAC_PI_2;
+    if vals.iter().filter(|v| **v > 1e-9).count() == 1 {
+        let i = vals.iter().position(|v| *v > 1e-9).unwrap_or(0);
+        svg.push_str(&format!("<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{}\"><title>{}: {}</title></circle>", CHART_PALETTE[i % 6], dom::esc(cats.get(i).map(|s| s.as_str()).unwrap_or("")), strudel_core::calc::format_number(vals[i], NumberFormat::General)));
     } else {
-        let w = 440.0f64;
-        let h = 236.0f64;
-        let (ml, mr, mt, mb) = (40.0f64, 12.0f64, 14.0f64, 44.0f64);
-        let pw = w - ml - mr;
-        let ph = h - mt - mb;
-        let max_v = series.iter().flat_map(|(_, v)| v.iter().filter_map(|x| *x)).fold(0.0f64, f64::max).max(1e-9);
-        let min_v = series.iter().flat_map(|(_, v)| v.iter().filter_map(|x| *x)).fold(0.0f64, f64::min).min(0.0);
-        let span = (max_v - min_v).max(1e-9);
-        let zero_y = mt + ph * (max_v / span);
-        let palette = ["#2b579a", "#70ad47", "#ed7d31", "#ffc000", "#7030a0", "#5b9bd5"];
-        let n = cats.len().max(1);
-        let group_w = pw / n as f64;
-        let ns = series.len().max(1);
-        let bar_w = (group_w * 0.7 / ns as f64).max(2.0);
-        let mut svg = format!("<svg viewBox=\"0 0 {w} {h}\" width=\"100%\" height=\"236\" role=\"img\" aria-label=\"Säulendiagramm\">");
-        // grid lines
-        for i in 0..=4 {
-            let v = min_v + span * i as f64 / 4.0;
-            let y = mt + ph - ph * (i as f64 / 4.0);
+        for (i, v) in vals.iter().enumerate() {
+            if *v <= 1e-9 {
+                continue;
+            }
+            let frac = v / total;
+            let a1 = a0 + frac * std::f64::consts::TAU;
+            let x0 = cx + r * a0.cos();
+            let y0 = cy + r * a0.sin();
+            let x1 = cx + r * a1.cos();
+            let y1 = cy + r * a1.sin();
+            let large = if frac > 0.5 { 1 } else { 0 };
+            let color = CHART_PALETTE[i % 6];
             svg.push_str(&format!(
-                "<line x1=\"{ml}\" y1=\"{y:.1}\" x2=\"{:.1}\" y2=\"{y:.1}\" stroke=\"#e3e3e3\" stroke-width=\"1\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#666\" text-anchor=\"end\">{}</text>",
-                w - mr,
-                ml - 5.0,
-                y + 3.0,
-                strudel_core::calc::format_number(v, if span < 10.0 { NumberFormat::Decimal2 } else { NumberFormat::General })
+                "<path d=\"M {cx:.1} {cy:.1} L {x0:.1} {y0:.1} A {r:.1} {r:.1} 0 {large} 1 {x1:.1} {y1:.1} Z\" fill=\"{color}\" stroke=\"#fff\" stroke-width=\"1\"><title>{}: {} ({:.0} %)</title></path>",
+                dom::esc(cats.get(i).map(|s| s.as_str()).unwrap_or("")),
+                strudel_core::calc::format_number(*v, NumberFormat::General),
+                frac * 100.0
             ));
+            if c.show_labels && frac >= 0.05 {
+                let am = (a0 + a1) / 2.0;
+                let lx = cx + r * 0.62 * am.cos();
+                let ly = cy + r * 0.62 * am.sin();
+                svg.push_str(&format!("<text x=\"{lx:.1}\" y=\"{ly:.1}\" font-size=\"9\" fill=\"#fff\" font-weight=\"600\" text-anchor=\"middle\" dominant-baseline=\"middle\">{:.0} %</text>", frac * 100.0));
+            }
+            a0 = a1;
         }
+    }
+    if c.show_legend {
+        let items: Vec<(String, String)> = cats.iter().enumerate().map(|(i, cat)| (cat.clone(), CHART_PALETTE[i % 6].to_string())).collect();
+        svg.push_str(&chart_legend_svg(&items, w, h - 8.0));
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+/// Zeichnet das Diagramm (Säulen, Linien oder Kreis) als SVG aus dem aktuellen Bereich.
+fn chart_svg_on(st: &mut CalcState, sheet: usize, c: &Chart) -> String {
+    let (cats, series) = chart_data_on(st, sheet, c);
+    let has_numbers = series.iter().any(|(_, v)| v.iter().any(|x| x.is_some()));
+    if !has_numbers {
+        return "<div class=\"calc-chart-empty\">Keine Zahlen im Datenbereich gefunden. Das Diagramm nutzt die erste Spalte als Beschriftung und die weiteren Spalten als Werte.</div>".to_string();
+    }
+    let kind = match c.kind.as_str() {
+        "line" => "line",
+        "pie" => "pie",
+        _ => "bar",
+    };
+    if kind == "pie" {
+        return chart_pie_svg(c, &cats, &series[0].1);
+    }
+    let w = 480.0f64;
+    let h = 260.0f64;
+    let has_title = !c.title.trim().is_empty();
+    let has_xt = !c.x_title.trim().is_empty();
+    let has_yt = !c.y_title.trim().is_empty();
+    let mt = if has_title { 28.0 } else { 12.0 };
+    let mb = 28.0 + if has_xt { 14.0 } else { 0.0 } + if c.show_legend { 18.0 } else { 0.0 };
+    let ml = 42.0 + if has_yt { 14.0 } else { 0.0 };
+    let mr = 12.0;
+    let pw = w - ml - mr;
+    let ph = h - mt - mb;
+    let max_v = series.iter().flat_map(|(_, v)| v.iter().filter_map(|x| *x)).fold(0.0f64, f64::max).max(1e-9);
+    let min_v = series.iter().flat_map(|(_, v)| v.iter().filter_map(|x| *x)).fold(0.0f64, f64::min).min(0.0);
+    let span = (max_v - min_v).max(1e-9);
+    let zero_y = mt + ph * (max_v / span);
+    let n = cats.len().max(1);
+    let group_w = pw / n as f64;
+    let ns = series.len().max(1);
+    let label = if kind == "line" { "Liniendiagramm" } else { "Säulendiagramm" };
+    let mut svg = format!("<svg viewBox=\"0 0 {w} {h}\" width=\"100%\" height=\"100%\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"{label}\">");
+    if has_title {
+        svg.push_str(&format!("<text x=\"{:.1}\" y=\"16\" font-size=\"12\" font-weight=\"600\" fill=\"#222\" text-anchor=\"middle\">{}</text>", w / 2.0, dom::esc(c.title.trim())));
+    }
+    for i in 0..=4 {
+        let v = min_v + span * i as f64 / 4.0;
+        let y = mt + ph - ph * (i as f64 / 4.0);
+        svg.push_str(&format!(
+            "<line x1=\"{ml:.1}\" y1=\"{y:.1}\" x2=\"{:.1}\" y2=\"{y:.1}\" stroke=\"#e3e3e3\" stroke-width=\"1\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#666\" text-anchor=\"end\">{}</text>",
+            w - mr,
+            ml - 5.0,
+            y + 3.0,
+            strudel_core::calc::format_number(v, if span < 10.0 { NumberFormat::Decimal2 } else { NumberFormat::General })
+        ));
+    }
+    if kind == "line" {
+        for (si, (_, vals)) in series.iter().enumerate() {
+            let color = CHART_PALETTE[si % CHART_PALETTE.len()];
+            let mut pts: Vec<(f64, f64, f64)> = Vec::new();
+            for (ci, v) in vals.iter().enumerate() {
+                let Some(v) = v else { continue };
+                let x = ml + group_w * (ci as f64 + 0.5);
+                let y = mt + ph * (max_v - v) / span;
+                pts.push((x, y, *v));
+            }
+            if pts.len() >= 2 {
+                let poly: String = pts.iter().map(|(x, y, _)| format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");
+                svg.push_str(&format!("<polyline fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" points=\"{poly}\"/>"));
+            }
+            for (x, y, v) in &pts {
+                svg.push_str(&format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2.6\" fill=\"#fff\" stroke=\"{color}\" stroke-width=\"1.8\"><title>{}</title></circle>", strudel_core::calc::format_number(*v, NumberFormat::General)));
+                if c.show_labels {
+                    svg.push_str(&format!("<text x=\"{x:.1}\" y=\"{:.1}\" font-size=\"8.5\" fill=\"#333\" text-anchor=\"middle\">{}</text>", y - 6.0, strudel_core::calc::format_number(*v, NumberFormat::General)));
+                }
+            }
+        }
+    } else {
+        let bar_w = (group_w * 0.7 / ns as f64).max(2.0);
         for (ci, cat) in cats.iter().enumerate() {
             let gx = ml + group_w * ci as f64 + group_w * 0.15;
             for (si, (_, vals)) in series.iter().enumerate() {
@@ -5229,43 +5601,135 @@ fn chart_html(st: &mut CalcState) -> String {
                 let y0 = y_v.min(zero_y);
                 let bh = (y_v - zero_y).abs().max(1.0);
                 let x = gx + bar_w * si as f64;
-                let color = palette[si % palette.len()];
+                let color = CHART_PALETTE[si % CHART_PALETTE.len()];
                 svg.push_str(&format!(
                     "<rect x=\"{x:.1}\" y=\"{y0:.1}\" width=\"{bar_w:.1}\" height=\"{bh:.1}\" fill=\"{color}\" rx=\"1\"><title>{}: {}</title></rect>",
                     dom::esc(cat),
                     strudel_core::calc::format_number(*v, NumberFormat::General)
                 ));
+                if c.show_labels {
+                    svg.push_str(&format!(
+                        "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"8.5\" fill=\"#333\" text-anchor=\"middle\">{}</text>",
+                        x + bar_w / 2.0,
+                        if *v >= 0.0 { y_v - 3.0 } else { y_v + bh + 9.0 },
+                        strudel_core::calc::format_number(*v, NumberFormat::General)
+                    ));
+                }
             }
             let every = if n > 14 { (n / 10).max(1) } else { 1 };
             if ci % every == 0 {
                 svg.push_str(&format!(
                     "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#444\" text-anchor=\"middle\">{}</text>",
                     ml + group_w * (ci as f64 + 0.5),
-                    h - mb + 13.0,
+                    mt + ph + 13.0,
                     dom::esc(cat)
                 ));
             }
         }
         if min_v < 0.0 {
-            svg.push_str(&format!("<line x1=\"{ml}\" y1=\"{zero_y:.1}\" x2=\"{:.1}\" y2=\"{zero_y:.1}\" stroke=\"#999\" stroke-width=\"1\"/>", w - mr));
+            svg.push_str(&format!("<line x1=\"{ml:.1}\" y1=\"{zero_y:.1}\" x2=\"{:.1}\" y2=\"{zero_y:.1}\" stroke=\"#999\" stroke-width=\"1\"/>", w - mr));
         }
-        svg.push_str("</svg>");
-        let mut legend = String::new();
-        for (si, (name, _)) in series.iter().enumerate() {
-            legend.push_str(&format!(
-                "<span class=\"calc-chart-leg\"><i style=\"background:{}\"></i>{}</span>",
-                palette[si % palette.len()],
-                dom::esc(name)
-            ));
-        }
-        format!("{svg}<div class=\"calc-chart-legend\">{legend}</div>")
-    };
+    }
+    if has_xt {
+        svg.push_str(&format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" fill=\"#333\" text-anchor=\"middle\">{}</text>",
+            ml + pw / 2.0,
+            mt + ph + 27.0,
+            dom::esc(c.x_title.trim())
+        ));
+    }
+    if has_yt {
+        let cy = mt + ph / 2.0;
+        svg.push_str(&format!(
+            "<text x=\"12\" y=\"{cy:.1}\" font-size=\"10\" fill=\"#333\" text-anchor=\"middle\" transform=\"rotate(-90 12 {cy:.1})\">{}</text>",
+            dom::esc(c.y_title.trim())
+        ));
+    }
+    if c.show_legend {
+        let items: Vec<(String, String)> = series.iter().enumerate().map(|(i, (name, _))| (name.clone(), CHART_PALETTE[i % CHART_PALETTE.len()].to_string())).collect();
+        svg.push_str(&chart_legend_svg(&items, w, h - 8.0));
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+fn chart_data(st: &mut CalcState, c: &Chart) -> (Vec<String>, Vec<(String, Vec<Option<f64>>)>) {
+    let sheet = st.wb.sheet_index();
+    chart_data_on(st, sheet, c)
+}
+
+fn chart_svg(st: &mut CalcState, c: &Chart) -> String {
+    let sheet = st.wb.sheet_index();
+    chart_svg_on(st, sheet, c)
+}
+
+/// Ein Diagramm als verschiebbares Feld über den Zellen (im Blattinhalt, scrollt mit).
+fn chart_box_html(st: &mut CalcState, c: &Chart) -> String {
+    let body = chart_svg(st, c);
+    let klabel = strudel_core::calc::CHART_KINDS.iter().find(|(id, _)| *id == c.kind).map(|(_, l)| *l).unwrap_or("Säulen");
+    let title = if c.title.trim().is_empty() { format!("Diagramm · {klabel}") } else { c.title.trim().to_string() };
+    let selected = st.chart.as_ref().map(|s| s.id == c.id).unwrap_or(false);
     format!(
-        "<div class=\"calc-chart\" id=\"calc-chart\"><div class=\"calc-chart-head\"><b>Diagramm · {sheet}</b><span>Bereich {a}:{b}</span><button class=\"calc-chart-close\" data-action=\"calc:chart-close\" title=\"Diagramm schließen\">×</button></div><div class=\"calc-chart-body\">{body}</div></div>",
-        sheet = dom::esc(&sheet_name),
-        a = address(ch.r0, ch.c0),
-        b = address(ch.r1, ch.c1),
+        "<div class=\"calc-chart-box{sel}\" data-chart=\"{id}\" style=\"left:{x:.1}px;top:{y:.1}px;width:{w:.1}px;height:{h:.1}px;\" title=\"Doppelklick: bearbeiten · ziehen: verschieben\"><div class=\"calc-chart-head\"><span class=\"calc-chart-ttl\">{title}</span><span class=\"calc-chart-kind\">{klabel}</span><button class=\"calc-chart-edit\" data-action=\"calc:chart-edit:{id}\" title=\"Diagramm bearbeiten\">Bearbeiten</button><button class=\"calc-chart-del\" data-action=\"calc:chart-del:{id}\" title=\"Diagramm löschen\">×</button></div><div class=\"calc-chart-body\">{body}</div><div class=\"calc-chart-resize\" title=\"Ziehen: Größe ändern\"></div></div>",
+        sel = if selected { " selected" } else { "" },
+        id = c.id,
+        x = c.x,
+        y = c.y,
+        w = c.w.max(180.0),
+        h = c.h.max(130.0),
+        title = dom::esc(&title),
+        klabel = klabel,
         body = body,
+    )
+}
+
+/// Alle Diagramme des aktiven Blatts, gezeichnet im Blattinhalt über den Zellen.
+fn charts_html(st: &mut CalcState) -> String {
+    let sheet = st.wb.sheet_index();
+    let charts = st.wb.sheets[sheet].charts.clone();
+    let mut out = String::new();
+    for c in &charts {
+        out.push_str(&chart_box_html(st, c));
+    }
+    out
+}
+
+/// Bearbeitungsfenster „Diagramm bearbeiten“ (schwebt über dem Blatt, damit
+/// Zellen weiter markiert werden können).
+fn chart_panel_html(st: &CalcState) -> String {
+    let Some(open) = &st.chart else { return String::new() };
+    let Some(c) = st.wb.sheets.get(open.sheet).and_then(|s| s.charts.iter().find(|c| c.id == open.id)) else { return String::new() };
+    let mut kind_opts = String::new();
+    for (id, label) in strudel_core::calc::CHART_KINDS {
+        kind_opts.push_str(&format!("<option value=\"{id}\"{}>{label}</option>", if c.kind == *id { " selected" } else { "" }));
+    }
+    let yn = |v: bool| -> String {
+        if v {
+            "<option value=\"1\" selected>Ja</option><option value=\"0\">Nein</option>".to_string()
+        } else {
+            "<option value=\"1\">Ja</option><option value=\"0\" selected>Nein</option>".to_string()
+        }
+    };
+    let range = format!("{}:{}", address(c.r0 + 1, c.c0 + 1), address(c.r1 + 1, c.c1 + 1));
+    format!(
+        r##"<div class="calc-chart-panel" id="calc-chart-panel">
+  <div class="calc-cp-head"><b>Diagramm bearbeiten</b><button class="calc-chart-close" data-action="calc:chart-close" title="Fenster schließen">×</button></div>
+  <div class="calc-cp-row"><label for="calc-chart-kind">Diagrammart</label><select id="calc-chart-kind" class="rsel" data-field="calc-chart:kind">{kind_opts}</select></div>
+  <div class="calc-cp-row"><label for="calc-chart-range">Datenbereich</label><div class="calc-cp-inline"><input id="calc-chart-range" class="calc-cp-in" data-field="calc-chart:range" value="{range}" placeholder="z. B. A1:B5" spellcheck="false" autocomplete="off"><button class="btn calc-cp-btn" data-action="calc:chart-use-sel" title="Markierte Zellen als Datenbereich übernehmen">Aktuelle Markierung</button></div></div>
+  <div class="calc-cp-row"><label for="calc-chart-title">Titel</label><input id="calc-chart-title" class="calc-cp-in" data-field="calc-chart:title" value="{title}" placeholder="Diagrammtitel" spellcheck="false" autocomplete="off"></div>
+  <div class="calc-cp-row"><label for="calc-chart-xtitle">X-Achse</label><input id="calc-chart-xtitle" class="calc-cp-in" data-field="calc-chart:xtitle" value="{xt}" placeholder="Beschriftung der X-Achse" spellcheck="false" autocomplete="off"></div>
+  <div class="calc-cp-row"><label for="calc-chart-ytitle">Y-Achse</label><input id="calc-chart-ytitle" class="calc-cp-in" data-field="calc-chart:ytitle" value="{yt}" placeholder="Beschriftung der Y-Achse" spellcheck="false" autocomplete="off"></div>
+  <div class="calc-cp-row calc-cp-two"><label>Legende <select class="rsel" data-field="calc-chart:legend">{legend}</select></label><label>Datenbeschriftungen <select class="rsel" data-field="calc-chart:labels">{labels}</select></label></div>
+  <div class="calc-cp-hint">Bereich eintippen (z. B. A1:B5) oder Zellen markieren und „Aktuelle Markierung“ klicken. Doppelklick auf das Diagramm öffnet dieses Fenster; am Diagramm ziehen verschiebt es, die Ecke unten rechts ändert die Größe.</div>
+  <div class="calc-cp-actions"><button class="btn" data-action="calc:chart-del" title="Diagramm vom Blatt entfernen">Löschen</button><button class="btn primary" data-action="calc:chart-close">Fertig</button></div>
+</div>"##,
+        kind_opts = kind_opts,
+        range = dom::esc(&range),
+        title = dom::esc(c.title.trim()),
+        xt = dom::esc(c.x_title.trim()),
+        yt = dom::esc(c.y_title.trim()),
+        legend = yn(c.show_legend),
+        labels = yn(c.show_labels),
     )
 }
 
@@ -5356,6 +5820,20 @@ pub fn print_pages(st: &mut CalcState) -> String {
                 }
                 b = Some((r0, r1, c0, c1));
             }
+            if !sh.charts.is_empty() {
+                let (mut r0, mut r1, mut c0, mut c1) = b.unwrap_or((1, 1, 1, 1));
+                for c in &sh.charts {
+                    let cw = c.w.max(180.0) as f64;
+                    let ch = c.h.max(130.0) as f64;
+                    let (sr, sc) = sheet_cell_at(sh, c.y as f64 + ch, c.x as f64 + cw);
+                    let (tr, tc) = sheet_cell_at(sh, c.y as f64, c.x as f64);
+                    r0 = r0.min(tr);
+                    c0 = c0.min(tc);
+                    r1 = r1.max(sr);
+                    c1 = c1.max(sc);
+                }
+                b = Some((r0, r1, c0, c1));
+            }
             (sh.name.clone(), b)
         })
         .collect();
@@ -5397,6 +5875,14 @@ pub fn print_pages(st: &mut CalcState) -> String {
         }
     }
     let total = pages.len().max(1);
+    // Diagramme einmal je Blatt als SVG vorbereiten (das aktive Blatt kann ein anderes sein).
+    let n_sheets = st.wb.sheets.len();
+    let chart_svgs: Vec<Vec<(u32, String)>> = (0..n_sheets)
+        .map(|si| {
+            let charts = st.wb.sheets[si].charts.clone();
+            charts.iter().map(|c| (c.id, chart_svg_on(st, si, c))).collect()
+        })
+        .collect();
     let CalcState { wb, engine, .. } = st;
     let title = dom::esc(&wb.name);
     let mut html = String::new();
@@ -5473,7 +5959,7 @@ pub fn print_pages(st: &mut CalcState) -> String {
         // Blattkoordinaten die Zeilen r0..=r1 und Spalten c0..=c1 ab; eine Form
         // gehört zu der Seite, auf der ihr Mittelpunkt liegt. Gezeichnet wird
         // sie relativ zum Seitenanfang, skaliert wie die Tabelle (x = 0,78, y = 0,75).
-        if !sh.shapes.is_empty() {
+        if !sh.shapes.is_empty() || !sh.charts.is_empty() {
             let px0 = sheet_offset(sh, c0, true);
             let py0 = sheet_offset(sh, r0, false);
             let mut px1 = px0;
@@ -5484,6 +5970,17 @@ pub fn print_pages(st: &mut CalcState) -> String {
             for r in r0..=r1 {
                 py1 += sh.row_height(r) as f64;
             }
+            // Die Drucktabelle streckt ihre Spalten auf die Inhaltsbreite (794 - 88 = 706 px),
+            // und jede Zeile ist 22 px hoch. Formen und Diagramme werden mit denselben
+            // Faktoren umgerechnet, damit sie auf den richtigen Zellen liegen.
+            let mut col_w_sum = 30.0f64;
+            for c in c0..=c1 {
+                col_w_sum += (sh.column_width(c) as f64 * 0.78).clamp(56.0, 150.0);
+            }
+            let col_scale = 706.0 / col_w_sum;
+            let row_scale = 22.0 / strudel_core::calc::DEFAULT_ROW_HEIGHT as f64;
+            let table_left = 44.0f64;
+            let row1_top = 95.0f64;
             let mut shapes_html = String::new();
             for s in &sh.shapes {
                 // Eine Form erscheint auf jeder Seite, die sie berührt
@@ -5495,10 +5992,10 @@ pub fn print_pages(st: &mut CalcState) -> String {
                 if sx1 <= px0 || sx0 >= px1 || sy1 <= py0 || sy0 >= py1 {
                     continue;
                 }
-                let left = 16.0 + (s.x as f64 - px0) * 0.78;
-                let top = 52.0 + (s.y as f64 - py0) * 0.75;
-                let w = (s.w.max(8.0) as f64) * 0.78;
-                let h = (s.h.max(8.0) as f64) * 0.75;
+                let left = table_left + (30.0 + (s.x as f64 - px0) * 0.78) * col_scale;
+                let top = row1_top + (s.y as f64 - py0) * row_scale;
+                let w = (s.w.max(8.0) as f64) * 0.78 * col_scale;
+                let h = (s.h.max(8.0) as f64) * row_scale;
                 let scaled = Shape { id: s.id, kind: s.kind.clone(), x: 0.0, y: 0.0, w: w as f32, h: h as f32, fill: s.fill.clone(), line: s.line.clone() };
                 shapes_html.push_str(&format!(
                     "<div class=\"pr-shape\" style=\"left:{left:.1}px;top:{top:.1}px;width:{w:.1}px;height:{h:.1}px\">{}</div>",
@@ -5511,7 +6008,429 @@ pub fn print_pages(st: &mut CalcState) -> String {
                 html.push_str("</div>");
             }
         }
+        // Diagramme: wie Formen auf der Seite, auf der sie liegen, relativ zum
+        // Seitenanfang skaliert (x = 0,78, y = 0,75).
+        if !sh.charts.is_empty() {
+            let px0 = sheet_offset(sh, c0, true);
+            let py0 = sheet_offset(sh, r0, false);
+            let mut px1 = px0;
+            for c in c0..=c1 {
+                px1 += sh.column_width(c) as f64;
+            }
+            let mut py1 = py0;
+            for r in r0..=r1 {
+                py1 += sh.row_height(r) as f64;
+            }
+            let mut col_w_sum = 30.0f64;
+            for c in c0..=c1 {
+                col_w_sum += (sh.column_width(c) as f64 * 0.78).clamp(56.0, 150.0);
+            }
+            let col_scale = 706.0 / col_w_sum;
+            let row_scale = 22.0 / strudel_core::calc::DEFAULT_ROW_HEIGHT as f64;
+            let table_left = 44.0f64;
+            let row1_top = 95.0f64;
+            let mut charts_html = String::new();
+            for c in &sh.charts {
+                let cw = c.w.max(180.0) as f64;
+                let ch = c.h.max(130.0) as f64;
+                let sx0 = c.x as f64;
+                let sy0 = c.y as f64;
+                let sx1 = sx0 + cw;
+                let sy1 = sy0 + ch;
+                if sx1 <= px0 || sx0 >= px1 || sy1 <= py0 || sy0 >= py1 {
+                    continue;
+                }
+                let Some(svg) = chart_svgs.get(si).and_then(|v| v.iter().find(|(id, _)| *id == c.id)).map(|(_, s)| s) else {
+                    continue;
+                };
+                let left = table_left + (30.0 + (sx0 - px0) * 0.78) * col_scale;
+                let top = row1_top + (sy0 - py0) * row_scale;
+                let w = cw * 0.78 * col_scale;
+                let h = ch * row_scale;
+                charts_html.push_str(&format!(
+                    "<div class=\"pr-shape pr-chart\" style=\"left:{left:.1}px;top:{top:.1}px;width:{w:.1}px;height:{h:.1}px;\">{svg}</div>"
+                ));
+            }
+            if !charts_html.is_empty() {
+                html.push_str("<div class=\"pr-shapes\">");
+                html.push_str(&charts_html);
+                html.push_str("</div>");
+            }
+        }
         html.push_str(&format!("<div class=\"pr-foot\"><span>{sheet}</span><span>Seite {} von {}</span></div></div>", pi + 1, total, sheet = dom::esc(&sh.name)));
     }
     html
+}
+
+// ---------------------------------------------------------------------------
+// Pivot-Tabelle: Dialog, Auswertung in neuem Blatt „Pivot“, Aktualisieren
+// ---------------------------------------------------------------------------
+
+/// Liest „A1:C7“ (oder „A1“) als Bereich; Blatt-Präfix vor „!“ wird ignoriert.
+fn pivot_parse_range(text: &str) -> Option<(u32, u32, u32, u32)> {
+    let t = text.trim().trim_start_matches('=');
+    let t = t.rsplit('!').next().unwrap_or(t);
+    let parts: Vec<&str> = t.split(':').collect();
+    match parts.len() {
+        1 => {
+            let (r, c) = parse_address(parts[0].trim())?;
+            Some((r, c, r, c))
+        }
+        2 => {
+            let (r0, c0) = parse_address(parts[0].trim())?;
+            let (r1, c1) = parse_address(parts[1].trim())?;
+            Some((r0.min(r1), c0.min(c1), r0.max(r1), c1.max(c1)))
+        }
+        _ => None,
+    }
+}
+
+/// Sucht den zusammenhängenden belegten Block um eine Zelle (für die Vorauswahl).
+fn pivot_auto_block(st: &CalcState, r: u32, c: u32) -> (u32, u32, u32, u32) {
+    let sh = &st.wb.sheets[st.wb.sheet_index()];
+    let filled = |rr: u32, cc: u32| rr >= 1 && cc >= 1 && rr <= MAX_ROWS && cc <= MAX_COLS && !sh.input(rr, cc).trim().is_empty();
+    if !filled(r, c) {
+        return (r, r, c, c);
+    }
+    let mut top = r;
+    while top > 1 && filled(top - 1, c) {
+        top -= 1;
+    }
+    let mut left = c;
+    while left > 1 && filled(top, left - 1) {
+        left -= 1;
+    }
+    let mut right = left;
+    while right < MAX_COLS && filled(top, right + 1) {
+        right += 1;
+    }
+    let mut bottom = top;
+    while bottom < MAX_ROWS && filled(bottom + 1, left) {
+        bottom += 1;
+    }
+    (top, left, bottom, right)
+}
+
+/// Aktualisiert die Feldnamen aus der Kopfzeile und gibt den Bereich zurück.
+fn pivot_range_sync(st: &mut CalcState) -> Option<(u32, u32, u32, u32)> {
+    let sheet = st.wb.sheet_index();
+    let rect = pivot_parse_range(&st.pivot_range)?;
+    let (r0, c0, r1, c1) = rect;
+    st.engine.invalidate();
+    let hs = pivot_headers(&mut st.engine, &st.wb, sheet, r0, c0, r1, c1);
+    st.pivot_fields = hs;
+    Some(rect)
+}
+
+/// Setzt die Felder neu (keep = true: gültige Auswahl behalten).
+fn pivot_set_defaults(st: &mut CalcState, keep: bool) {
+    let hs = st.pivot_fields.clone();
+    let has = |n: &str| hs.iter().any(|h| h == n);
+    if !keep || st.pivot_row.is_empty() || !has(&st.pivot_row) {
+        st.pivot_row = hs.first().cloned().unwrap_or_default();
+    }
+    let default_col = if hs.len() >= 3 { hs[1].clone() } else { String::new() };
+    if !keep || (!st.pivot_col.is_empty() && !has(&st.pivot_col)) {
+        st.pivot_col = default_col;
+    }
+    if !keep || st.pivot_val.is_empty() || !has(&st.pivot_val) || (st.pivot_val == st.pivot_col && hs.len() >= 2) {
+        st.pivot_val = if hs.len() >= 2 { hs[hs.len() - 1].clone() } else { hs.first().cloned().unwrap_or_default() };
+    }
+    if st.pivot_val == st.pivot_col && !st.pivot_col.is_empty() {
+        st.pivot_col.clear();
+    }
+    if !PIVOT_AGGS.iter().any(|(id, _)| *id == st.pivot_agg) {
+        st.pivot_agg = "sum".to_string();
+    }
+}
+
+fn pivot_refresh_fields(app: &mut App, keep: bool) {
+    let _ = pivot_range_sync(&mut app.calc);
+    pivot_set_defaults(&mut app.calc, keep);
+}
+
+fn pivot_field_options(fields: &[String], selected: &str, empty_label: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(lbl) = empty_label {
+        out.push_str(&format!("<option value=\"\"{}>{}</option>", if selected.is_empty() { " selected" } else { "" }, lbl));
+    }
+    for f in fields {
+        out.push_str(&format!("<option value=\"{}\"{}>{}</option>", dom::esc(f), if f == selected { " selected" } else { "" }, dom::esc(f)));
+    }
+    out
+}
+
+/// Öffnet den Dialog „Pivot-Tabelle“ (Register „Daten“).
+pub fn pivot_open_dialog(app: &mut App) {
+    if app.calc.editing.is_some() {
+        on_editor_blur(app);
+    }
+    app.calc.cf_open = false;
+    app.calc.tc_open = false;
+    app.calc.pivot_open = true;
+    // Auf einem Pivot-Blatt: auf die Quelle wechseln und deren Bereich vorschlagen.
+    let active = app.calc.wb.sheet_index();
+    if let Some(p) = app.calc.wb.sheets[active].pivot.clone() {
+        if let Some(si) = app.calc.wb.sheets.iter().position(|s| s.name == p.source_sheet) {
+            app.calc.wb.active = si;
+            app.calc.anchor = (p.r0.max(1), p.c0.max(1));
+            app.calc.sel = (p.r1.max(p.r0).min(MAX_ROWS), p.c1.max(p.c0).min(MAX_COLS));
+            app.calc.chart = None;
+        }
+    }
+    let (r0, r1, c0, c1) = range_sorted(&app.calc);
+    let (tr0, tc0, tr1, tc1) = if r0 == r1 && c0 == c1 { pivot_auto_block(&app.calc, r0, c0) } else { (r0, c0, r1, c1) };
+    app.calc.pivot_range = if tr0 == tr1 && tc0 == tc1 {
+        address(tr0, tc0)
+    } else {
+        format!("{}:{}", address(tr0, tc0), address(tr1, tc1))
+    };
+    app.calc.pivot_agg = "sum".to_string();
+    pivot_refresh_fields(app, false);
+    render_pivot_ui(app);
+}
+
+fn pivot_dialog_html(app: &App) -> String {
+    let st = &app.calc;
+    let sheet = st.wb.sheets[st.wb.sheet_index()].name.clone();
+    let fields = &st.pivot_fields;
+    let has = fields.len() >= 2 && pivot_parse_range(&st.pivot_range).is_some();
+    let dis = if has { "" } else { " disabled" };
+    let row_opts = pivot_field_options(fields, &st.pivot_row, None);
+    let col_opts = pivot_field_options(fields, &st.pivot_col, Some("(kein Spaltenfeld)"));
+    let val_opts = pivot_field_options(fields, &st.pivot_val, None);
+    let agg_opts: String = PIVOT_AGGS
+        .iter()
+        .map(|(id, label)| format!("<option value=\"{}\"{}>{}</option>", id, if *id == st.pivot_agg { " selected" } else { "" }, label))
+        .collect();
+    let head = if has {
+        format!("Kopfzeile erkannt: <b>{}</b>", dom::esc(&fields.join(" · ")))
+    } else {
+        "Bitte einen gültigen Bereich mit Kopfzeile und mindestens einer Datenzeile eingeben (z. B. A1:C7).".to_string()
+    };
+    format!(
+        r##"<div class="modal-backdrop">
+  <div id="pv-dialog" class="modal pv-dialog" data-action="modal:noop" role="dialog" aria-label="Pivot-Tabelle">
+    <h3>Pivot-Tabelle</h3>
+    <p class="cf-sub">Blatt „{sheet}“. Die erste Zeile des Bereichs ist die Kopfzeile, die Felder darunter werden ausgewertet. Das Ergebnis kommt als Werte auf ein eigenes Blatt „Pivot“.</p>
+    <div class="pv-grid">
+      <label for="pv-range">Quelldaten (Bereich)</label>
+      <input id="pv-range" class="pv-input" type="text" data-field="calc-pivot:range" value="{range}" placeholder="z. B. A1:C7" spellcheck="false" autocomplete="off">
+      <label for="pv-row">Zeilen (Beschriftung)</label>
+      <select id="pv-row" class="modal-select" data-field="calc-pivot:row"{dis}>{row_opts}</select>
+      <label for="pv-col">Spalten (optional)</label>
+      <select id="pv-col" class="modal-select" data-field="calc-pivot:col"{dis}>{col_opts}</select>
+      <label for="pv-val">Werte</label>
+      <select id="pv-val" class="modal-select" data-field="calc-pivot:val"{dis}>{val_opts}</select>
+      <label for="pv-agg">Rechenart</label>
+      <select id="pv-agg" class="modal-select" data-field="calc-pivot:agg"{dis}>{agg_opts}</select>
+    </div>
+    <p class="pv-head">{head}</p>
+    <div class="cf-actions"><button class="btn primary keep-focus" data-action="calc:pivot:ok">Pivot-Tabelle erstellen</button><button class="btn keep-focus" data-action="calc:pivot:cancel">Abbrechen</button></div>
+  </div>
+</div>"##,
+        sheet = dom::esc(&sheet),
+        range = dom::esc(&st.pivot_range),
+        dis = dis,
+        row_opts = row_opts,
+        col_opts = col_opts,
+        val_opts = val_opts,
+        agg_opts = agg_opts,
+        head = head,
+    )
+}
+
+/// Zeichnet den Dialog „Pivot-Tabelle“ in `#modal-root` (leert ihn, wenn zu).
+pub fn render_pivot_ui(app: &App) {
+    if app.calc.pivot_open {
+        dom::set_html("modal-root", &pivot_dialog_html(app));
+    } else if !app.calc.cf_open && !app.calc.tc_open {
+        dom::set_html("modal-root", "");
+    }
+}
+
+fn pivot_action(app: &mut App, sub: &str) {
+    match sub {
+        "ok" => pivot_apply(app),
+        "cancel" | "close" => {
+            app.calc.pivot_open = false;
+            render_pivot_ui(app);
+        }
+        _ => {}
+    }
+}
+
+fn pivot_find_or_create_sheet(wb: &mut Workbook, src_idx: usize) -> (usize, bool) {
+    if let Some(i) = wb.sheets.iter().enumerate().position(|(i, s)| i != src_idx && s.name == "Pivot" && (s.pivot.is_some() || s.cells.is_empty())) {
+        return (i, true);
+    }
+    let mut name = "Pivot".to_string();
+    let mut n = 2;
+    while wb.sheets.iter().any(|s| s.name == name) {
+        name = format!("Pivot {n}");
+        n += 1;
+    }
+    wb.sheets.push(Sheet::new(&name));
+    (wb.sheets.len() - 1, false)
+}
+
+/// Zahl mit Einzahl/Mehrzahl für Hinweistexte (z. B. „1 Datensatz“, „5 Datensätze“).
+fn pivot_count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+fn pivot_apply(app: &mut App) {
+    let Some((r0, c0, r1, c1)) = pivot_parse_range(&app.calc.pivot_range) else {
+        dom::toast("Ungültiger Bereich. Beispiel: A1:C7");
+        return;
+    };
+    if r1 <= r0 || c1 < c0 {
+        dom::toast("Der Bereich braucht eine Kopfzeile und mindestens eine Datenzeile.");
+        return;
+    }
+    if app.calc.pivot_row.trim().is_empty() || app.calc.pivot_val.trim().is_empty() {
+        dom::toast("Bitte ein Zeilenfeld und ein Wertefeld wählen.");
+        return;
+    }
+    let src_idx = app.calc.wb.sheet_index();
+    let src_name = app.calc.wb.sheets[src_idx].name.clone();
+    let spec = PivotSpec {
+        source_sheet: src_name,
+        r0,
+        c0,
+        r1,
+        c1,
+        row_field: app.calc.pivot_row.clone(),
+        col_field: app.calc.pivot_col.clone(),
+        val_field: app.calc.pivot_val.clone(),
+        agg: if app.calc.pivot_agg.is_empty() { "sum".to_string() } else { app.calc.pivot_agg.clone() },
+    };
+    app.calc.engine.invalidate();
+    let res = match pivot_compute(&mut app.calc.engine, &app.calc.wb, &spec.source_sheet, &spec) {
+        Ok(r) => r,
+        Err(e) => {
+            dom::toast(&e);
+            return;
+        }
+    };
+    let (pi, _existed) = pivot_find_or_create_sheet(&mut app.calc.wb, src_idx);
+    let before = app.calc.wb.sheets[pi].cells.clone();
+    pivot_write_sheet(&mut app.calc.wb.sheets[pi], &res);
+    app.calc.wb.sheets[pi].pivot = Some(spec);
+    let after = app.calc.wb.sheets[pi].cells.clone();
+    let st = &mut app.calc;
+    if before != after {
+        st.undo.push(CalcChange::Bulk { sheet: pi, before, after });
+        st.redo.clear();
+        trim_history(st);
+    }
+    st.wb.active = pi;
+    st.sel = (1, 1);
+    st.anchor = (1, 1);
+    st.chart = None;
+    st.editing = None;
+    st.engine.invalidate();
+    st.pivot_open = false;
+    st.saved_label = "Ungespeicherte Änderung".into();
+    autosave(app);
+    let total = res.grand_total.map(|v| format!("{v}")).unwrap_or_default();
+    let n_rows = res.rows.len();
+    let n_cols = res.cols.len();
+    render(app);
+    // `render` zeichnet nur die Calc-Ansicht, nicht `#modal-root`.
+    render_pivot_ui(app);
+    dom::toast(&format!(
+        "Pivot-Tabelle erstellt: {} × {}, {}, Gesamt {} ({}). Blatt „{}“.",
+        pivot_count(n_rows, "Zeile", "Zeilen"),
+        pivot_count(n_cols, "Spalte", "Spalten"),
+        pivot_count(res.record_count, "Datensatz", "Datensätze"),
+        total, pivot_agg_label(&res.agg), app.calc.wb.sheets[pi].name
+    ));
+}
+
+/// „Aktualisieren“: Pivot-Auswertung aus den aktuellen Quelldaten neu berechnen.
+fn pivot_refresh(app: &mut App) {
+    if app.calc.editing.is_some() {
+        on_editor_blur(app);
+    }
+    let active = app.calc.wb.sheet_index();
+    let pi = if app.calc.wb.sheets[active].pivot.is_some() {
+        active
+    } else {
+        match app.calc.wb.sheets.iter().position(|s| s.pivot.is_some()) {
+            Some(i) => i,
+            None => {
+                dom::toast("Kein Pivot-Blatt vorhanden. Bitte zuerst über „Daten → Pivot-Tabelle“ eine Auswertung erstellen.");
+                return;
+            }
+        }
+    };
+    let Some(spec) = app.calc.wb.sheets[pi].pivot.clone() else { return; };
+    app.calc.engine.invalidate();
+    let res = match pivot_compute(&mut app.calc.engine, &app.calc.wb, &spec.source_sheet, &spec) {
+        Ok(r) => r,
+        Err(e) => {
+            dom::toast(&format!("Aktualisieren nicht möglich: {e}"));
+            return;
+        }
+    };
+    let before = app.calc.wb.sheets[pi].cells.clone();
+    pivot_write_sheet(&mut app.calc.wb.sheets[pi], &res);
+    let after = app.calc.wb.sheets[pi].cells.clone();
+    let changed = before != after;
+    let st = &mut app.calc;
+    if changed {
+        st.undo.push(CalcChange::Bulk { sheet: pi, before, after });
+        st.redo.clear();
+        trim_history(st);
+    }
+    st.wb.active = pi;
+    st.sel = (1, 1);
+    st.anchor = (1, 1);
+    st.chart = None;
+    st.editing = None;
+    st.engine.invalidate();
+    if changed {
+        st.saved_label = "Ungespeicherte Änderung".into();
+    }
+    autosave(app);
+    render(app);
+    let total = res.grand_total.map(|v| format!("{v}")).unwrap_or_default();
+    if changed {
+        dom::toast(&format!(
+            "Pivot-Tabelle aktualisiert: {} aus Blatt „{}“, Gesamt {} ({}).",
+            pivot_count(res.record_count, "Datensatz", "Datensätze"),
+            spec.source_sheet, total, pivot_agg_label(&res.agg)
+        ));
+    } else {
+        dom::toast("Pivot-Tabelle ist bereits aktuell – keine Änderung an den Werten.");
+    }
+}
+
+/// „Zurück zur Quelle“: zum Quellblatt der Pivot-Auswertung wechseln.
+fn pivot_source(app: &mut App) {
+    let active = app.calc.wb.sheet_index();
+    let spec = app.calc.wb.sheets[active].pivot.clone().or_else(|| app.calc.wb.sheets.iter().find_map(|s| s.pivot.clone()));
+    let Some(spec) = spec else {
+        dom::toast("Kein Pivot-Blatt mit Quelle vorhanden.");
+        return;
+    };
+    let Some(si) = app.calc.wb.sheets.iter().position(|s| s.name == spec.source_sheet) else {
+        dom::toast(&format!("Quellblatt „{}“ wurde nicht gefunden.", spec.source_sheet));
+        return;
+    };
+    let st = &mut app.calc;
+    st.wb.active = si;
+    st.anchor = (spec.r0.max(1).min(MAX_ROWS), spec.c0.max(1).min(MAX_COLS));
+    st.sel = (spec.r1.max(1).min(MAX_ROWS), spec.c1.max(1).min(MAX_COLS));
+    st.chart = None;
+    st.editing = None;
+    st.engine.invalidate();
+    st.vis = (0, 0, 0, 0);
+    render(app);
+    dom::toast(&format!("Zum Quellblatt „{}“ gewechselt (Bereich markiert).", spec.source_sheet));
 }

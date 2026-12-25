@@ -434,6 +434,20 @@ fn inline_text(is: &XEl) -> String {
 fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme: &ooxml::Theme) -> Result<Sheet, String> {
     let root = ooxml::parse_xml(xml)?;
     let mut sheet = Sheet::new(name);
+    if let Some(p) = root.find("pivot") {
+        let num = |k: &str| p.attr(k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        sheet.pivot = Some(crate::calc::PivotSpec {
+            source_sheet: p.attr("sourceSheet").unwrap_or("").to_string(),
+            r0: num("r0"),
+            c0: num("c0"),
+            r1: num("r1"),
+            c1: num("c1"),
+            row_field: p.attr("rowField").unwrap_or("").to_string(),
+            col_field: p.attr("colField").unwrap_or("").to_string(),
+            val_field: p.attr("valField").unwrap_or("").to_string(),
+            agg: p.attr("agg").unwrap_or("sum").to_string(),
+        });
+    }
     // Spaltenbreiten: Excel-Breite (Zeichen) * 7 + 5 = Pixel bei Schriftgröße 11.
     if let Some(cols) = root.child("cols") {
         for col in cols.kids_named("col") {
@@ -735,9 +749,14 @@ fn srgb_of(el: &XEl) -> Option<String> {
 fn import_chart(zip: &Zip, target: &str, x: f32, y: f32, w: f32, h: f32, sheet: &mut Sheet) {
     let Ok(Some(xml)) = zip.read_text(target) else { return };
     let Ok(root) = ooxml::parse_xml(&xml) else { return };
-    let chart_el = root.find("barChart").or_else(|| root.find("bar3DChart"));
-    let Some(chart_el) = chart_el else {
-        push_note(&mut sheet.unsupported, "Weitere Diagrammtypen (nur Säulendiagramme)");
+    let (kind, chart_el) = if let Some(el) = root.find("barChart").or_else(|| root.find("bar3DChart")) {
+        ("bar", el)
+    } else if let Some(el) = root.find("lineChart").or_else(|| root.find("line3DChart")) {
+        ("line", el)
+    } else if let Some(el) = root.find("pieChart").or_else(|| root.find("pie3DChart")) {
+        ("pie", el)
+    } else {
+        push_note(&mut sheet.unsupported, "Weitere Diagrammtypen (unterstützt: Säulen, Linien, Kreis)");
         return;
     };
     let mut sers: Vec<&XEl> = Vec::new();
@@ -772,9 +791,29 @@ fn import_chart(zip: &Zip, target: &str, x: f32, y: f32, w: f32, h: f32, sheet: 
         push_note(&mut sheet.unsupported, "Diagramme ohne gültigen Zellbezug");
         return;
     }
-    let title = root.find("title").map(|t| t.all_text().trim().to_string()).unwrap_or_default();
+    let title = root.child("chart").and_then(|ch| ch.child("title")).map(|t| t.all_text().trim().to_string()).unwrap_or_default();
+    let x_title = root.find("catAx").and_then(|a| a.child("title")).map(|t| t.all_text().trim().to_string()).unwrap_or_default();
+    let y_title = root.find("valAx").and_then(|a| a.child("title")).map(|t| t.all_text().trim().to_string()).unwrap_or_default();
+    let show_legend = root.find("legend").is_some();
+    let show_labels = chart_el.find("dLbls").is_some();
     let id = sheet.charts.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-    sheet.charts.push(Chart { id, kind: "bar".into(), r0, c0, r1, c1, x, y, w, h, title });
+    sheet.charts.push(Chart {
+        id,
+        kind: kind.into(),
+        r0,
+        c0,
+        r1,
+        c1,
+        x,
+        y,
+        w,
+        h,
+        title,
+        x_title,
+        y_title,
+        show_legend,
+        show_labels,
+    });
 }
 
 /// Liest Zeichnungen eines Blatts: Formen und Diagramme.
@@ -1524,7 +1563,15 @@ fn sheet_xml(sheet: &Sheet, styles: &mut StyleTable, strings: &mut SharedStrings
     if let Some(rid) = drawing {
         s.push_str(&format!("<drawing r:id=\"{rid}\"/>"));
     }
-    s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
+    s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>");
+    if let Some(p) = &sheet.pivot {
+        s.push_str(&format!(
+            "<extLst><ext uri=\"{{B1C2D3E4-0000-4000-8000-000000000009}}\"><pivot xmlns=\"urn:strudeloffice:pivot\" sourceSheet=\"{}\" r0=\"{}\" c0=\"{}\" r1=\"{}\" c1=\"{}\" rowField=\"{}\" colField=\"{}\" valField=\"{}\" agg=\"{}\"/></ext></extLst>",
+            ooxml::xesc(&p.source_sheet), p.r0, p.c0, p.r1, p.c1,
+            ooxml::xesc(&p.row_field), ooxml::xesc(&p.col_field), ooxml::xesc(&p.val_field), ooxml::xesc(&p.agg)
+        ));
+    }
+    s.push_str("</worksheet>");
     s
 }
 
@@ -1605,7 +1652,19 @@ fn sheet_range_ref(name: &str, r1: u32, c1: u32, r2: u32, c2: u32) -> String {
     format!("'{}'!${}${}:${}${}", name.replace('\'', "''"), column_letters(c1), r1, column_letters(c2), r2)
 }
 
-/// Säulendiagramm als eigenständiger Diagrammteil, mit Zellbezügen auf das Blatt.
+fn chart_title_xml(text: &str) -> String {
+    if text.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/>",
+            ooxml::xesc(text.trim())
+        )
+    }
+}
+
+/// Diagramm als eigenständiger Diagrammteil (Säulen, Linien oder Kreis), mit
+/// Zellbezügen auf das Blatt, optionalen Achsentiteln, Legende und Datenbeschriftungen.
 fn chart_xml(sheet_name: &str, c: &Chart) -> String {
     // Modell: Daten liegen in Zeilen r0+1..=r1+1 und Spalten c0+1..=c1+1.
     let r0 = c.r0 + 1;
@@ -1614,9 +1673,15 @@ fn chart_xml(sheet_name: &str, c: &Chart) -> String {
     let c1 = c.c1.max(c.c0) + 1;
     let single = c1 == c0;
     let first_val = if single { c0 } else { c0 + 1 };
+    let kind = match c.kind.as_str() {
+        "line" => "line",
+        "pie" => "pie",
+        _ => "bar",
+    };
+    let last_val = if kind == "pie" { first_val } else { c1 };
     let mut sers = String::new();
     let mut idx = 0u32;
-    for vc in first_val..=c1 {
+    for vc in first_val..=last_val {
         let val_ref = sheet_range_ref(sheet_name, r0, vc, r1, vc);
         let cat_xml = if single {
             let mut pts = String::new();
@@ -1628,8 +1693,9 @@ fn chart_xml(sheet_name: &str, c: &Chart) -> String {
             let cr = sheet_range_ref(sheet_name, r0, c0, r1, c0);
             format!("<c:cat><c:strRef><c:f>{}</c:f></c:strRef></c:cat>", ooxml::xesc(&cr))
         };
+        let dlbls = if c.show_labels { "<c:dLbls><c:showVal val=\"1\"/></c:dLbls>" } else { "" };
         sers.push_str(&format!(
-            "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/><c:tx><c:v>{}</c:v></c:tx>{cat_xml}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val></c:ser>",
+            "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/><c:tx><c:v>{}</c:v></c:tx>{dlbls}{cat_xml}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val></c:ser>",
             ooxml::xesc(&column_letters(vc)),
             ooxml::xesc(&val_ref)
         ));
@@ -1638,13 +1704,29 @@ fn chart_xml(sheet_name: &str, c: &Chart) -> String {
     let title = if c.title.trim().is_empty() {
         String::new()
     } else {
+        format!("<c:title>{}</c:title>", chart_title_xml(&c.title))
+    };
+    let plot = match kind {
+        "line" => format!(
+            "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{sers}<c:marker val=\"1\"/><c:axId val=\"100\"/><c:axId val=\"200\"/></c:lineChart>"
+        ),
+        "pie" => format!("<c:pieChart><c:varyColors val=\"1\"/>{sers}</c:pieChart>"),
+        _ => format!(
+            "<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{sers}<c:axId val=\"100\"/><c:axId val=\"200\"/></c:barChart>"
+        ),
+    };
+    let axes = if kind == "pie" {
+        String::new()
+    } else {
+        let xt = if c.x_title.trim().is_empty() { String::new() } else { format!("<c:title>{}</c:title>", chart_title_xml(&c.x_title)) };
+        let yt = if c.y_title.trim().is_empty() { String::new() } else { format!("<c:title>{}</c:title>", chart_title_xml(&c.y_title)) };
         format!(
-            "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title>",
-            ooxml::xesc(c.title.trim())
+            "<c:catAx><c:axId val=\"100\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/>{xt}<c:crossAx val=\"200\"/></c:catAx><c:valAx><c:axId val=\"200\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/>{yt}<c:crossAx val=\"100\"/></c:valAx>"
         )
     };
+    let legend = if c.show_legend { "<c:legend><c:legendPos val=\"b\"/><c:overlay val=\"0\"/></c:legend>" } else { "" };
     format!(
-        "{XML_HEAD}<c:chartSpace xmlns:c=\"{NS_C}\" xmlns:a=\"{NS_A}\" xmlns:r=\"{NS_REL}\"><c:chart>{title}<c:plotArea><c:layout/><c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{sers}<c:axId val=\"100\"/><c:axId val=\"200\"/></c:barChart><c:catAx><c:axId val=\"100\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:crossAx val=\"200\"/></c:catAx><c:valAx><c:axId val=\"200\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:crossAx val=\"100\"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"
+        "{XML_HEAD}<c:chartSpace xmlns:c=\"{NS_C}\" xmlns:a=\"{NS_A}\" xmlns:r=\"{NS_REL}\"><c:chart>{title}<c:plotArea><c:layout/>{plot}{axes}</c:plotArea>{legend}</c:chart></c:chartSpace>"
     )
 }
 
@@ -2187,7 +2269,7 @@ mod tests_j {
         // Nicht übernommene Inhalte werden beim Export genannt.
         let mut wb = Workbook::default();
         wb.sheets[0].unsupported.push("Datenüberprüfungen".into());
-        wb.sheets[0].charts.push(Chart { id: 1, kind: "bar".into(), r0: 0, c0: 0, r1: 2, c1: 1, x: 10.0, y: 10.0, w: 300.0, h: 200.0, title: String::new() });
+        wb.sheets[0].charts.push(Chart { id: 1, kind: "bar".into(), r0: 0, c0: 0, r1: 2, c1: 1, x: 10.0, y: 10.0, w: 300.0, h: 200.0, title: String::new(), x_title: String::new(), y_title: String::new(), show_legend: true, show_labels: false });
         let notes = export_notes(&wb);
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("Datenüberprüfungen"));
@@ -2260,5 +2342,253 @@ mod tests_j {
         assert_eq!(rules[3].op, COND_ICONSET);
         assert_eq!(rules[3].formulas, vec!["0".to_string(), "40".to_string(), "80".to_string()]);
         assert_eq!(compare_xlsx(&wb, &back), Vec::<String>::new());
+    }
+
+    #[test]
+    fn databar_fixed_min_and_max_survive_xlsx_roundtrip() {
+        let mut wb = Workbook::default();
+        let sh = &mut wb.sheets[0];
+        sh.name = "Balken".into();
+        for r in 1..=3u32 {
+            sh.cells.insert((r, 1), Cell { input: format!("{}", r * 1000), ..Default::default() });
+            sh.cells.insert((r, 3), Cell { input: format!("{}", r * 10), ..Default::default() });
+            sh.cells.insert((r, 5), Cell { input: format!("{}", r * 5), ..Default::default() });
+        }
+        let mk = |range: [u32; 4], f: Vec<&str>| Conditional {
+            range,
+            op: COND_DATABAR.into(),
+            formulas: f.into_iter().map(|s| s.to_string()).collect(),
+            fill: None,
+            color: None,
+            bold: false,
+            colors: vec!["#5b9bd5".into()],
+        };
+        // Minimum und Maximum fest, nur Minimum fest, nur Maximum fest, beides automatisch.
+        sh.conditionals.push(mk([1, 1, 3, 1], vec!["0", "20000"]));
+        sh.conditionals.push(mk([1, 3, 3, 3], vec!["-50", ""]));
+        sh.conditionals.push(mk([1, 5, 3, 5], vec!["", "100"]));
+        sh.conditionals.push(mk([5, 1, 7, 1], Vec::new()));
+
+        let out = export_xlsx(&wb);
+        let zip = ooxml::Zip::open(&out).unwrap();
+        let sheet = zip.read_text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(
+            sheet.contains("<dataBar><cfvo type=\"num\" val=\"0\"/><cfvo type=\"num\" val=\"20000\"/><color rgb=\"FF5B9BD5\"/></dataBar>"),
+            "feste Werte fehlen im Export: {sheet}"
+        );
+        assert!(
+            sheet.contains("<dataBar><cfvo type=\"num\" val=\"-50\"/><cfvo type=\"max\"/><color rgb=\"FF5B9BD5\"/></dataBar>"),
+            "Minimum fest / Maximum auto fehlt im Export: {sheet}"
+        );
+        assert!(
+            sheet.contains("<dataBar><cfvo type=\"min\"/><cfvo type=\"num\" val=\"100\"/><color rgb=\"FF5B9BD5\"/></dataBar>"),
+            "Minimum auto / Maximum fest fehlt im Export: {sheet}"
+        );
+        assert!(
+            sheet.contains("<dataBar><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"FF5B9BD5\"/></dataBar>"),
+            "automatische Grenzen fehlen im Export: {sheet}"
+        );
+
+        let back = import_xlsx(&out, "export.xlsx").unwrap();
+        let rules = &back.sheets[0].conditionals;
+        assert_eq!(rules.len(), 4, "Regeln: {:?}", rules);
+        for (r, want) in rules.iter().zip([
+            (Some(0.0), Some(20000.0)),
+            (Some(-50.0), None),
+            (None, Some(100.0)),
+            (None, None),
+        ]) {
+            assert_eq!(r.op, COND_DATABAR);
+            assert_eq!(r.bar_bounds(), want, "Grenzen nach dem Reimport: {:?}", r.formulas);
+            assert_eq!(r.bar_color(), "#5b9bd5");
+        }
+        assert_eq!(compare_xlsx(&wb, &back), Vec::<String>::new());
+    }
+}
+
+#[cfg(test)]
+mod tests_charts_edit {
+    use super::*;
+
+    fn sheet_with_data() -> Workbook {
+        let mut wb = Workbook::default();
+        let sh = &mut wb.sheets[0];
+        sh.cells.insert((1, 1), Cell { input: "Monat".into(), ..Default::default() });
+        sh.cells.insert((1, 2), Cell { input: "Umsatz".into(), ..Default::default() });
+        for (r, (m, v)) in [("Jan", "10"), ("Feb", "25"), ("Mär", "18")].iter().enumerate() {
+            sh.cells.insert((r as u32 + 2, 1), Cell { input: m.to_string(), ..Default::default() });
+            sh.cells.insert((r as u32 + 2, 2), Cell { input: v.to_string(), ..Default::default() });
+        }
+        wb
+    }
+
+    #[test]
+    fn line_and_pie_charts_with_options_roundtrip() {
+        let mut wb = sheet_with_data();
+        wb.sheets[0].charts.push(Chart {
+            id: 1,
+            kind: "line".into(),
+            r0: 0,
+            c0: 0,
+            r1: 3,
+            c1: 1,
+            x: 120.0,
+            y: 40.0,
+            w: 480.0,
+            h: 300.0,
+            title: "Umsatz je Monat".into(),
+            x_title: "Monat".into(),
+            y_title: "Euro".into(),
+            show_legend: false,
+            show_labels: true,
+        });
+        wb.sheets[0].charts.push(Chart {
+            id: 2,
+            kind: "pie".into(),
+            r0: 0,
+            c0: 0,
+            r1: 3,
+            c1: 1,
+            x: 640.0,
+            y: 40.0,
+            w: 320.0,
+            h: 260.0,
+            title: "Anteil".into(),
+            x_title: String::new(),
+            y_title: String::new(),
+            show_legend: true,
+            show_labels: false,
+        });
+        let out = export_xlsx(&wb);
+        let zip = ooxml::Zip::open(&out).unwrap();
+        let c1 = zip.read_text("xl/charts/chart1.xml").unwrap().unwrap();
+        assert!(c1.contains("<c:lineChart>"), "Linienchart fehlt: {c1}");
+        assert!(c1.contains("Umsatz je Monat") && c1.contains("Monat") && c1.contains("Euro"));
+        assert!(c1.contains("<c:dLbls><c:showVal val=\"1\"/></c:dLbls>"));
+        assert!(!c1.contains("<c:legend>"));
+        let c2 = zip.read_text("xl/charts/chart2.xml").unwrap().unwrap();
+        assert!(c2.contains("<c:pieChart>"), "Kreischart fehlt: {c2}");
+        assert!(c2.contains("<c:legend>"));
+        assert!(!c2.contains("<c:catAx>"));
+        assert!(!c2.contains("<c:dLbls>"));
+        let back = import_xlsx(&out, "charts.xlsx").unwrap();
+        let charts = &back.sheets[0].charts;
+        assert_eq!(charts.len(), 2);
+        let l = &charts[0];
+        assert_eq!((l.kind.as_str(), l.r0, l.c0, l.r1, l.c1), ("line", 0, 0, 3, 1));
+        assert_eq!(l.title, "Umsatz je Monat");
+        assert_eq!(l.x_title, "Monat");
+        assert_eq!(l.y_title, "Euro");
+        assert!(!l.show_legend && l.show_labels);
+        assert!((l.x - 120.0).abs() < 0.5 && (l.w - 480.0).abs() < 0.5);
+        let p = &charts[1];
+        assert_eq!(p.kind, "pie");
+        assert_eq!(p.title, "Anteil");
+        assert!(p.show_legend && !p.show_labels);
+        assert!(p.x_title.is_empty() && p.y_title.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_pivot {
+    use super::*;
+    use crate::calc::{pivot_compute, pivot_write_sheet, Engine, PivotSpec, PIVOT_AGGS};
+
+    fn data_wb() -> Workbook {
+        let mut wb = Workbook::default();
+        let rows = [
+            ["Monat", "Produkt", "Umsatz"],
+            ["Jan", "A", "10"],
+            ["Jan", "B", "20"],
+            ["Feb", "A", "15"],
+            ["Feb", "B", "5"],
+            ["Mär", "A", "8"],
+        ];
+        for (ri, row) in rows.iter().enumerate() {
+            for (ci, v) in row.iter().enumerate() {
+                wb.set_input(0, ri as u32 + 1, ci as u32 + 1, v);
+            }
+        }
+        wb
+    }
+
+    #[test]
+    fn pivot_rows_columns_aggregations_and_xlsx_roundtrip() {
+        let mut wb = data_wb();
+        let mut eng = Engine::new();
+        let base = PivotSpec {
+            source_sheet: "Tabelle1".into(),
+            r0: 1, c0: 1, r1: 6, c1: 3,
+            row_field: "Monat".into(),
+            col_field: "Produkt".into(),
+            val_field: "Umsatz".into(),
+            agg: "sum".into(),
+        };
+        let res = pivot_compute(&mut eng, &wb, "Tabelle1", &base).unwrap();
+        assert_eq!(res.rows, vec!["Jan", "Feb", "Mär"]);
+        assert_eq!(res.cols, vec!["A", "B"]);
+        assert_eq!(res.values, vec![
+            vec![Some(10.0), Some(20.0)],
+            vec![Some(15.0), Some(5.0)],
+            vec![Some(8.0), None],
+        ]);
+        assert_eq!(res.row_totals, vec![Some(30.0), Some(20.0), Some(8.0)]);
+        assert_eq!(res.col_totals, vec![Some(33.0), Some(25.0)]);
+        assert_eq!(res.grand_total, Some(58.0));
+        assert_eq!(res.record_count, 5);
+
+        // Weitere Rechenarten
+        for (agg, want) in [("count", 58.0), ("avg", 58.0 / 5.0), ("min", 5.0), ("max", 20.0)] {
+            let spec = PivotSpec { agg: agg.into(), ..base.clone() };
+            let r = pivot_compute(&mut eng, &wb, "Tabelle1", &spec).unwrap();
+            let g = r.grand_total.unwrap();
+            if agg == "count" {
+                assert_eq!(g, 5.0);
+            } else if agg == "sum" {
+                assert_eq!(g, want);
+            } else {
+                assert!((g - want).abs() < 1e-9, "agg {agg}: {g} != {want}");
+            }
+            assert_eq!(r.rows.len(), 3);
+            assert_eq!(r.cols.len(), 2);
+        }
+        assert_eq!(PIVOT_AGGS.len(), 5);
+
+        // Neues Blatt „Pivot“ schreiben, als .xlsx speichern und wieder öffnen.
+        let mut ps = Sheet::new("Pivot");
+        pivot_write_sheet(&mut ps, &res);
+        ps.pivot = Some(base.clone());
+        wb.sheets.push(ps);
+        wb.active = 1;
+        let bytes = export_xlsx(&wb);
+        let zip = ooxml::Zip::open(&bytes).unwrap();
+        let px = zip.read_text("xl/worksheets/sheet2.xml").unwrap().unwrap();
+        assert!(px.contains("<pivot ") && px.contains("sourceSheet=\"Tabelle1\""), "Pivot-Verknüpfung fehlt");
+        let back = import_xlsx(&bytes, "pivot.xlsx").unwrap();
+        assert_eq!(back.sheets.len(), 2);
+        let sh = &back.sheets[1];
+        assert_eq!(sh.name, "Pivot");
+        assert_eq!(sh.input(2, 1), "Monat \\ Produkt");
+        assert_eq!(sh.input(2, 2), "A");
+        assert_eq!(sh.input(2, 3), "B");
+        assert_eq!(sh.input(2, 4), "Summe");
+        assert_eq!(sh.input(3, 1), "Jan");
+        assert_eq!(sh.input(3, 2), "10");
+        assert_eq!(sh.input(3, 3), "20");
+        assert_eq!(sh.input(3, 4), "30");
+        assert_eq!(sh.input(5, 2), "8");
+        assert_eq!(sh.input(6, 1), "Summe");
+        assert_eq!(sh.input(6, 2), "33");
+        assert_eq!(sh.input(6, 3), "25");
+        assert_eq!(sh.input(6, 4), "58");
+        let spec = sh.pivot.clone().expect("Pivot-Verknüpfung nach Reimport");
+        assert_eq!(spec, base);
+        // Nach Änderung der Quelle neu rechnen (Aktualisieren).
+        wb.set_input(0, 2, 3, "15");
+        let mut wb2 = back.clone();
+        wb2.set_input(0, 2, 3, "15");
+        let mut eng2 = Engine::new();
+        let res2 = pivot_compute(&mut eng2, &wb2, "Tabelle1", &spec).unwrap();
+        assert_eq!(res2.grand_total, Some(63.0));
     }
 }

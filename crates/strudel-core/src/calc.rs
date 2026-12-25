@@ -279,7 +279,10 @@ pub struct Shape {
 /// Shape kinds that can be drawn on a sheet.
 pub const SHAPE_KINDS: &[&str] = &["rect", "ellipse", "line", "arrow"];
 
-/// Ein Diagramm auf einem Blatt (Säulendiagramm) über den Bereich
+/// Diagrammarten: (id, label)
+pub const CHART_KINDS: &[(&str, &str)] = &[("bar", "Säulen"), ("line", "Linien"), ("pie", "Kreis")];
+
+/// Ein Diagramm auf einem Blatt (Säulen, Linien oder Kreis) über den Bereich
 /// `r0..=r1` / `c0..=c1`. Position und Größe in Blatt-Pixeln wie bei [`Shape`].
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Chart {
@@ -300,10 +303,22 @@ pub struct Chart {
     pub h: f32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub x_title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub y_title: String,
+    #[serde(default = "chart_legend_default")]
+    pub show_legend: bool,
+    #[serde(default)]
+    pub show_labels: bool,
 }
 
 fn chart_kind_default() -> String {
     "bar".to_string()
+}
+
+fn chart_legend_default() -> bool {
+    true
 }
 
 /// Bedingte Formatierung für einen Bereich `[r1, c1, r2, c2]` (1-basiert,
@@ -551,6 +566,9 @@ pub struct Sheet {
     /// wird nicht gespeichert, nicht exportiert und nicht gedruckt.
     #[serde(skip)]
     pub hidden_rows: BTreeSet<u32>,
+    /// Verknüpfung dieses Blatts mit einer Pivot-Auswertung (Quelle, Felder, Rechenart).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<PivotSpec>,
 }
 
 impl Sheet {
@@ -568,6 +586,7 @@ impl Sheet {
             unsupported: Vec::new(),
             hidden: false,
             hidden_rows: BTreeSet::new(),
+            pivot: None,
         }
     }
 
@@ -3502,6 +3521,31 @@ mod tests_j {
     }
 
     #[test]
+    fn databar_bounds_read_fixed_values_or_auto() {
+        let mk = |f: Vec<&str>| Conditional {
+            range: [1, 1, 3, 1],
+            op: COND_DATABAR.into(),
+            formulas: f.into_iter().map(|s| s.to_string()).collect(),
+            fill: None,
+            color: None,
+            bold: false,
+            colors: vec!["#5b9bd5".into()],
+        };
+        // Beide Werte fest.
+        assert_eq!(mk(vec!["0", "20000"]).bar_bounds(), (Some(0.0), Some(20000.0)));
+        // Nur das Minimum fest, Maximum automatisch.
+        assert_eq!(mk(vec!["-50", ""]).bar_bounds(), (Some(-50.0), None));
+        // Nur das Maximum fest, Minimum automatisch.
+        assert_eq!(mk(vec!["", "100"]).bar_bounds(), (None, Some(100.0)));
+        // Nichts gesetzt oder unlesbar: automatisch.
+        assert_eq!(mk(Vec::new()).bar_bounds(), (None, None));
+        assert_eq!(mk(vec!["abc", " "]).bar_bounds(), (None, None));
+        // Kommazahl mit deutschem Komma wird nicht als Zahl gelesen, "12.5" schon.
+        assert_eq!(mk(vec!["12.5", "99.75"]).bar_bounds(), (Some(12.5), Some(99.75)));
+        assert_eq!(mk(Vec::new()).bar_color(), "#5b9bd5");
+    }
+
+    #[test]
     fn hidden_rows_collapse_height_and_are_not_saved() {
         let mut wb = Workbook::default();
         let sh = &mut wb.sheets[0];
@@ -3514,5 +3558,305 @@ mod tests_j {
         let back = Workbook::from_json(&json).unwrap();
         assert!(back.sheets[0].hidden_rows.is_empty());
         assert_eq!(back.sheets[0].input(2, 1), "x");
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Pivot-Tabellen: Auswertung eines Zellbereichs (erste Zeile = Kopfzeile)
+// ---------------------------------------------------------------------------
+
+/// Rechenarten der Pivot-Tabelle: (id, Bezeichnung)
+pub const PIVOT_AGGS: &[(&str, &str)] = &[("sum", "Summe"), ("count", "Anzahl"), ("avg", "Mittelwert"), ("min", "Min"), ("max", "Max")];
+
+pub fn pivot_agg_label(agg: &str) -> &'static str {
+    PIVOT_AGGS.iter().find(|(id, _)| *id == agg).map(|(_, l)| *l).unwrap_or("Summe")
+}
+
+/// Verknüpfung eines Pivot-Blatts mit seinen Quelldaten (Bereich 1-basiert, inklusive).
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct PivotSpec {
+    pub source_sheet: String,
+    pub r0: u32,
+    pub c0: u32,
+    pub r1: u32,
+    pub c1: u32,
+    pub row_field: String,
+    #[serde(default)]
+    pub col_field: String,
+    pub val_field: String,
+    #[serde(default = "pivot_agg_default")]
+    pub agg: String,
+}
+
+fn pivot_agg_default() -> String {
+    "sum".to_string()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotResult {
+    pub row_field: String,
+    pub col_field: String,
+    pub val_field: String,
+    pub agg: String,
+    pub rows: Vec<String>,
+    pub cols: Vec<String>,
+    pub values: Vec<Vec<Option<f64>>>,
+    pub row_totals: Vec<Option<f64>>,
+    pub col_totals: Vec<Option<f64>>,
+    pub grand_total: Option<f64>,
+    pub record_count: usize,
+}
+
+#[derive(Clone, Copy)]
+struct PivotAcc {
+    n: u32,
+    num_n: u32,
+    sum: f64,
+    min: f64,
+    max: f64,
+}
+
+impl Default for PivotAcc {
+    fn default() -> Self {
+        Self { n: 0, num_n: 0, sum: 0.0, min: f64::INFINITY, max: f64::NEG_INFINITY }
+    }
+}
+
+impl PivotAcc {
+    fn add(&mut self, v: Option<f64>) {
+        self.n += 1;
+        if let Some(x) = v {
+            self.num_n += 1;
+            self.sum += x;
+            self.min = self.min.min(x);
+            self.max = self.max.max(x);
+        }
+    }
+    fn merge(&mut self, o: &PivotAcc) {
+        self.n += o.n;
+        self.num_n += o.num_n;
+        self.sum += o.sum;
+        if o.num_n > 0 {
+            self.min = self.min.min(o.min);
+            self.max = self.max.max(o.max);
+        }
+    }
+    fn value(&self, agg: &str) -> Option<f64> {
+        match agg {
+            "count" => if self.n > 0 { Some(self.n as f64) } else { None },
+            "avg" => if self.num_n > 0 { Some(self.sum / self.num_n as f64) } else { None },
+            "min" => if self.num_n > 0 { Some(self.min) } else { None },
+            "max" => if self.num_n > 0 { Some(self.max) } else { None },
+            _ => if self.num_n > 0 { Some(self.sum) } else { None },
+        }
+    }
+}
+
+fn pivot_range_ref(sheet: &str, r0: u32, c0: u32, r1: u32, c1: u32) -> String {
+    format!("{}!{}:{}", sheet, address(r0, c0), address(r1, c1))
+}
+
+/// Kopfzeile (erste Zeile) des Bereichs als Feldnamen; leere Zellen erhalten den Spaltennamen.
+pub fn pivot_headers(engine: &mut Engine, wb: &Workbook, sheet: usize, r0: u32, c0: u32, r1: u32, c1: u32) -> Vec<String> {
+    let (r0, r1) = (r0.min(r1), r0.max(r1));
+    let (c0, c1) = (c0.min(c1), c0.max(c1));
+    if sheet >= wb.sheets.len() || r0 == 0 || c0 == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for c in c0..=c1.min(MAX_COLS) {
+        let h = engine.display(wb, sheet, r0, c).trim().to_string();
+        out.push(if h.is_empty() { column_name(c) } else { h });
+    }
+    let _ = r1;
+    out
+}
+
+/// Rechnet die Pivot-Tabelle aus dem Quelldatenbereich aus (erste Zeile = Kopfzeile).
+pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spec: &PivotSpec) -> Result<PivotResult, String> {
+    let sheet = wb.sheets.iter().position(|s| s.name == source_sheet).ok_or_else(|| format!("Quellblatt „{source_sheet}“ nicht gefunden."))?;
+    let (r0, r1) = (spec.r0.min(spec.r1), spec.r0.max(spec.r1));
+    let (c0, c1) = (spec.c0.min(spec.c1), spec.c0.max(spec.c1));
+    if r0 == 0 || c0 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+        return Err("Ungültiger Datenbereich.".into());
+    }
+    if r1 <= r0 || c1 < c0 {
+        return Err("Der Bereich braucht eine Kopfzeile und mindestens eine Datenzeile.".into());
+    }
+    let headers = pivot_headers(engine, wb, sheet, r0, c0, r1, c1);
+    let find_col = |name: &str| -> Option<u32> {
+        let n = name.trim();
+        headers.iter().position(|h| h == n).or_else(|| headers.iter().position(|h| h.eq_ignore_ascii_case(n))).map(|i| c0 + i as u32)
+    };
+    let row_col = find_col(&spec.row_field).ok_or_else(|| format!("Zeilenfeld „{}“ steht nicht in der Kopfzeile.", spec.row_field))?;
+    let val_col = find_col(&spec.val_field).ok_or_else(|| format!("Wertefeld „{}“ steht nicht in der Kopfzeile.", spec.val_field))?;
+    let col_col = if spec.col_field.trim().is_empty() { None } else { Some(find_col(&spec.col_field).ok_or_else(|| format!("Spaltenfeld „{}“ steht nicht in der Kopfzeile.", spec.col_field))?) };
+    let agg = match spec.agg.as_str() {
+        "count" | "avg" | "min" | "max" => spec.agg.as_str(),
+        _ => "sum",
+    };
+
+    let mut rows: Vec<String> = Vec::new();
+    let mut cols: Vec<String> = Vec::new();
+    let mut grid: Vec<Vec<PivotAcc>> = Vec::new();
+    let mut row_acc: Vec<PivotAcc> = Vec::new();
+    let mut col_acc: Vec<PivotAcc> = Vec::new();
+    let mut grand = PivotAcc::default();
+    let mut record_count = 0usize;
+
+    for r in (r0 + 1)..=r1 {
+        let val_text = engine.display(wb, sheet, r, val_col).trim().to_string();
+        if val_text.is_empty() {
+            continue;
+        }
+        let num = match engine.cell_value(wb, sheet, r, val_col) {
+            Ok(Value::Number(n)) if n.is_finite() => Some(n),
+            _ => None,
+        };
+        let rl = engine.display(wb, sheet, r, row_col).trim().to_string();
+        let rl = if rl.is_empty() { "(leer)".to_string() } else { rl };
+        let cl = match col_col {
+            Some(cc) => {
+                let t = engine.display(wb, sheet, r, cc).trim().to_string();
+                if t.is_empty() { "(leer)".to_string() } else { t }
+            }
+            None => String::new(),
+        };
+        let ri = match rows.iter().position(|x| *x == rl) {
+            Some(i) => i,
+            None => {
+                rows.push(rl);
+                grid.push(Vec::new());
+                row_acc.push(PivotAcc::default());
+                rows.len() - 1
+            }
+        };
+        let ci = if col_col.is_some() {
+            match cols.iter().position(|x| *x == cl) {
+                Some(i) => i,
+                None => {
+                    cols.push(cl);
+                    for row in grid.iter_mut() {
+                        row.resize(cols.len(), PivotAcc::default());
+                    }
+                    col_acc.push(PivotAcc::default());
+                    // Alle bisherigen Zeilen um die neue Spalte erweitern.
+                    for (i, row) in grid.iter_mut().enumerate() {
+                        if row.len() < cols.len() {
+                            row.resize(cols.len(), PivotAcc::default());
+                        }
+                        let _ = i;
+                    }
+                    cols.len() - 1
+                }
+            }
+        } else { 0 };
+        if col_col.is_none() && cols.is_empty() {
+            cols.push(format!("{} von {}", pivot_agg_label(agg), spec.val_field));
+            grid.resize(grid.len().max(ri + 1), vec![PivotAcc::default(); 1]);
+            col_acc.push(PivotAcc::default());
+        }
+        grid[ri].resize(cols.len(), PivotAcc::default());
+        grid[ri][ci].add(num);
+        row_acc[ri].add(num);
+        col_acc[ci].add(num);
+        grand.add(num);
+        record_count += 1;
+    }
+    if rows.is_empty() {
+        return Err("Keine Daten mit Werten im Bereich gefunden.".into());
+    }
+    let values: Vec<Vec<Option<f64>>> = grid.iter().map(|row| row.iter().map(|a| a.value(agg)).collect()).collect();
+    let row_totals: Vec<Option<f64>> = row_acc.iter().map(|a| a.value(agg)).collect();
+    let col_totals: Vec<Option<f64>> = col_acc.iter().map(|a| a.value(agg)).collect();
+    Ok(PivotResult {
+        row_field: spec.row_field.clone(),
+        col_field: spec.col_field.clone(),
+        val_field: spec.val_field.clone(),
+        agg: agg.to_string(),
+        rows,
+        cols,
+        values,
+        row_totals,
+        col_totals,
+        grand_total: grand.value(agg),
+        record_count,
+    })
+}
+
+fn pivot_num_input(v: f64, agg: &str) -> String {
+    if agg == "count" || (v.fract().abs() < 1e-9) {
+        format!("{}", v.round() as i64)
+    } else if agg == "avg" {
+        format!("{:.2}", v)
+    } else {
+        format!("{}", (v * 1e9).round() / 1e9)
+    }
+}
+
+/// Schreibt die Pivot-Auswertung als Werte (mit Kopfzeile, Summenspalte und -zeile) in ein Blatt.
+pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
+    sheet.cells.clear();
+    sheet.merges.clear();
+    sheet.charts.clear();
+    sheet.conditionals.clear();
+    let head = CellFormat { bold: true, fill: Some("#dbe5f4".to_string()), ..Default::default() };
+    let total = CellFormat { bold: true, fill: Some("#eef2f8".to_string()), ..Default::default() };
+    let total_label = if res.agg == "sum" { "Summe" } else { "Gesamt" };
+    let put = |cells: &mut BTreeMap<(u32, u32), Cell>, r: u32, c: u32, text: &str, fmt: CellFormat| {
+        if text.is_empty() {
+            return;
+        }
+        cells.insert((r, c), Cell { input: text.to_string(), format: fmt });
+    };
+    put(&mut sheet.cells, 1, 1, &format!("Pivot-Tabelle: {} von {}", pivot_agg_label(&res.agg), res.val_field), CellFormat { bold: true, ..Default::default() });
+    // Ohne Spaltenfeld gibt es nur die eine Wertspalte; eine zusätzliche
+    // Summenspalte würde dieselben Zahlen ein zweites Mal zeigen.
+    let has_col = !res.col_field.trim().is_empty();
+    let corner = if has_col { format!("{} \\ {}", res.row_field, res.col_field) } else { res.row_field.clone() };
+    let last_col = if has_col { 1 + res.cols.len() as u32 + 1 } else { 1 + res.cols.len() as u32 };
+    let header_row = 2u32;
+    put(&mut sheet.cells, header_row, 1, &corner, head.clone());
+    for (ci, label) in res.cols.iter().enumerate() {
+        put(&mut sheet.cells, header_row, 2 + ci as u32, label, head.clone());
+    }
+    if has_col {
+        put(&mut sheet.cells, header_row, last_col, total_label, head.clone());
+    }
+    for (ri, label) in res.rows.iter().enumerate() {
+        let r = header_row + 1 + ri as u32;
+        put(&mut sheet.cells, r, 1, label, CellFormat::default());
+        for ci in 0..res.cols.len() {
+            if let Some(Some(v)) = res.values.get(ri).and_then(|row| row.get(ci)) {
+                put(&mut sheet.cells, r, 2 + ci as u32, &pivot_num_input(*v, &res.agg), CellFormat::default());
+            }
+        }
+        if has_col {
+            if let Some(Some(v)) = res.row_totals.get(ri) {
+                put(&mut sheet.cells, r, last_col, &pivot_num_input(*v, &res.agg), total.clone());
+            }
+        }
+    }
+    let r_total = header_row + 1 + res.rows.len() as u32;
+    put(&mut sheet.cells, r_total, 1, total_label, total.clone());
+    for (ci, ct) in res.col_totals.iter().enumerate() {
+        if let Some(v) = ct {
+            put(&mut sheet.cells, r_total, 2 + ci as u32, &pivot_num_input(*v, &res.agg), total.clone());
+        }
+    }
+    if let Some(v) = res.grand_total {
+        put(&mut sheet.cells, r_total, last_col, &pivot_num_input(v, &res.agg), total.clone());
+    }
+    if !sheet.col_widths.contains_key(&1) {
+        sheet.col_widths.insert(1, 180.0);
+    }
+    // Rahmen um die Tabelle (nur Format, keine Werte).
+    for r in header_row..=r_total {
+        for c in 1..=last_col {
+            if let Some(cell) = sheet.cells.get_mut(&(r, c)) {
+                cell.format.border = true;
+            }
+        }
     }
 }

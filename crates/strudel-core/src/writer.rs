@@ -48,6 +48,17 @@ pub enum ListKind {
     Number,
 }
 
+/// 1 cm in screen pixels at 96 dpi.
+pub const CM: f32 = 96.0 / 2.54;
+
+fn default_header_dist() -> f32 {
+    48.0
+}
+
+fn default_footer_dist() -> f32 {
+    48.0
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct PageSetup {
     pub width: f32,
@@ -56,16 +67,78 @@ pub struct PageSetup {
     pub margin_right: f32,
     pub margin_bottom: f32,
     pub margin_left: f32,
+    /// Bundsteg in Pixeln (kommt auf der inneren/bindungseitigen Seite dazu).
+    #[serde(default)]
+    pub gutter: f32,
+    /// Spiegelränder: linke Seite wechselt wie im Buch (innen/außen).
+    #[serde(default)]
+    pub mirror: bool,
+    /// Abstand der Kopfzeile von der oberen Blattkante in Pixeln.
+    #[serde(default = "default_header_dist")]
+    pub header_dist: f32,
+    /// Abstand der Fußzeile von der unteren Blattkante in Pixeln.
+    #[serde(default = "default_footer_dist")]
+    pub footer_dist: f32,
 }
 
 impl PageSetup {
     /// A4 portrait at 96 dpi (210 x 297 mm) with 1 inch margins.
     pub fn a4() -> Self {
-        Self { width: 794.0, height: 1123.0, margin_top: 96.0, margin_right: 96.0, margin_bottom: 96.0, margin_left: 96.0 }
+        Self {
+            width: 794.0,
+            height: 1123.0,
+            margin_top: 96.0,
+            margin_right: 96.0,
+            margin_bottom: 96.0,
+            margin_left: 96.0,
+            gutter: 0.0,
+            mirror: false,
+            header_dist: default_header_dist(),
+            footer_dist: default_footer_dist(),
+        }
+    }
+    /// A5 portrait at 96 dpi (148 x 210 mm) with 1 inch margins.
+    pub fn a5() -> Self {
+        let mut p = Self::a4();
+        p.width = 14.8 * CM;
+        p.height = 21.0 * CM;
+        p
     }
     /// US Letter at 96 dpi with 1 inch margins.
     pub fn letter() -> Self {
-        Self { width: 816.0, height: 1056.0, margin_top: 96.0, margin_right: 96.0, margin_bottom: 96.0, margin_left: 96.0 }
+        Self { width: 816.0, height: 1056.0, margin_top: 96.0, margin_right: 96.0, margin_bottom: 96.0, margin_left: 96.0, gutter: 0.0, mirror: false, header_dist: default_header_dist(), footer_dist: default_footer_dist() }
+    }
+    /// Standard wiederherstellen: A4 hoch, 2,5 cm Ränder rundum, kein Bundsteg,
+    /// keine Spiegelränder, Kopf-/Fußzeile 1,27 cm von der Blattkante.
+    pub fn standard() -> Self {
+        let mut p = Self::a4();
+        let m = 2.5 * CM;
+        p.margin_top = m;
+        p.margin_bottom = m;
+        p.margin_left = m;
+        p.margin_right = m;
+        p.gutter = 0.0;
+        p.mirror = false;
+        p.header_dist = 1.27 * CM;
+        p.footer_dist = 1.27 * CM;
+        p
+    }
+    /// Satzspiegelbreite: Blattbreite abzüglich innerem und äußerem Rand sowie Bundsteg.
+    pub fn usable_width(&self) -> f32 {
+        (self.width - self.margin_left - self.margin_right - self.gutter).max(120.0)
+    }
+    /// Ränder einer Seite (0-basiert): bei Spiegelrändern wechseln innen/außen.
+    pub fn side_margins(&self, page_index: usize) -> (f32, f32) {
+        let m = 0.25 * CM;
+        if self.mirror {
+            if page_index % 2 == 0 {
+                ((self.margin_left + self.gutter).max(m.min(0.0)), self.margin_right.max(0.0))
+            } else {
+                (self.margin_right.max(0.0), (self.margin_left + self.gutter).max(0.0))
+            }
+        } else {
+            ((self.margin_left + self.gutter).max(0.0), self.margin_right.max(0.0))
+        }
     }
     pub fn with_margins(mut self, m: f32) -> Self {
         self.margin_top = m;
@@ -122,12 +195,21 @@ pub struct Run {
     /// Bildzuschnitt `[links, oben, rechts, unten]` als Bruchteil (0..0,9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<[f32; 4]>,
-    /// Bild-Umbruch: `inline` (Standard), `squareLeft`, `squareRight`, `behind`, `front`.
+    /// Bild-Umbruch: `inline` (Standard), `squareLeft`, `squareRight`, `tight`, `behind`, `front`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<String>,
     /// Bild-Versatz `[x, y]` in Pixeln.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<[f32; 2]>,
+    /// Fußnotenverweis: Kennung der Fußnote in `Document.footnotes`. Ein
+    /// Verweis hat keine Zeichen, die Textoffsets bleiben unverändert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footnote: Option<u32>,
+    /// Kommentare, die diesen Textbereich markieren (Kennungen in
+    /// `Document.comments`). Ein leerer Lauf mit Kommentaren ist ein
+    /// Punkt-Anker an der Cursorstelle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<u32>,
 }
 
 impl Run {
@@ -146,11 +228,12 @@ impl Run {
         [c[0].clamp(0.0, 0.9), c[1].clamp(0.0, 0.9), c[2].clamp(0.0, 0.9), c[3].clamp(0.0, 0.9)]
     }
 
-    /// Umbruchart des Bildes (`inline`, `squareLeft`, `squareRight`, `behind`, `front`).
+    /// Umbruchart des Bildes (`inline`, `squareLeft`, `squareRight`, `tight`, `behind`, `front`).
     pub fn image_wrap(&self) -> &str {
         match self.wrap.as_deref() {
             Some("squareLeft") => "squareLeft",
             Some("squareRight") => "squareRight",
+            Some("tight") => "tight",
             Some("behind") => "behind",
             Some("front") => "front",
             _ => "inline",
@@ -163,7 +246,7 @@ impl Run {
     }
 
     pub fn char_len(&self) -> usize {
-        if self.image.is_some() {
+        if self.image.is_some() || self.footnote.is_some() {
             0
         } else {
             self.text.chars().count()
@@ -180,6 +263,8 @@ impl Run {
             && self.size == other.size
             && self.highlight == other.highlight
             && self.image == other.image
+            && self.footnote == other.footnote
+            && self.comments == other.comments
     }
 
     pub fn apply(&mut self, patch: &FormatPatch) {
@@ -293,6 +378,15 @@ pub struct Paragraph {
     /// Absatzrahmen: Linienfarbe als `#rrggbb`, `None` heißt kein Rahmen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<String>,
+    /// Verzeichnis-Eintrag: Ebene (0 Titel, 1–3 Überschrift 1–3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toc_level: Option<u8>,
+    /// Verzeichnis-Eintrag: Absatzindex der zugehörigen Überschrift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toc_target: Option<usize>,
+    /// Verzeichnis-Eintrag: Seitenzahl der Überschrift (1-basiert).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toc_page: Option<u32>,
 }
 
 fn is_default_align(a: &Align) -> bool {
@@ -331,7 +425,7 @@ impl Paragraph {
     pub fn normalize(&mut self) {
         let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
         for mut run in self.runs.drain(..) {
-            if run.char_len() == 0 && run.image.is_none() {
+            if run.char_len() == 0 && run.image.is_none() && run.footnote.is_none() && run.comments.is_empty() {
                 continue;
             }
             let norm_color = |c: Option<String>| match c {
@@ -431,6 +525,73 @@ fn split_runs_at(runs: &[Run], at: usize) -> (Vec<Run>, Vec<Run>) {
     (before, after)
 }
 
+/// Ein Empfänger der Empfängerliste im Register „Sendungen“.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+pub struct Recipient {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub street: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plz: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub city: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub salutation: String,
+}
+
+/// Feldnamen für Platzhalter im Seriendruck in Anzeigereihenfolge: «Anrede», «Name», «Straße», «PLZ», «Ort».
+pub const MERGE_FIELDS: &[&str] = &["Anrede", "Name", "Straße", "PLZ", "Ort"];
+
+/// Platzhalter eines Feldes in französischen Anführungszeichen, z. B. «Name».
+pub fn placeholder_text(key: &str) -> String {
+    format!("«{key}»")
+}
+
+fn recipient_field<'a>(r: &'a Recipient, key: &str) -> &'a str {
+    match key {
+        "Anrede" => &r.salutation,
+        "Name" => &r.name,
+        "Straße" => &r.street,
+        "PLZ" => &r.plz,
+        "Ort" => &r.city,
+        _ => "",
+    }
+}
+
+/// Ersetzt die Platzhalter «Anrede», «Name», «Straße», «PLZ» und «Ort» durch die Werte des Empfängers.
+/// Leere Felder werden leer ersetzt (kein „undefined“, kein «»); unbekannte Platzhalter bleiben stehen.
+pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
+    let mut out = text.to_string();
+    for key in MERGE_FIELDS {
+        let ph = placeholder_text(key);
+        if out.contains(&ph) {
+            out = out.replace(&ph, recipient_field(r, key));
+        }
+    }
+    out
+}
+
+/// Zwei Beispielzeilen für die Empfängerliste beim ersten Öffnen.
+pub fn recipient_samples() -> Vec<Recipient> {
+    vec![
+        Recipient {
+            name: "Erika Mustermann".into(),
+            street: "Hauptstraße 1".into(),
+            plz: "10115".into(),
+            city: "Berlin".into(),
+            salutation: "Frau".into(),
+        },
+        Recipient {
+            name: "Max Beispiel".into(),
+            street: "Am Anger 7".into(),
+            plz: "20095".into(),
+            city: "Hamburg".into(),
+            salutation: "Herr".into(),
+        },
+    ]
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Document {
     #[serde(default = "writer_format_id")]
@@ -472,6 +633,39 @@ pub struct Document {
     /// nicht exportiert werden können.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub export_notes: Vec<String>,
+    /// Fußnoten; die Nummer ergibt sich aus der Reihenfolge der Verweise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub footnotes: Vec<Footnote>,
+    /// Kommentare (Randnotizen); Antworten sind eigene Einträge mit `parent`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
+}
+
+/// Eine Fußnote mit stabilem Schlüssel und editierbarem Text.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct Footnote {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// Ein Kommentar mit Autor, Datum, Text, Erledigt-Zustand und optionalem
+/// Elternkommentar (eine Antwortebene).
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct Comment {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
 }
 
 fn is_one_u8(v: &u8) -> bool {
@@ -744,9 +938,10 @@ impl Table {
 }
 
 /// Aktives umflossenes Bild beim Seitenumbruch.
+#[derive(Clone)]
 struct FloatBox {
-    #[allow(dead_code)]
     left: bool,
+    x: f32,
     w: f32,
     top: f32,
     bottom: f32,
@@ -759,6 +954,8 @@ pub struct PageInfo {
     pub paragraphs: Vec<usize>,
     /// True when the page starts only because the previous page was full.
     pub auto: bool,
+    /// Fußnoten, deren Verweis auf dieser Seite steht (in Reihenfolge).
+    pub footnotes: Vec<u32>,
 }
 
 fn writer_format_id() -> String {
@@ -792,6 +989,8 @@ impl Default for Document {
             textboxes: Vec::new(),
             shapes: Vec::new(),
             export_notes: Vec::new(),
+            footnotes: Vec::new(),
+            comments: Vec::new(),
         }
     }
 }
@@ -813,7 +1012,58 @@ impl Document {
         if self.paragraphs.is_empty() {
             self.paragraphs.push(Paragraph::new());
         }
+        // Kommentare: Eltern auf Wurzel umbiegen (eine Antwortebene), ungültige
+        // Eltern entfernen und nur Kommentare mit Anker (bzw. Antworten auf
+        // verankerte Wurzeln) behalten.
+        let parent_of: std::collections::HashMap<u32, Option<u32>> = self.comments.iter().map(|c| (c.id, c.parent)).collect();
+        for c in &mut self.comments {
+            if let Some(pid) = c.parent {
+                if pid == c.id {
+                    c.parent = None;
+                } else if let Some(pp) = parent_of.get(&pid) {
+                    if pp.is_some() {
+                        c.parent = *pp;
+                    }
+                } else {
+                    c.parent = None;
+                }
+            }
+        }
+        let root_ids: std::collections::HashSet<u32> = self.comments.iter().filter(|c| c.parent.is_none()).map(|c| c.id).collect();
+        let mut anchored_roots: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for p in &self.paragraphs {
+            for r in &p.runs {
+                for id in &r.comments {
+                    if root_ids.contains(id) {
+                        anchored_roots.insert(*id);
+                    }
+                }
+            }
+        }
+        self.comments.retain(|c| {
+            match c.parent {
+                None => anchored_roots.contains(&c.id),
+                Some(pid) => anchored_roots.contains(&pid),
+            }
+        });
         for p in &mut self.paragraphs {
+            for r in &mut p.runs {
+                r.comments.retain(|id| anchored_roots.contains(id));
+                let mut seen = std::collections::HashSet::new();
+                r.comments.retain(|id| seen.insert(*id));
+            }
+        }
+        // Nur Fußnoten behalten, auf die ein Verweis zeigt.
+        let referenced: std::collections::HashSet<u32> = self
+            .paragraphs
+            .iter()
+            .flat_map(|p| p.runs.iter())
+            .filter_map(|r| r.footnote)
+            .collect();
+        self.footnotes.retain(|f| referenced.contains(&f.id));
+        let known: std::collections::HashSet<u32> = self.footnotes.iter().map(|f| f.id).collect();
+        for p in &mut self.paragraphs {
+            p.runs.retain(|r| r.footnote.map(|id| known.contains(&id)).unwrap_or(true));
             p.normalize();
         }
         if self.font_size < 4.0 {
@@ -844,6 +1094,20 @@ impl Document {
             let re = pos + len;
             pos = re;
             if run.image.is_some() && len == 0 {
+                if rs >= start && rs < end {
+                    out.push(run.clone());
+                }
+                continue;
+            }
+            if run.footnote.is_some() && len == 0 {
+                // Verweise bleiben wie Bilder an ihrer Position stehen.
+                if rs >= start && rs < end {
+                    out.push(run.clone());
+                }
+                continue;
+            }
+            if run.text.is_empty() && run.image.is_none() && run.footnote.is_none() && !run.comments.is_empty() {
+                // Punkt-Anker für Kommentare bleibt an seiner Position stehen.
                 if rs >= start && rs < end {
                     out.push(run.clone());
                 }
@@ -1271,7 +1535,7 @@ impl Document {
 
     /// Estimated height of one paragraph in pixels (font size, wrapping, images).
     pub fn paragraph_height(&self, p: &Paragraph) -> f32 {
-        let usable_w = (self.page.width - self.page.margin_left - self.page.margin_right).max(120.0);
+        let usable_w = self.page.usable_width();
         self.paragraph_height_at(p, usable_w, 0.5)
     }
 
@@ -1280,7 +1544,8 @@ impl Document {
     /// larger value because lines wrap earlier.
     fn paragraph_height_at(&self, p: &Paragraph, width: f32, char_em: f32) -> f32 {
         let usable_w = width.max(60.0);
-        let max_size = p.runs.iter().filter_map(|r| r.size).fold(self.font_size, f32::max);
+        // `Run.size` ist bei Bildern die Breite in Pixeln, keine Schriftgröße.
+        let max_size = p.runs.iter().filter(|r| r.image.is_none()).filter_map(|r| r.size).fold(self.font_size, f32::max);
         let px = max_size * 96.0 / 72.0;
         let line_h = px * 1.5;
         let cpl = (usable_w / (px * char_em)).max(8.0);
@@ -1288,7 +1553,8 @@ impl Document {
         for seg in p.text().split('\n') {
             lines += ((seg.chars().count() as f32) / cpl).ceil().max(1.0);
         }
-        lines * line_h + 8.0
+        // Bilder im Textfluss zählen mit ihrer eigenen Höhe; verankerte Bilder nicht.
+        (lines * line_h).max(Self::inline_images_height(p)) + 8.0
     }
 
     fn tables_height_after(&self, para: usize) -> f32 {
@@ -1306,11 +1572,40 @@ impl Document {
         self.tables.iter().enumerate().filter(|(_, t)| t.after.min(last) == para).collect()
     }
 
+    /// Nur verankerte Bilder im Absatz (kein Text): Der Absatz hat keine eigene
+    /// Zeilenhöhe, der Text der Folgeabsätze läuft neben dem Bild.
+    fn anchored_image_only(p: &Paragraph) -> bool {
+        !p.runs.is_empty()
+            && p.runs.iter().all(|r| {
+                r.image.is_some()
+                    && r.text.is_empty()
+                    && matches!(r.image_wrap(), "squareLeft" | "squareRight" | "tight")
+            })
+    }
+
+    /// Höhe der Bilder im Textfluss (inline) in Pixeln, 0 ohne solche Bilder.
+    fn inline_images_height(p: &Paragraph) -> f32 {
+        p.runs
+            .iter()
+            .filter(|r| r.image.is_some() && r.image_wrap() == "inline")
+            .map(|r| {
+                let w = r.size.unwrap_or(240.0).max(8.0);
+                let c = r.crop_frac();
+                let f = (1.0 - c[1] - c[3]).max(0.05);
+                let hh = match r.image_h.filter(|v| *v > 1.0) {
+                    Some(h) => h * f,
+                    None => w * 0.75 * f,
+                };
+                hh.max(4.0) + 12.0
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// Maße eines umflossenen Bildes für den Seitenumbruch:
     /// `(links?, Breite, Gesamthöhe ab Absatzanfang, Abstand oben)`.
     fn float_metrics(run: &Run) -> Option<(bool, f32, f32, f32)> {
         let wrap = run.image_wrap();
-        if (wrap != "squareLeft" && wrap != "squareRight") || run.image.is_none() {
+        if (wrap != "squareLeft" && wrap != "squareRight" && wrap != "tight") || run.image.is_none() {
             return None;
         }
         let w = run.size.unwrap_or(240.0).max(8.0);
@@ -1322,22 +1617,84 @@ impl Document {
         };
         let (dx, dy) = run.image_pos();
         let top_off = (6.0 + dy).max(0.0);
-        let width = cw + (12.0 + dx).max(0.0) + 14.0;
-        Some((wrap == "squareLeft", width, top_off + ch + 8.0, top_off))
+        let (left, width) = if wrap == "squareRight" {
+            (false, cw + (12.0 + dx).max(0.0) + 14.0)
+        } else if wrap == "tight" {
+            // Eng: Text direkt rechts neben dem Bild, geringer Abstand.
+            (true, dx.max(0.0) + cw + 6.0)
+        } else {
+            (true, cw + (12.0 + dx).max(0.0) + 14.0)
+        };
+        Some((left, width, top_off + ch + 8.0, top_off))
+    }
+
+    /// Setzt ein umflossenes Bild wie CSS-Floats: links bzw. rechts am Rand,
+    /// daneben weitere Bilder, sonst darunter (keine Überlappung).
+    fn place_float(floats: &mut Vec<FloatBox>, left: bool, w: f32, box_h: f32, base: f32, usable_w: f32) -> FloatBox {
+        let mut y = base;
+        for _ in 0..64 {
+            let mut x = if left { 0.0 } else { (usable_w - w).max(0.0) };
+            let mut limit = if left { usable_w } else { 0.0 };
+            let mut hit = false;
+            for f in floats.iter() {
+                if f.top < y + box_h - 0.5 && f.bottom > y + 0.5 {
+                    hit = true;
+                    if left {
+                        if f.left {
+                            x = x.max(f.x + f.w);
+                        } else {
+                            limit = limit.min(f.x);
+                        }
+                    } else if !f.left {
+                        x = x.min(f.x - w);
+                    } else {
+                        limit = limit.max(f.x + f.w);
+                    }
+                }
+            }
+            let fits = if left { x + w <= limit + 0.5 } else { x >= limit - 0.5 };
+            if !hit || fits {
+                let fb = FloatBox { left, x: x.max(0.0), w, top: y, bottom: y + box_h };
+                floats.push(fb.clone());
+                return fb;
+            }
+            let next = floats
+                .iter()
+                .filter(|f| f.top < y + box_h - 0.5 && f.bottom > y + 0.5)
+                .map(|f| f.bottom)
+                .fold(y, f32::max);
+            y = if next > y + 0.5 { next } else { y + box_h };
+        }
+        let fb = FloatBox { left, x: if left { 0.0 } else { (usable_w - w).max(0.0) }, w, top: y, bottom: y + box_h };
+        floats.push(fb.clone());
+        fb
     }
 
     /// Absatzhöhe neben aktiven Float-Bildern: Zeilen wechseln die Breite,
-    /// sobald sie unterhalb eines Bildes weiterlaufen.
+    /// sobald sie unterhalb eines Bildes weiterlaufen. Absätze mit nur
+    /// verankerten Bildern haben keine Zeilenhöhe.
     fn paragraph_height_beside(&self, p: &Paragraph, usable_w: f32, floats: &[FloatBox], y0: f32) -> f32 {
-        let max_size = p.runs.iter().filter_map(|r| r.size).fold(self.font_size, f32::max);
+        if Self::anchored_image_only(p) {
+            return 0.0;
+        }
+        // `Run.size` ist bei Bildern die Breite in Pixeln, keine Schriftgröße.
+        let max_size = p.runs.iter().filter(|r| r.image.is_none()).filter_map(|r| r.size).fold(self.font_size, f32::max);
         let px = max_size * 96.0 / 72.0;
         let line_h = px * 1.5;
         let mut y = y0;
         for seg in p.text().split('\n') {
             let mut rem = seg.chars().count();
             loop {
-                let fw: f32 = floats.iter().filter(|f| f.top <= y + 1.0 && f.bottom > y + 0.5).map(|f| f.w).sum();
-                let avail = (usable_w - fw).max(40.0);
+                let mut lo = 0.0f32;
+                let mut ro = 0.0f32;
+                for f in floats.iter().filter(|f| f.top <= y + 1.0 && f.bottom > y + 0.5) {
+                    if f.left {
+                        lo = lo.max(f.x + f.w);
+                    } else {
+                        ro = ro.max(usable_w - f.x);
+                    }
+                }
+                let avail = (usable_w - lo - ro).max(40.0);
                 let cpl = (avail / (px * 0.5)).floor().max(8.0) as usize;
                 let take = if rem == 0 { 0 } else { rem.min(cpl).max(1) };
                 rem -= take;
@@ -1347,79 +1704,87 @@ impl Document {
                 }
             }
         }
-        (y - y0) + 8.0
+        (y - y0).max(Self::inline_images_height(p)) + 8.0
     }
 
     /// Seitenumbruch mit umflossenen Bildern (einspaltig): Absätze laufen
     /// neben dem Bild mit schmalerer Breite weiter und darunter wieder voll;
+    /// Bilder stehen nebeneinander bzw. untereinander, ohne zu überlappen;
     /// ein Bild, das nicht mehr auf die Seite passt, beginnt die nächste Seite.
-    fn paginate_floats(&self, usable: f32, usable_w: f32) -> Vec<PageInfo> {
-        let mut pages: Vec<PageInfo> = vec![PageInfo { paragraphs: Vec::new(), auto: false }];
+    fn paginate_floats(&self, usable: f32, usable_w: f32, fn_h: &[f32]) -> Vec<PageInfo> {
+        let mut pages: Vec<PageInfo> = vec![PageInfo { paragraphs: Vec::new(), auto: false, footnotes: Vec::new() }];
         let mut floats: Vec<FloatBox> = Vec::new();
         let mut used = 0.0f32;
         for (i, p) in self.paragraphs.iter().enumerate() {
+            let reserve = |idx: usize| fn_h.get(idx).copied().unwrap_or(0.0);
+            let page_usable = |idx: usize| (usable - fn_h.get(idx).copied().unwrap_or(0.0)).max(100.0);
             let own: Vec<(bool, f32, f32, f32)> = p.runs.iter().filter_map(Self::float_metrics).collect();
             let cur = pages.last().map(|pg| pg.paragraphs.len()).unwrap_or(0);
-            let mut fresh = cur == 0;
-            if cur > 0 && p.break_before {
-                pages.push(PageInfo { paragraphs: vec![i], auto: false });
+            let hard_break = cur > 0 && p.break_before;
+            let cur_usable = page_usable(pages.len().saturating_sub(1));
+            // Eigene Bilder auf der aktuellen Seite versuchsweise setzen.
+            let mut trial = floats.clone();
+            let mut own_bottom = 0.0f32;
+            if !hard_break {
+                for (left, w, h, _) in &own {
+                    let fb = Self::place_float(&mut trial, *left, *w, *h, used, usable_w);
+                    own_bottom = own_bottom.max(fb.bottom);
+                }
+            }
+            let overflow = cur > 0 && !hard_break && !own.is_empty() && own_bottom > cur_usable + 0.5;
+            let new_page = hard_break || overflow;
+            if new_page {
+                pages.push(PageInfo { paragraphs: Vec::new(), auto: !hard_break, footnotes: Vec::new() });
                 floats.clear();
                 used = 0.0;
-                fresh = true;
-            } else if cur > 0 && !own.is_empty() {
-                let bottom = own.iter().map(|(_, _, h, _)| used + *h).fold(0.0f32, f32::max);
-                if bottom > usable + 0.5 {
-                    pages.push(PageInfo { paragraphs: vec![i], auto: true });
-                    floats.clear();
-                    used = 0.0;
-                    fresh = true;
+                for (left, w, h, _) in &own {
+                    Self::place_float(&mut floats, *left, *w, *h, 0.0, usable_w);
                 }
-            }
-            let add_own = |floats: &mut Vec<FloatBox>, base: f32| {
-                for (left, w, h, top_off) in &own {
-                    floats.push(FloatBox { left: *left, w: *w, top: base + *top_off, bottom: base + *h });
-                }
-            };
-            add_own(&mut floats, used);
-            let mut h = self.paragraph_height_beside(p, usable_w, &floats, used);
-            if !fresh && used + h > usable + 0.5 {
-                // Passt der Absatz nicht mehr auf die Seite: neue Seite, eigenes Bild dort neu ansetzen.
-                pages.push(PageInfo { paragraphs: vec![i], auto: true });
-                floats.clear();
-                add_own(&mut floats, 0.0);
-                h = self.paragraph_height_beside(p, usable_w, &floats, 0.0);
-                used = h;
-                fresh = true;
             } else {
-                used += h;
+                floats = trial;
             }
-            used += self.tables_height_after(i);
-            if !fresh {
-                if let Some(pg) = pages.last_mut() {
-                    pg.paragraphs.push(i);
+            let page_u = page_usable(pages.len().saturating_sub(1));
+            let h = self.paragraph_height_beside(p, usable_w, &floats, used);
+            if cur > 0 && !new_page && used + h > page_u + 0.5 && !Self::anchored_image_only(p) {
+                // Passt der Absatz nicht mehr auf die Seite: neue Seite, eigenes Bild dort neu ansetzen.
+                pages.push(PageInfo { paragraphs: vec![i], auto: true, footnotes: Vec::new() });
+                floats.clear();
+                used = 0.0;
+                for (left, w, hh, _) in &own {
+                    Self::place_float(&mut floats, *left, *w, *hh, 0.0, usable_w);
                 }
+                let h2 = self.paragraph_height_beside(p, usable_w, &floats, 0.0);
+                used = h2 + self.tables_height_after(i);
+                let _ = reserve;
+                continue;
+            }
+            used += h + self.tables_height_after(i);
+            if let Some(pg) = pages.last_mut() {
+                pg.paragraphs.push(i);
             }
         }
         pages
     }
 
-    /// Split the document into pages. Hard page breaks (`break_before`) start a
-    /// page where they are; a full page starts a new one automatically.
-    pub fn paginate(&self) -> Vec<PageInfo> {
+    /// Seitenumbruch ohne Fußnoten-Reservierung (bzw. mit vorgegebenen
+    /// Fußnotenhöhen je Seite). `fn_h[i]` ist die Höhe des Fußnotenbereichs
+    /// auf Seite `i` in Pixeln.
+    fn paginate_body(&self, fn_h: &[f32]) -> Vec<PageInfo> {
         let usable = self.usable_height();
+        let page_usable = |idx: usize| (usable - fn_h.get(idx).copied().unwrap_or(0.0)).max(100.0);
         // Spaltenlayout: Der Text füllt so viele Spalten nebeneinander, wie
         // eingestellt sind; jede Spalte ist nur (Blattbreite − Abstände) / Spalten
         // breit. Die Seitenhöhe ist deshalb die halbe (bzw. geteilte) Textmenge,
         // Tabellen zählen dabei voll mit.
         let cols = self.columns.clamp(1, 4) as f32;
-        let usable_w = (self.page.width - self.page.margin_left - self.page.margin_right).max(120.0);
+        let usable_w = self.page.usable_width();
         let col_gap = 36.0;
         let col_w = ((usable_w - col_gap * (cols - 1.0)) / cols).max(80.0);
         let has_float = cols == 1.0 && self.paragraphs.iter().any(|p| p.runs.iter().any(|r| Self::float_metrics(r).is_some()));
         if has_float {
-            return self.paginate_floats(usable, usable_w);
+            return self.paginate_floats(usable, usable_w, fn_h);
         }
-        let mut pages: Vec<PageInfo> = vec![PageInfo { paragraphs: Vec::new(), auto: false }];
+        let mut pages: Vec<PageInfo> = vec![PageInfo { paragraphs: Vec::new(), auto: false, footnotes: Vec::new() }];
         let mut used = 0.0f32;
         for (i, p) in self.paragraphs.iter().enumerate() {
             let h = if cols > 1.0 {
@@ -1429,10 +1794,10 @@ impl Document {
             };
             let cur = pages.last().map(|pg| pg.paragraphs.len()).unwrap_or(0);
             if cur > 0 && p.break_before {
-                pages.push(PageInfo { paragraphs: vec![i], auto: false });
+                pages.push(PageInfo { paragraphs: vec![i], auto: false, footnotes: Vec::new() });
                 used = h;
-            } else if cur > 0 && used + h > usable {
-                pages.push(PageInfo { paragraphs: vec![i], auto: true });
+            } else if cur > 0 && used + h > page_usable(pages.len() - 1) {
+                pages.push(PageInfo { paragraphs: vec![i], auto: true, footnotes: Vec::new() });
                 used = h;
             } else {
                 if let Some(pg) = pages.last_mut() {
@@ -1440,6 +1805,87 @@ impl Document {
                 }
                 used += h;
             }
+        }
+        pages
+    }
+
+    /// Reservehöhe des Fußnotenbereichs für die Fußnoten einer Seite.
+    pub fn footnote_area_height(&self, ids: &[u32]) -> f32 {
+        if ids.is_empty() {
+            return 0.0;
+        }
+        let width = self.page.usable_width().max(120.0);
+        let px = 9.0 * 96.0 / 72.0;
+        let line_h = px * 1.45;
+        let cpl = (width / (px * 0.5)).max(10.0);
+        let mut h = 20.0; // Trennlinie und Abstand
+        for id in ids {
+            if let Some(f) = self.footnote(*id) {
+                let mut lines = 0.0f32;
+                for seg in f.text.split('\n') {
+                    lines += ((seg.chars().count() as f32) / cpl).ceil().max(1.0);
+                }
+                h += lines * line_h + 5.0;
+            }
+        }
+        h
+    }
+
+    /// Split the document into pages. Hard page breaks (`break_before`) start a
+    /// page where they are; a full page starts a new one automatically. Der
+    /// Fußnotenbereich jeder Seite wird reserviert und enthält nur die Noten,
+    /// deren Verweis auf dieser Seite steht.
+    pub fn paginate(&self) -> Vec<PageInfo> {
+        if self.footnotes.is_empty() {
+            return self.paginate_body(&[]);
+        }
+        let mut fn_h: Vec<f32> = Vec::new();
+        for _ in 0..16 {
+            let mut pages = self.paginate_body(&fn_h);
+            let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+            let mut new_h: Vec<f32> = Vec::new();
+            let mut fns: Vec<Vec<u32>> = Vec::new();
+            for pg in &pages {
+                let mut ids: Vec<u32> = Vec::new();
+                for &pi in &pg.paragraphs {
+                    if let Some(p) = self.paragraphs.get(pi) {
+                        for r in &p.runs {
+                            if let Some(id) = r.footnote {
+                                if self.footnotes.iter().any(|f| f.id == id) && seen.insert(id) {
+                                    ids.push(id);
+                                }
+                            }
+                        }
+                    }
+                }
+                new_h.push(self.footnote_area_height(&ids));
+                fns.push(ids);
+            }
+            let same = new_h.len() == fn_h.len() && new_h.iter().zip(fn_h.iter()).all(|(a, b)| (a - b).abs() < 0.01);
+            if same || fn_h.is_empty() && new_h.iter().all(|h| *h <= 0.0) {
+                for (pg, ids) in pages.iter_mut().zip(fns) {
+                    pg.footnotes = ids;
+                }
+                return pages;
+            }
+            fn_h = new_h;
+        }
+        let mut pages = self.paginate_body(&fn_h);
+        let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for pg in &mut pages {
+            let mut ids = Vec::new();
+            for &pi in &pg.paragraphs {
+                if let Some(p) = self.paragraphs.get(pi) {
+                    for r in &p.runs {
+                        if let Some(id) = r.footnote {
+                            if self.footnotes.iter().any(|f| f.id == id) && seen.insert(id) {
+                                ids.push(id);
+                            }
+                        }
+                    }
+                }
+            }
+            pg.footnotes = ids;
         }
         pages
     }
@@ -1521,6 +1967,7 @@ impl Document {
                 "title" => 0u8,
                 "h1" => 1,
                 "h2" => 2,
+                "h3" => 3,
                 _ => continue,
             };
             let text = p.text().trim().to_string();
@@ -1534,7 +1981,30 @@ impl Document {
     /// Build (or rebuild) a table of contents at the top of the document.
     /// Returns the number of paragraphs inserted.
     pub fn insert_toc(&mut self) -> usize {
-        self.paragraphs.retain(|p| p.style.as_deref() != Some(TOC_STYLE));
+        self.rebuild_toc()
+    }
+
+    /// Recompute the table of contents after text changes.
+    pub fn update_toc(&mut self) -> usize {
+        self.rebuild_toc()
+    }
+
+    fn rebuild_toc(&mut self) -> usize {
+        // Alte Verzeichnisabsätze entfernen und Tabellen-Indizes anpassen.
+        let removed: Vec<usize> = self
+            .paragraphs
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.style.as_deref() == Some(TOC_STYLE))
+            .map(|(i, _)| i)
+            .collect();
+        if !removed.is_empty() {
+            for t in &mut self.tables {
+                let k = removed.iter().filter(|&&i| i <= t.after).count();
+                t.after = t.after.saturating_sub(k);
+            }
+            self.paragraphs.retain(|p| p.style.as_deref() != Some(TOC_STYLE));
+        }
         let entries = self.toc_entries();
         let mut new_paras: Vec<Paragraph> = Vec::new();
         new_paras.push(Paragraph {
@@ -1544,16 +2014,20 @@ impl Document {
         });
         if entries.is_empty() {
             new_paras.push(Paragraph {
-                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“, „Überschrift 1“ oder „Überschrift 2“.") }],
+                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.") }],
                 style: Some(TOC_STYLE.to_string()),
                 ..Default::default()
             });
         } else {
-            for (_, level, text) in &entries {
+            let n = 1 + entries.len();
+            for (pi, level, text) in &entries {
                 new_paras.push(Paragraph {
                     runs: vec![Run::plain(text.clone())],
                     indent: (*level).min(3),
                     style: Some(TOC_STYLE.to_string()),
+                    toc_level: Some(*level),
+                    toc_target: Some(*pi + n),
+                    toc_page: Some(1),
                     ..Default::default()
                 });
             }
@@ -1565,7 +2039,271 @@ impl Document {
         for (i, p) in new_paras.into_iter().enumerate() {
             self.paragraphs.insert(i, p);
         }
+        // Seitenzahlen aus dem aktuellen Umbruch; das Verzeichnis selbst
+        // zählt dabei nicht als Überschrift.
+        let pages = self.paginate();
+        for idx in 0..n {
+            let Some(target) = self.paragraphs.get(idx).and_then(|p| p.toc_target) else { continue };
+            let page = pages
+                .iter()
+                .position(|pg| pg.paragraphs.contains(&target))
+                .map(|p| p as u32 + 1)
+                .unwrap_or(1);
+            if let Some(p) = self.paragraphs.get_mut(idx) {
+                p.toc_page = Some(page);
+            }
+        }
         n
+    }
+
+    /// Nummer einer Fußnote (1-basiert, Reihenfolge der Verweise).
+    pub fn footnote_number(&self, id: u32) -> Option<usize> {
+        let mut n = 0usize;
+        for p in &self.paragraphs {
+            for r in &p.runs {
+                if let Some(fid) = r.footnote {
+                    if self.footnotes.iter().any(|f| f.id == fid) {
+                        n += 1;
+                        if fid == id {
+                            return Some(n);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Footnote text by id.
+    pub fn footnote(&self, id: u32) -> Option<&Footnote> {
+        self.footnotes.iter().find(|f| f.id == id)
+    }
+
+    /// Insert a footnote reference at a flat text offset. Returns
+    /// `(id, caret offset)`; empty footnote text, ready for typing.
+    pub fn insert_footnote(&mut self, offset: usize) -> (u32, usize) {
+        let total = self.total_chars();
+        let (pi, off) = self.locate(offset.min(total));
+        let id = self.footnotes.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        self.footnotes.push(Footnote { id, text: String::new() });
+        let p = &mut self.paragraphs[pi];
+        let len = p.text_len();
+        let left = Self::split_runs(&p.runs, 0, off.min(len));
+        let right = Self::split_runs(&p.runs, off.min(len), len);
+        let mut runs = left;
+        runs.push(Run { footnote: Some(id), ..Default::default() });
+        runs.extend(right);
+        p.runs = runs;
+        p.normalize();
+        (id, offset.min(total))
+    }
+
+    /// Remove a footnote and all references to it; remaining notes renumber.
+    pub fn remove_footnote(&mut self, id: u32) -> bool {
+        let before = self.footnotes.len();
+        for p in &mut self.paragraphs {
+            p.runs.retain(|r| r.footnote != Some(id));
+            p.normalize();
+        }
+        self.footnotes.retain(|f| f.id != id);
+        self.normalize();
+        self.footnotes.len() != before
+    }
+
+    /// Nearest footnote reference in the paragraph at `offset` (for deleting
+    /// when the caret sits next to a mark).
+    pub fn footnote_near(&self, offset: usize) -> Option<u32> {
+        let (pi, off) = self.locate(offset.min(self.total_chars()));
+        let p = self.paragraphs.get(pi)?;
+        let mut pos = 0usize;
+        let mut before = None;
+        let mut any = None;
+        for r in &p.runs {
+            if let Some(id) = r.footnote {
+                any = Some(id);
+                if pos <= off {
+                    before = Some(id);
+                }
+            }
+            pos += r.char_len();
+        }
+        before.or(any)
+    }
+
+    /// Kommentar nach Kennung.
+    pub fn comment(&self, id: u32) -> Option<&Comment> {
+        self.comments.iter().find(|c| c.id == id)
+    }
+
+    /// Wurzelkommentare in Anker-Reihenfolge (für fortlaufende Nummern).
+    pub fn comment_roots(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = Vec::new();
+        for p in &self.paragraphs {
+            for r in &p.runs {
+                for id in &r.comments {
+                    if let Some(c) = self.comment(*id) {
+                        if c.parent.is_none() && !out.contains(id) {
+                            out.push(*id);
+                        }
+                    }
+                }
+            }
+        }
+        for c in &self.comments {
+            if c.parent.is_none() && !out.contains(&c.id) {
+                out.push(c.id);
+            }
+        }
+        out
+    }
+
+    /// Nummer eines Wurzelkommentars (1-basiert); Antworten zählen nicht mit.
+    pub fn comment_number(&self, id: u32) -> Option<usize> {
+        let c = self.comment(id)?;
+        if c.parent.is_some() {
+            return None;
+        }
+        self.comment_roots().iter().position(|x| *x == id).map(|i| i + 1)
+    }
+
+    /// Legt einen Kommentar für den Textbereich `start..end` an. Bei leerer
+    /// Auswahl entsteht ein Punkt-Anker an der Cursorstelle. Gibt die Kennung
+    /// zurück; der Text bleibt zunächst leer.
+    pub fn add_comment(&mut self, start: usize, end: usize, author: &str, date: &str, text: &str) -> u32 {
+        let id = self.comments.iter().map(|c| c.id).max().unwrap_or(0).wrapping_add(1);
+        let author = if author.trim().is_empty() { "StrudelOffice".to_string() } else { author.trim().to_string() };
+        self.comments.push(Comment { id, author, date: date.to_string(), text: text.to_string(), done: false, parent: None });
+        let total = self.total_chars();
+        let start = start.min(total);
+        let end = end.max(start).min(total);
+        if start == end {
+            let (pi, off) = self.locate(start);
+            let p = &mut self.paragraphs[pi];
+            let (left, right) = split_runs_at(&p.runs, off.min(p.text_len()));
+            let mut runs = left;
+            runs.push(Run { comments: vec![id], ..Default::default() });
+            runs.extend(right);
+            p.runs = runs;
+            p.normalize();
+        } else {
+            let mut flat = 0usize;
+            for pi in 0..self.paragraphs.len() {
+                let plen = self.paragraphs[pi].text_len();
+                let ps = flat;
+                let pe = flat + plen;
+                flat = pe + 1;
+                if end <= ps || start >= pe {
+                    continue;
+                }
+                let a = start.saturating_sub(ps).min(plen);
+                let b = end.saturating_sub(ps).min(plen);
+                if a >= b {
+                    continue;
+                }
+                let p = &mut self.paragraphs[pi];
+                let (left, rest) = split_runs_at(&p.runs, a);
+                let (mut mid, right) = split_runs_at(&rest, b - a);
+                for r in &mut mid {
+                    if !r.text.is_empty() && !r.comments.contains(&id) {
+                        r.comments.push(id);
+                    }
+                }
+                let mut runs = left;
+                runs.extend(mid);
+                runs.extend(right);
+                p.runs = runs;
+                p.normalize();
+            }
+        }
+        self.normalize();
+        id
+    }
+
+    /// Antwort auf einen Wurzelkommentar (eine Ebene).
+    pub fn add_comment_reply(&mut self, parent_id: u32, author: &str, date: &str, text: &str) -> Option<u32> {
+        let root = {
+            let p = self.comment(parent_id)?;
+            p.parent.unwrap_or(parent_id)
+        };
+        if self.comment(root).is_none() {
+            return None;
+        }
+        let id = self.comments.iter().map(|c| c.id).max().unwrap_or(0).wrapping_add(1);
+        let author = if author.trim().is_empty() { "StrudelOffice".to_string() } else { author.trim().to_string() };
+        self.comments.push(Comment { id, author, date: date.to_string(), text: text.to_string(), done: false, parent: Some(root) });
+        Some(id)
+    }
+
+    /// Entfernt einen Kommentar (bei einer Wurzel auch alle Antworten) und
+    /// seine Anker; übrige Kommentare werden neu nummeriert.
+    pub fn remove_comment(&mut self, id: u32) -> bool {
+        let Some(target) = self.comment(id).cloned() else { return false };
+        let mut ids = vec![id];
+        if target.parent.is_none() {
+            for c in &self.comments {
+                if c.parent == Some(id) {
+                    ids.push(c.id);
+                }
+            }
+        }
+        let before = self.comments.len();
+        for p in &mut self.paragraphs {
+            for r in &mut p.runs {
+                r.comments.retain(|cid| !ids.contains(cid));
+            }
+            p.normalize();
+        }
+        self.comments.retain(|c| !ids.contains(&c.id));
+        self.normalize();
+        self.comments.len() != before
+    }
+
+    /// Setzt den Erledigt-Zustand eines Kommentars.
+    pub fn set_comment_done(&mut self, id: u32, done: bool) -> bool {
+        let Some(c) = self.comments.iter_mut().find(|c| c.id == id) else { return false };
+        if c.done == done {
+            return false;
+        }
+        c.done = done;
+        true
+    }
+
+    /// Ändert den Text eines Kommentars.
+    pub fn set_comment_text(&mut self, id: u32, text: &str) -> bool {
+        let Some(c) = self.comments.iter_mut().find(|c| c.id == id) else { return false };
+        c.text = text.to_string();
+        true
+    }
+
+    /// Seriendruck: liefert eine Kopie des Dokuments, in der die Platzhalter
+    /// «Anrede», «Name», «Straße», «PLZ» und «Ort» durch die Werte des Empfängers
+    /// ersetzt sind (Absätze, Tabellenzellen, Kopf- und Fußzeile). Leere Felder
+    /// werden leer gelassen, das Original bleibt unverändert.
+    pub fn fill_merge_fields(&self, r: &Recipient) -> Document {
+        let mut d = self.clone();
+        for p in &mut d.paragraphs {
+            for run in &mut p.runs {
+                if run.image.is_none() && run.text.contains('«') {
+                    run.text = replace_merge_fields(&run.text, r);
+                }
+            }
+        }
+        for t in &mut d.tables {
+            for row in &mut t.rows {
+                for cell in row.iter_mut() {
+                    if cell.contains('«') {
+                        *cell = replace_merge_fields(cell, r);
+                    }
+                }
+            }
+        }
+        if d.header.contains('«') {
+            d.header = replace_merge_fields(&d.header, r);
+        }
+        if d.footer.contains('«') {
+            d.footer = replace_merge_fields(&d.footer, r);
+        }
+        d
     }
 
     pub fn to_json(&self) -> String {
@@ -1607,6 +2345,7 @@ pub const STYLE_PRESETS: &[StylePreset] = &[
     StylePreset { id: "title", label: "Titel", font: "Calibri Light", size_pt: 28.0, bold: false, color: "#1f3864" },
     StylePreset { id: "h1", label: "Überschrift 1", font: "Calibri Light", size_pt: 18.0, bold: false, color: "#2b579a" },
     StylePreset { id: "h2", label: "Überschrift 2", font: "Calibri Light", size_pt: 14.0, bold: false, color: "#2b579a" },
+    StylePreset { id: "h3", label: "Überschrift 3", font: "Calibri Light", size_pt: 12.0, bold: false, color: "#2b579a" },
     StylePreset { id: "quote", label: "Zitat", font: "Georgia", size_pt: 11.0, bold: false, color: "#404040" },
 ];
 
@@ -1973,6 +2712,75 @@ mod ext_tests {
     }
 
     #[test]
+    fn footnotes_number_paginate_and_renumber() {
+        let mut doc = Document::with_text("T", &["Erster Absatz", "Zweiter Absatz"]);
+        doc.paragraphs[1].break_before = true;
+        let (id1, _) = doc.insert_footnote(5);
+        if let Some(f) = doc.footnotes.iter_mut().find(|f| f.id == id1) {
+            f.text = "Erste Note".into();
+        }
+        let at2 = doc.para_range(1).0 + 3;
+        let (id2, _) = doc.insert_footnote(at2);
+        if let Some(f) = doc.footnotes.iter_mut().find(|f| f.id == id2) {
+            f.text = "Zweite Note".into();
+        }
+        doc.normalize();
+        let pages = doc.paginate();
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].footnotes, vec![id1]);
+        assert_eq!(pages[1].footnotes, vec![id2]);
+        assert_eq!(doc.footnote_number(id1), Some(1));
+        assert_eq!(doc.footnote_number(id2), Some(2));
+        // Löschen der ersten Note nummeriert die zweite neu.
+        assert!(doc.remove_footnote(id1));
+        assert_eq!(doc.footnote_number(id2), Some(1));
+        let pages = doc.paginate();
+        assert!(pages[0].footnotes.is_empty());
+        assert_eq!(pages[1].footnotes, vec![id2]);
+        // Serialisierung erhält Fußnoten und Verweise.
+        let back = Document::from_json(&doc.to_json()).unwrap();
+        assert_eq!(back.footnotes, doc.footnotes);
+        assert!(back.paragraphs.iter().flat_map(|p| p.runs.iter()).any(|r| r.footnote == Some(id2)));
+    }
+
+    #[test]
+    fn toc_levels_page_numbers_and_update() {
+        let mut doc = Document::with_text("T", &["Teil", "Unter", "Tief", "Text", "Zweite", "Mehr"]);
+        doc.paragraphs[0].style = Some("h1".into());
+        doc.paragraphs[1].style = Some("h2".into());
+        doc.paragraphs[2].style = Some("h3".into());
+        doc.paragraphs[4].style = Some("h1".into());
+        doc.paragraphs[4].break_before = true;
+        doc.paragraphs[5].style = Some("h2".into());
+        let n = doc.insert_toc();
+        assert_eq!(n, 6); // Titel + 5 Einträge
+        let entries: Vec<&Paragraph> = doc.paragraphs.iter().filter(|p| p.toc_level.is_some()).collect();
+        assert_eq!(entries.len(), 5);
+        assert_eq!(entries.iter().map(|p| p.toc_level.unwrap()).collect::<Vec<_>>(), vec![1, 2, 3, 1, 2]);
+        assert_eq!(entries.iter().map(|p| p.text()).collect::<Vec<_>>(), vec!["Teil", "Unter", "Tief", "Zweite", "Mehr"]);
+        assert_eq!(doc.toc_entries().len(), 5, "Verzeichnis zählt nicht als Überschrift");
+        // Seitenzahlen stimmen mit dem Umbruch der Überschriften überein.
+        let pages = doc.paginate();
+        for e in &entries {
+            let target = e.toc_target.unwrap();
+            let page = pages.iter().position(|pg| pg.paragraphs.contains(&target)).unwrap() as u32 + 1;
+            assert_eq!(e.toc_page, Some(page));
+            assert!(matches!(doc.paragraphs[target].style.as_deref(), Some("h1" | "h2" | "h3")));
+        }
+        assert_eq!(entries[0].toc_page, Some(1));
+        assert_eq!(entries[3].toc_page, Some(2));
+        // Textänderung und Aktualisieren: neuer Eintragstext, keine Dubletten.
+        let hidx = doc.paragraphs.iter().position(|p| p.style.as_deref() == Some("h3")).unwrap();
+        doc.paragraphs[hidx].runs = vec![Run::plain("Tief geändert")];
+        let n2 = doc.update_toc();
+        assert_eq!(n2, 6);
+        assert_eq!(doc.paragraphs.iter().filter(|p| p.style.as_deref() == Some(TOC_STYLE)).count(), 6);
+        let changed = doc.paragraphs.iter().find(|p| p.toc_level == Some(3)).unwrap();
+        assert_eq!(changed.text(), "Tief geändert");
+        assert_eq!(changed.toc_page, Some(1));
+    }
+
+    #[test]
     fn toc_lists_headings_only() {
         let mut doc = Document::with_text("T", &["Titel", "Einleitung", "Text", "Unterpunkt"]);
         doc.paragraphs[0].style = Some("title".into());
@@ -2057,5 +2865,206 @@ mod ext_tests {
         assert_eq!(doc.flat_text(), "Ende?");
         // Nichts zu ersetzen: keine Änderung.
         assert!(!doc.replace_range(2, 2, ""));
+    }
+
+    #[test]
+    fn float_image_paragraphs_stay_in_paginated_pages() {
+        let mut doc = Document::default();
+        let mut p0 = Paragraph::new();
+        p0.runs.push(Run::plain("Einleitung."));
+        let mut p1 = Paragraph::new();
+        let mut img = Run::image("data:image/png;base64,iVBORw0KGgo=", 320.0);
+        img.image_h = Some(260.0);
+        img.wrap = Some("squareRight".to_string());
+        img.pos = Some([40.0, 12.0]);
+        p1.runs.push(img);
+        p1.runs.push(Run::plain("Text neben dem Bild."));
+        doc.paragraphs = vec![p0, p1];
+        let pages = doc.paginate();
+        assert!(!pages.is_empty());
+        assert_eq!(pages[0].paragraphs, vec![0, 1], "Absätze mit umflossenem Bild müssen im Seitenumbruch bleiben");
+    }
+
+    #[test]
+    fn float_images_have_no_line_height_and_do_not_overlap() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let img = |wrap: &str, x: f32| {
+            let mut r = Run::image(PNG, 180.0);
+            r.image_h = Some(120.0);
+            r.wrap = Some(wrap.to_string());
+            if x != 0.0 {
+                r.pos = Some([x, 0.0]);
+            }
+            r
+        };
+        let mut doc = Document::default();
+        let mut p0 = Paragraph::new();
+        p0.runs.push(Run::plain("Einleitung."));
+        let mut p1 = Paragraph::new();
+        p1.runs.push(img("squareLeft", 0.0));
+        let mut p2 = Paragraph::new();
+        p2.runs.push(img("squareRight", 10.0));
+        let mut p3 = Paragraph::new();
+        p3.runs.push(img("tight", 0.0));
+        let mut p4 = Paragraph::new();
+        p4.runs.push(Run::plain("Neben dem Bild läuft der Text weiter und soll nicht unter das Bild rutschen. ".repeat(6)));
+        doc.paragraphs = vec![p0, p1, p2, p3, p4];
+        let usable_w = 602.0;
+        let mut floats: Vec<FloatBox> = Vec::new();
+        for p in [&doc.paragraphs[1], &doc.paragraphs[2], &doc.paragraphs[3]] {
+            for (left, w, h, _) in p.runs.iter().filter_map(Document::float_metrics) {
+                Document::place_float(&mut floats, left, w, h, 0.0, usable_w);
+            }
+            assert_eq!(doc.paragraph_height_beside(p, usable_w, &floats, 0.0), 0.0, "Bildabsatz darf keine Zeilenhöhe haben");
+        }
+        assert_eq!(floats.len(), 3);
+        for a in 0..floats.len() {
+            for b in (a + 1)..floats.len() {
+                let (fa, fb) = (&floats[a], &floats[b]);
+                let v = fa.top < fb.bottom - 0.5 && fb.top < fa.bottom - 0.5;
+                let h = fa.x < fb.x + fb.w - 0.5 && fb.x < fa.x + fa.w - 0.5;
+                assert!(!(v && h), "Bilder überlappen (x {} / {}, y {} / {})", fa.x, fb.x, fa.top, fb.top);
+            }
+        }
+        let h_beside = doc.paragraph_height_beside(&doc.paragraphs[4], usable_w, &floats, 0.0);
+        let h_alone = doc.paragraph_height_beside(&doc.paragraphs[4], usable_w, &[], 0.0);
+        assert!(h_beside > h_alone, "Text neben dem Bild muss schmaler umbrechen: {h_beside} <= {h_alone}");
+        assert_eq!(doc.paginate()[0].paragraphs, vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn inline_image_uses_image_height_not_width_as_font_size() {
+        const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+        let mut doc = Document::default();
+        let mut p = Paragraph::new();
+        let mut r = Run::image(PNG, 320.0);
+        r.image_h = Some(260.0);
+        p.runs.push(r);
+        let h = doc.paragraph_height(&p);
+        assert!((h - 280.0).abs() < 2.0, "Bild im Textfluss: Höhe {h} statt 260 + 12 + 8");
+    }
+
+    #[test]
+    fn recipient_samples_and_storage_roundtrip() {
+        let samples = recipient_samples();
+        assert_eq!(samples.len(), 2, "beim ersten Öffnen zwei Beispielzeilen");
+        assert_eq!(samples[0].salutation, "Frau");
+        assert_eq!(samples[0].name, "Erika Mustermann");
+        assert_eq!(samples[0].city, "Berlin");
+        assert_eq!(samples[1].name, "Max Beispiel");
+        // Die Liste wird im Browser als JSON gespeichert und wieder gelesen;
+        // leere Felder werden weggelassen und kommen leer zurück.
+        let list = vec![
+            samples[0].clone(),
+            Recipient { name: "Petra Ohne-PLZ".into(), ..Default::default() },
+        ];
+        let json = serde_json::to_string(&list).unwrap();
+        assert!(!json.contains("undefined"), "kein undefined im Speicher: {json}");
+        let back: Vec<Recipient> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, list);
+        assert_eq!(back[1].plz, "");
+        assert_eq!(back[1].city, "");
+        let empty: Vec<Recipient> = serde_json::from_str("[]").unwrap();
+        assert!(empty.is_empty(), "eine gespeicherte leere Liste bleibt leer");
+        // Platzhalter: Feldname in französischen Anführungszeichen.
+        assert_eq!(MERGE_FIELDS, &["Anrede", "Name", "Straße", "PLZ", "Ort"]);
+        assert_eq!(placeholder_text("Name"), "«Name»");
+        assert_eq!(placeholder_text("Straße"), "«Straße»");
+    }
+
+    #[test]
+    fn merge_fields_replace_all_placeholders_without_undefined() {
+        let mut doc = Document::with_text(
+            "Serienbrief",
+            &["«Anrede»", "«Name»", "«Straße»", "«PLZ» «Ort»", "Ohne Platzhalter «Firma»."],
+        );
+        doc.header = "An: «Name» («Ort»)".to_string();
+        doc.footer = "«PLZ» «Ort»".to_string();
+        let mut t = Table::new(1, 2);
+        t.set_cell(0, 0, "«Name»");
+        t.set_cell(0, 1, "«Ort»");
+        doc.tables.push(t);
+
+        let full = Recipient {
+            name: "Erika Mustermann".into(),
+            street: "Hauptstraße 1".into(),
+            plz: "10115".into(),
+            city: "Berlin".into(),
+            salutation: "Frau".into(),
+        };
+        let out = doc.fill_merge_fields(&full);
+        assert_eq!(out.paragraphs[0].text(), "Frau");
+        assert_eq!(out.paragraphs[1].text(), "Erika Mustermann");
+        assert_eq!(out.paragraphs[2].text(), "Hauptstraße 1");
+        assert_eq!(out.paragraphs[3].text(), "10115 Berlin");
+        assert_eq!(out.paragraphs[4].text(), "Ohne Platzhalter «Firma».", "unbekannte Platzhalter bleiben stehen");
+        assert_eq!(out.header, "An: Erika Mustermann (Berlin)");
+        assert_eq!(out.footer, "10115 Berlin");
+        assert_eq!(out.tables[0].cell(0, 0), "Erika Mustermann");
+        assert_eq!(out.tables[0].cell(0, 1), "Berlin");
+        assert_eq!(doc.paragraphs[1].text(), "«Name»", "die Vorlage bleibt unverändert");
+
+        // Leere Felder bleiben leer; nirgends steht „undefined“, „«»“ oder ein bekannter Platzhalter.
+        let sparse = Recipient { name: "Max Beispiel".into(), ..Default::default() };
+        let out2 = doc.fill_merge_fields(&sparse);
+        assert_eq!(out2.paragraphs[0].text(), "");
+        assert_eq!(out2.paragraphs[1].text(), "Max Beispiel");
+        assert_eq!(out2.paragraphs[2].text(), "");
+        assert_eq!(out2.paragraphs[3].text(), " ", "PLZ und Ort leer: nur das Leerzeichen dazwischen bleibt");
+        assert_eq!(out2.header, "An: Max Beispiel ()");
+        assert_eq!(out2.tables[0].cell(0, 1), "");
+        let all = out2.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n");
+        assert!(!all.contains("undefined"), "kein undefined im Seriendruck: {all}");
+        assert!(!all.contains("«»"), "kein leeres Anführungszeichenpaar: {all}");
+        for key in MERGE_FIELDS {
+            let ph = placeholder_text(key);
+            assert!(!all.contains(&ph) || *key == "Firma", "Platzhalter {ph} darf nicht stehen bleiben: {all}");
+        }
+        // Ein völlig leerer Empfänger lässt alle Platzhalter verschwinden.
+        let empty = Recipient::default();
+        let out3 = doc.fill_merge_fields(&empty);
+        let text3 = out3.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n");
+        assert!(!text3.contains("undefined") && !text3.contains("«»"));
+        for key in MERGE_FIELDS {
+            assert!(!text3.contains(&placeholder_text(key)), "Platzhalter {key} blieb bei leerem Empfänger stehen: {text3}");
+        }
+    }
+
+    #[test]
+    fn comments_anchor_reply_done_and_renumber() {
+        let mut doc = Document::with_text("T", &["Erster Satz.", "Zweiter Satz."]);
+        let p2 = doc.para_range(1).0;
+        let c1 = doc.add_comment(0, 6, "Anna", "2026-12-25T10:00:00Z", "Hinweis eins");
+        let c2 = doc.add_comment(p2, p2 + 7, "Bert", "2026-12-25T10:01:00Z", "Hinweis zwei");
+        let r1 = doc.add_comment_reply(c1, "StrudelOffice", "2026-12-25T10:02:00Z", "Antwort eins").expect("Antwort");
+        assert_eq!(doc.comment_number(c1), Some(1));
+        assert_eq!(doc.comment_number(c2), Some(2));
+        assert_eq!(doc.comment_number(r1), None);
+        assert_eq!(doc.comment(c1).unwrap().author, "Anna");
+        assert_eq!(doc.comment(c1).unwrap().date, "2026-12-25T10:00:00Z");
+        assert!(doc.comment(r1).unwrap().parent == Some(c1));
+        assert!(doc.paragraphs[0].runs.iter().any(|r| r.text == "Erster" && r.comments == vec![c1]));
+        assert!(doc.paragraphs[1].runs.iter().any(|r| r.text == "Zweiter" && r.comments == vec![c2]));
+        assert!(!doc.paragraphs[0].runs.iter().any(|r| r.comments.contains(&r1)), "Antwort hat keinen eigenen Anker");
+        assert!(doc.set_comment_done(c1, true));
+        assert!(doc.comment(c1).unwrap().done);
+        assert_eq!(doc.comment_roots(), vec![c1, c2]);
+        // Löschen der ersten Wurzel entfernt auch die Antwort; die zweite wird Nummer 1.
+        assert!(doc.remove_comment(c1));
+        assert!(doc.comment(c1).is_none() && doc.comment(r1).is_none());
+        assert_eq!(doc.comment_number(c2), Some(1));
+        assert_eq!(doc.comment_roots(), vec![c2]);
+        assert!(doc.paragraphs[0].runs.iter().all(|r| !r.comments.contains(&c1)));
+        // Punkt-Anker (leere Auswahl) bleibt als unsichtbarer Lauf erhalten.
+        let c3 = doc.add_comment(3, 3, "Anna", "2026-12-25T10:03:00Z", "Am Cursor");
+        assert!(doc.paragraphs[0].runs.iter().any(|r| r.text.is_empty() && r.comments == vec![c3]));
+        let json = doc.to_json();
+        let mut back: Document = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.comments.len(), 2);
+        // c3 sitzt als Punkt-Anker im ersten Absatz vor c2.
+        assert_eq!(back.comment_number(c3), Some(1));
+        assert_eq!(back.comment_number(c2), Some(2));
+        assert!(back.remove_comment(c3));
+        assert!(!back.remove_comment(999));
     }
 }
