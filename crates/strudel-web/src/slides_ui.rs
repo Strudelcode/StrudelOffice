@@ -2263,7 +2263,7 @@ pub fn render_present(app: &App) {
         let h = pres.height as f64 * scale;
         let notes = if st.show_notes {
             let text = if slide.notes.trim().is_empty() {
-                "(keine Notizen zu dieser Folie)".to_string()
+                crate::i18n::tr("(keine Notizen zu dieser Folie)")
             } else {
                 esc(slide.notes.trim()).replace('\n', "<br>")
             };
@@ -3655,9 +3655,9 @@ fn slide_pages(st: &SlidesState) -> String {
     let total = pres.slides.len().max(1);
     let mut html = String::new();
     for (i, slide) in pres.slides.iter().enumerate() {
+        let page_lbl = esc(&crate::i18n::tr(&format!("Folie {} / {}", i + 1, total)));
         html.push_str(&format!(
-            "<div class=\"pr-page pr-landscape pr-slides\"><div class=\"pr-slide-wrap\"><div class=\"pr-slide\" style=\"{bg}\">{decor}{objects}</div></div><div class=\"pr-foot\"><span>{title}</span><span>Folie {} / {total}</span></div></div>",
-            i + 1,
+            "<div class=\"pr-page pr-landscape pr-slides\"><div class=\"pr-slide-wrap\"><div class=\"pr-slide\" style=\"{bg}\">{decor}{objects}</div></div><div class=\"pr-foot\"><span>{title}</span><span>{page_lbl}</span></div></div>",
             bg = slide_bg_css(slide, pres),
             decor = decor_html(t),
             objects = slide_objects_html(slide, 1.0, None, false, None),
@@ -3699,18 +3699,23 @@ fn handout_pages(st: &SlidesState) -> String {
             let idx = p * per + k;
             match pres.slides.get(idx) {
                 Some(slide) => {
+                    let num_lbl = esc(&crate::i18n::tr(&format!("Folie {}", idx + 1)));
                     cells.push_str(&format!(
-                        "<div class=\"pr-ho-cell\" style=\"height:{cell_total:.2}px;\">{}<div class=\"pr-ho-num\">Folie {}</div></div>",
+                        "<div class=\"pr-ho-cell\" style=\"height:{cell_total:.2}px;\">{}<div class=\"pr-ho-num\">{num_lbl}</div></div>",
                         slide_scaled_html(pres, slide, scale),
-                        idx + 1
                     ));
                 }
                 None => cells.push_str(&format!("<div class=\"pr-ho-cell pr-ho-empty\" style=\"height:{cell_total:.2}px;\"></div>")),
             }
         }
-        html.push_str(&format!(
-            "<div class=\"pr-page pr-landscape pr-handout\"><div class=\"pr-ho-grid\" style=\"grid-template-columns:repeat({cols},1fr);row-gap:{gap}px;\">{cells}</div><div class=\"pr-foot\"><span>{title}</span><span>Handzettel · {per} Folie(n) pro Seite · Seite {} / {pages}</span></div></div>",
+        let foot_lbl = esc(&crate::i18n::tr(&format!(
+            "Handzettel · {} Folie(n) pro Seite · Seite {} / {}",
+            per,
             p + 1,
+            pages
+        )));
+        html.push_str(&format!(
+            "<div class=\"pr-page pr-landscape pr-handout\"><div class=\"pr-ho-grid\" style=\"grid-template-columns:repeat({cols},1fr);row-gap:{gap}px;\">{cells}</div><div class=\"pr-foot\"><span>{title}</span><span>{foot_lbl}</span></div></div>",
             title = esc(&pres.title),
         ));
     }
@@ -3726,13 +3731,14 @@ fn notes_pages(st: &SlidesState) -> String {
     let mut html = String::new();
     for (i, slide) in pres.slides.iter().enumerate() {
         let notes = if slide.notes.trim().is_empty() {
-            "(keine Notizen)".to_string()
+            crate::i18n::tr("(keine Notizen)")
         } else {
             esc(slide.notes.trim()).replace('\n', "<br>")
         };
+        let head_num = esc(&crate::i18n::tr(&format!("Folie {} / {}", i + 1, total)));
+        let notes_lbl = esc(&crate::i18n::tr("Notizen"));
         html.push_str(&format!(
-            "<div class=\"pr-page pr-portrait pr-notes-page\"><div class=\"pr-notes-head\"><span>Folie {} / {total}</span><span>{title}</span></div><div class=\"pr-notes-slide\">{slide}</div><div class=\"pr-notes-box\"><div class=\"pr-notes-lbl\">Notizen</div><div class=\"pr-notes-text{empty}\">{notes}</div></div></div>",
-            i + 1,
+            "<div class=\"pr-page pr-portrait pr-notes-page\"><div class=\"pr-notes-head\"><span>{head_num}</span><span>{title}</span></div><div class=\"pr-notes-slide\">{slide}</div><div class=\"pr-notes-box\"><div class=\"pr-notes-lbl\">{notes_lbl}</div><div class=\"pr-notes-text{empty}\">{notes}</div></div></div>",
             title = esc(&pres.title),
             slide = slide_scaled_html(pres, slide, scale),
             empty = if slide.notes.trim().is_empty() { " pr-notes-empty" } else { "" },

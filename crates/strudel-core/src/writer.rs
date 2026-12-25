@@ -2009,13 +2009,13 @@ impl Document {
         let entries = self.toc_entries();
         let mut new_paras: Vec<Paragraph> = Vec::new();
         new_paras.push(Paragraph {
-            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain("Inhaltsverzeichnis") }],
+            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain(&crate::i18n::t("Inhaltsverzeichnis")) }],
             style: Some(TOC_STYLE.to_string()),
             ..Default::default()
         });
         if entries.is_empty() {
             new_paras.push(Paragraph {
-                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.") }],
+                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain(&crate::i18n::t("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.")) }],
                 style: Some(TOC_STYLE.to_string()),
                 ..Default::default()
             });

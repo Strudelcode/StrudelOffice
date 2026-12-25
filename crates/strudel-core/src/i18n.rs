@@ -105,6 +105,83 @@ pub fn t(text: &str) -> String {
     translate(current(), text)
 }
 
+/// Translate a catalog template and insert `captures` verbatim (they are not
+/// translated again). Use this for templates that embed user content such as
+/// document titles, sheet names or pivot field names.
+pub fn format_template(lang: Lang, key: &str, captures: &[&str]) -> String {
+    if lang != Lang::De {
+        let (exact, patterns) = tables(lang);
+        if let Some((_, value)) = exact
+            .binary_search_by(|(k, _)| (*k).cmp(key))
+            .ok()
+            .map(|i| &exact[i])
+        {
+            return render_raw(value, captures, lang);
+        }
+        if let Some((_, value)) = patterns
+            .binary_search_by(|(k, _)| (*k).cmp(key))
+            .ok()
+            .map(|i| &patterns[i])
+        {
+            return render_raw(value, captures, lang);
+        }
+    }
+    fill_braces(key, captures)
+}
+
+fn fill_braces(template: &str, captures: &[&str]) -> String {
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    let mut index = 0;
+    while let Some(open) = rest.find("{}") {
+        out.push_str(&rest[..open]);
+        if let Some(capture) = captures.get(index) {
+            out.push_str(capture);
+            index += 1;
+        }
+        rest = &rest[open + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Render a translated template with raw captures and plural forms.
+fn render_raw(value: &str, captures: &[&str], lang: Lang) -> String {
+    let mut out = String::with_capacity(value.len() + 16);
+    let mut rest = value;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let spec = &after[..close];
+        let (index_part, forms_part) = match spec.split_once(':') {
+            Some((a, b)) => (a, Some(b)),
+            None => (spec, None),
+        };
+        match index_part.trim().parse::<usize>() {
+            Ok(index) if index < captures.len() => {
+                let captured = captures[index];
+                let chosen = match forms_part {
+                    Some(forms) => pick_plural(lang, captured, forms),
+                    None => captured.to_string(),
+                };
+                out.push_str(&chosen);
+            }
+            _ => {
+                out.push('{');
+                out.push_str(spec);
+                out.push('}');
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Translate `text` into `lang`; `None` when there is no catalog entry.
 pub fn translate_opt(lang: Lang, text: &str) -> Option<String> {
     if text.trim().is_empty() {
@@ -391,6 +468,17 @@ mod tests {
         assert_eq!(pick_plural(Lang::Ru, "· 22", "слово|слова|слов"), "слова");
         assert_eq!(pick_plural(Lang::En, "1", "word|words"), "word");
         assert_eq!(pick_plural(Lang::En, "2", "word|words"), "words");
+    }
+
+    #[test]
+    fn format_template_keeps_user_captures_verbatim() {
+        assert_eq!(format_template(Lang::Ru, "{} von {}", &["Сумма", "Notizen"]), "Сумма по полю «Notizen»");
+        assert_eq!(format_template(Lang::En, "{} von {}", &["Sum", "Notizen"]), "Sum of Notizen");
+        assert_eq!(format_template(Lang::De, "{} von {}", &["Summe", "Notizen"]), "Summe von Notizen");
+        assert_eq!(
+            format_template(Lang::Ru, "Pivot-Tabelle: {} von {}", &["Сумма", "Заметки"]),
+            "Сводная таблица: Сумма по полю «Заметки»"
+        );
     }
 
     #[test]

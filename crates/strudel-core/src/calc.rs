@@ -3863,7 +3863,7 @@ pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spe
         } else { 0 };
         if col_col.is_none() && cols.is_empty() {
             let agg_label = crate::i18n::t(pivot_agg_label(agg));
-            cols.push(crate::i18n::t(&format!("{agg_label} von {}", spec.val_field)));
+            cols.push(crate::i18n::format_template(crate::i18n::current(), "{} von {}", &[agg_label.as_str(), spec.val_field.as_str()]));
             grid.resize(grid.len().max(ri + 1), vec![PivotAcc::default(); 1]);
             col_acc.push(PivotAcc::default());
         }
@@ -3913,7 +3913,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
     sheet.conditionals.clear();
     let head = CellFormat { bold: true, fill: Some("#dbe5f4".to_string()), ..Default::default() };
     let total = CellFormat { bold: true, fill: Some("#eef2f8".to_string()), ..Default::default() };
-    let total_label = if res.agg == "sum" { "Summe" } else { "Gesamt" };
+    let total_label = if res.agg == "sum" { crate::i18n::t("Summe") } else { crate::i18n::t("Gesamt") };
     let put = |cells: &mut BTreeMap<(u32, u32), Cell>, r: u32, c: u32, text: &str, fmt: CellFormat| {
         if text.is_empty() {
             return;
@@ -3921,7 +3921,12 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
         cells.insert((r, c), Cell { input: text.to_string(), format: fmt });
     };
     let pivot_agg = crate::i18n::t(pivot_agg_label(&res.agg));
-    put(&mut sheet.cells, 1, 1, &crate::i18n::t(&format!("Pivot-Tabelle: {pivot_agg} von {}", res.val_field)), CellFormat { bold: true, ..Default::default() });
+    let pivot_title = crate::i18n::format_template(
+        crate::i18n::current(),
+        "Pivot-Tabelle: {} von {}",
+        &[pivot_agg.as_str(), res.val_field.as_str()],
+    );
+    put(&mut sheet.cells, 1, 1, &pivot_title, CellFormat { bold: true, ..Default::default() });
     // Ohne Spaltenfeld gibt es nur die eine Wertspalte; eine zusätzliche
     // Summenspalte würde dieselben Zahlen ein zweites Mal zeigen.
     let has_col = !res.col_field.trim().is_empty();
@@ -3933,7 +3938,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
         put(&mut sheet.cells, header_row, 2 + ci as u32, label, head.clone());
     }
     if has_col {
-        put(&mut sheet.cells, header_row, last_col, total_label, head.clone());
+        put(&mut sheet.cells, header_row, last_col, &total_label, head.clone());
     }
     for (ri, label) in res.rows.iter().enumerate() {
         let r = header_row + 1 + ri as u32;
@@ -3950,7 +3955,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
         }
     }
     let r_total = header_row + 1 + res.rows.len() as u32;
-    put(&mut sheet.cells, r_total, 1, total_label, total.clone());
+    put(&mut sheet.cells, r_total, 1, &total_label, total.clone());
     for (ci, ct) in res.col_totals.iter().enumerate() {
         if let Some(v) = ct {
             put(&mut sheet.cells, r_total, 2 + ci as u32, &pivot_num_input(*v, &res.agg), total.clone());

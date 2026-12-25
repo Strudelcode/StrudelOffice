@@ -753,7 +753,7 @@ impl Presentation {
                 out.push(self.text_object(&t, 60.0, 140.0, 840.0, 340.0, &crate::i18n::t("Text hinzufügen"), false, 22.0, Align::Left, VAlign::Top));
             }
             SlideLayout::TitleOnly => {
-                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, "Titel hinzufügen", true, 36.0, Align::Left, VAlign::Bottom));
+                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, &crate::i18n::t("Titel hinzufügen"), true, 36.0, Align::Left, VAlign::Bottom));
             }
             SlideLayout::Blank => {}
         }
@@ -840,7 +840,7 @@ impl Presentation {
             "text" => {
                 let t = *self.theme();
                 let kind = ShapeKind::Text {
-                    text: "Text hinzufügen".into(),
+                    text: crate::i18n::t("Text hinzufügen"),
                     font: t.font.to_string(),
                     size: 24.0,
                     color: t.text_color.to_string(),

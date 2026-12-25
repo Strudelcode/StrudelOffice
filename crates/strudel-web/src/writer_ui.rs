@@ -539,8 +539,9 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
         if let Some(id) = run.footnote {
             has_content = true;
             let n = doc.footnote_number(id).unwrap_or(0);
+            let fn_title = dom::esc(&crate::i18n::tr(&format!("Fußnote {n}")));
             out.push_str(&format!(
-                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"Fußnote {n}\">{n}</sup>"
+                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"{fn_title}\">{n}</sup>"
             ));
             continue;
         }
@@ -664,8 +665,9 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     st.push_str(&format!("background:{};", dom::esc(c)));
                 }
                 let lines = tb.text.split('\n').map(|l| dom::esc(l)).collect::<Vec<_>>().join("<br>");
+                let tb_title = dom::esc(&crate::i18n::tr("Textfeld (an fester Stelle)"));
                 html.push_str(&format!(
-                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"Textfeld (an fester Stelle)\" style=\"{st}\">{lines}</div>"
+                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"{tb_title}\" style=\"{st}\">{lines}</div>"
                 ));
             }
             for sh in &doc.shapes {
@@ -695,7 +697,7 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
             }
         }
         if !doc.footer.trim().is_empty() || doc.page_numbers {
-            let pg = if doc.page_numbers { format!("Seite {} von {}", pi + 1, total) } else { String::new() };
+            let pg = if doc.page_numbers { crate::i18n::tr(&format!("Seite {} von {}", pi + 1, total)) } else { String::new() };
             html.push_str(&format!(
                 "<div class=\"w-ftr\"{ed} style=\"{ftr_style}\"><span class=\"w-ftr-text\">{}</span><span class=\"w-pg\">{pg}</span></div>",
                 dom::esc(&doc.footer)
@@ -782,7 +784,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let where_txt = if s == e { "An der Cursorstelle" } else { "Zur markierten Stelle" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card w-cmt-new" id="w-cmt-new" data-cmt="new">
-  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
+  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
   <textarea id="w-cmt-draft" class="w-cmt-input" data-field="w-cmt-draft" rows="3" placeholder="Kommentartext …" aria-label="Kommentartext">{draft}</textarea>
   <div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-save">Speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-cancel">Abbrechen</button></div>
 </div>"##,
@@ -799,8 +801,8 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let done = if c.done { " done" } else { "" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card{active}{done}" id="w-cmt-card-{id}" data-cmt="{id}">
-  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
-  <div class="w-cmt-text">{text}</div>"##,
+  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
+  <div class="w-cmt-text" data-i18n="off">{text}</div>"##,
             active = active,
             done = done,
             id = id,
@@ -811,7 +813,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         ));
         for r in st.doc.comments.iter().filter(|x| x.parent == Some(id)) {
             html.push_str(&format!(
-                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b>{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext">{text}</div></div>"##,
+                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b data-i18n="off">{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext" data-i18n="off">{text}</div></div>"##,
                 author = dom::esc(&r.author),
                 date = dom::esc(&comment_date_label(&r.date)),
                 text = text_lines_html(&r.text),

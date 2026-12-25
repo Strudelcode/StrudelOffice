@@ -6097,7 +6097,8 @@ pub fn print_pages(st: &mut CalcState) -> String {
                 html.push_str("</div>");
             }
         }
-        html.push_str(&format!("<div class=\"pr-foot\"><span>{sheet}</span><span>Seite {} von {}</span></div></div>", pi + 1, total, sheet = dom::esc(&sh.name)));
+        let page_lbl = dom::esc(&crate::i18n::tr(&format!("Seite {} von {}", pi + 1, total)));
+        html.push_str(&format!("<div class=\"pr-foot\"><span>{sheet}</span><span>{page_lbl}</span></div></div>", sheet = dom::esc(&sh.name)));
     }
     html
 }

@@ -246,6 +246,13 @@ impl App {
                     self.first_run = false;
                     self.chooser = None;
                     i18n::activate(lang);
+                    // Sample documents were seeded during boot, before the chosen
+                    // language was known. Load them again so untouched samples
+                    // (and sample recipients) are created in the chosen language;
+                    // existing drafts are loaded unchanged.
+                    self.writer = writer_ui::WriterState::load();
+                    self.calc = calc_ui::CalcState::load();
+                    self.slides = slides_ui::SlidesState::load();
                     self.render();
                 }
                 return;
@@ -601,7 +608,7 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
   </nav>
   <section class="bs-main">
     <div class="bs-kind">{kind_label}</div>
-    <h1 class="bs-h1">{title}</h1>
+    <h1 class="bs-h1" data-i18n="off">{title}</h1>
     <p class="bs-sub">{info}</p>
     <div class="bs-actions">
       <button class="bs-action" data-action="{kind}:new"><span class="bs-ic">{new}</span><span><b>Neu</b><small>Leer beginnen – der bisherige Inhalt wird ersetzt</small></span></button>
@@ -1790,6 +1797,11 @@ fn install_listeners() {
         if ev.key() == "Escape" && dom::qs("#ribbon-more:not([hidden])").is_some() {
             ev.prevent_default();
             hide_ribbon_more();
+            return;
+        }
+        if ev.key() == "Escape" && dom::qs("#lang-menu:not([hidden])").is_some() {
+            ev.prevent_default();
+            hide_lang_menu();
             return;
         }
         // First-launch language chooser: Enter confirms, Esc does nothing (a
