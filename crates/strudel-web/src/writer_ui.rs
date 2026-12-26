@@ -222,11 +222,12 @@ fn find_flat(doc: &Document, needle: &str) -> Option<(usize, usize)> {
 
 pub fn seed_document() -> Document {
     let mut doc = Document::default();
-    doc.title = "Willkommen".to_string();
+    let t = |text: &str| crate::i18n::tr(text);
+    doc.title = t("Willkommen");
     doc.paragraphs = vec![
         Paragraph {
             runs: vec![Run {
-                text: "Willkommen bei StrudelOffice Writer".into(),
+                text: t("Willkommen bei StrudelOffice Writer"),
                 font: Some("Calibri Light".into()),
                 size: Some(26.0),
                 color: Some("#1f3864".into()),
@@ -236,17 +237,15 @@ pub fn seed_document() -> Document {
             ..Default::default()
         },
         Paragraph::new(),
-        Paragraph::from_text(
-            "Schreiben Sie einfach los – Ihr Dokument wird automatisch in diesem Browser gespeichert. Mit dem Menüband oben formatieren Sie Schrift, Farben, Ausrichtung und Listen.",
-        ),
+        Paragraph::from_text(&t("Schreiben Sie einfach los – Ihr Dokument wird automatisch in diesem Browser gespeichert. Mit dem Menüband oben formatieren Sie Schrift, Farben, Ausrichtung und Listen.")),
         Paragraph::new(),
-        Paragraph { runs: vec![Run::plain("Datei → Speichern lädt das Dokument als Datei herunter.")], list: ListKind::Bullet, ..Default::default() },
-        Paragraph { runs: vec![Run::plain("Datei → Öffnen liest eine gespeicherte Datei wieder ein.")], list: ListKind::Bullet, ..Default::default() },
-        Paragraph { runs: vec![Run::plain("Formatvorlagen ändern den Stil eines Absatzes mit einem Klick.")], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain(&t("Datei → Speichern lädt das Dokument als Datei herunter."))], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain(&t("Datei → Öffnen liest eine gespeicherte Datei wieder ein."))], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain(&t("Formatvorlagen ändern den Stil eines Absatzes mit einem Klick."))], list: ListKind::Bullet, ..Default::default() },
         Paragraph::new(),
         Paragraph {
             runs: vec![Run {
-                text: "Tipp: Markieren Sie ein Wort und klicken Sie auf Fett, Kursiv oder eine Farbe. Bei leerer Auswahl gilt die Formatierung für den nächsten Text, den Sie tippen.".into(),
+                text: t("Tipp: Markieren Sie ein Wort und klicken Sie auf Fett, Kursiv oder eine Farbe. Bei leerer Auswahl gilt die Formatierung für den nächsten Text, den Sie tippen."),
                 italic: true,
                 color: Some("#595959".into()),
                 ..Default::default()
@@ -254,10 +253,10 @@ pub fn seed_document() -> Document {
             ..Default::default()
         },
     ];
-    if let Some((s, e)) = find_flat(&doc, "automatisch") {
+    if let Some((s, e)) = find_flat(&doc, &t("automatisch")) {
         doc.apply_format(s, e, &FormatPatch { bold: Some(true), color: Some(Some("#2b579a".into())), ..Default::default() });
     }
-    if let Some((s, e)) = find_flat(&doc, "Menüband") {
+    if let Some((s, e)) = find_flat(&doc, &t("Menüband")) {
         doc.apply_format(s, e, &FormatPatch { underline: Some(true), ..Default::default() });
     }
     doc.normalize();
@@ -304,14 +303,18 @@ fn run_style(run: &Run) -> String {
         s.push(';');
     }
     if let Some(c) = &run.color {
-        s.push_str("color:");
-        s.push_str(&dom::esc(c));
-        s.push(';');
+        if let Some(c) = strudel_core::safety::hex_color(c) {
+            s.push_str("color:");
+            s.push_str(&c);
+            s.push(';');
+        }
     }
     if let Some(h) = &run.highlight {
-        s.push_str("background-color:");
-        s.push_str(&dom::esc(h));
-        s.push(';');
+        if let Some(h) = strudel_core::safety::hex_color(h) {
+            s.push_str("background-color:");
+            s.push_str(&h);
+            s.push(';');
+        }
     }
     if let Some(f) = &run.font {
         s.push_str("font-family:");
@@ -488,7 +491,9 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
     }
     if let Some(c) = &p.border {
         // Absatzrahmen (aus dem Import oder Export).
-        style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", dom::esc(c)));
+        if let Some(c) = strudel_core::safety::hex_color(c) {
+            style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", c));
+        }
     }
     let mut class = "w-p".to_string();
     let mut marker_attr = String::new();
@@ -540,8 +545,9 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
         if let Some(id) = run.footnote {
             has_content = true;
             let n = doc.footnote_number(id).unwrap_or(0);
+            let fn_title = dom::esc(&crate::i18n::tr(&format!("Fußnote {n}")));
             out.push_str(&format!(
-                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"Fußnote {n}\">{n}</sup>"
+                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"{fn_title}\">{n}</sup>"
             ));
             continue;
         }
@@ -659,14 +665,19 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     tb.x, tb.y, tb.w.max(20.0), tb.h.max(16.0)
                 );
                 if let Some(c) = &tb.border {
-                    st.push_str(&format!("border:1.5px solid {};", dom::esc(c)));
+                    if let Some(c) = strudel_core::safety::hex_color(c) {
+                        st.push_str(&format!("border:1.5px solid {};", c));
+                    }
                 }
                 if let Some(c) = &tb.fill {
-                    st.push_str(&format!("background:{};", dom::esc(c)));
+                    if let Some(c) = strudel_core::safety::hex_color(c) {
+                        st.push_str(&format!("background:{};", c));
+                    }
                 }
                 let lines = tb.text.split('\n').map(|l| dom::esc(l)).collect::<Vec<_>>().join("<br>");
+                let tb_title = dom::esc(&crate::i18n::tr("Textfeld (an fester Stelle)"));
                 html.push_str(&format!(
-                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"Textfeld (an fester Stelle)\" style=\"{st}\">{lines}</div>"
+                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"{tb_title}\" style=\"{st}\">{lines}</div>"
                 ));
             }
             for sh in &doc.shapes {
@@ -674,29 +685,30 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     "left:{}px;top:{}px;width:{}px;height:{}px;",
                     sh.x, sh.y, sh.w.max(4.0), sh.h.max(4.0)
                 );
-                let line = if sh.line.trim().is_empty() { "#2b579a" } else { sh.line.as_str() };
+                let line = if sh.line.trim().is_empty() { "#2b579a".to_string() } else { strudel_core::safety::hex_color(&sh.line).unwrap_or_else(|| "#2b579a".to_string()) };
+                let fill = strudel_core::safety::hex_color(&sh.fill).unwrap_or_default();
                 match sh.kind.as_str() {
                     "line" | "arrow" => {
-                        st.push_str(&format!("border-top:2px solid {};height:0;", dom::esc(line)));
+                        st.push_str(&format!("border-top:2px solid {};height:0;", line));
                     }
                     "ellipse" => {
-                        if !sh.fill.trim().is_empty() {
-                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
+                        if !fill.is_empty() {
+                            st.push_str(&format!("background:{};", fill));
                         }
-                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", dom::esc(line)));
+                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", line));
                     }
                     _ => {
-                        if !sh.fill.trim().is_empty() {
-                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
+                        if !fill.is_empty() {
+                            st.push_str(&format!("background:{};", fill));
                         }
-                        st.push_str(&format!("border:1.5px solid {};", dom::esc(line)));
+                        st.push_str(&format!("border:1.5px solid {};", line));
                     }
                 }
                 html.push_str(&format!("<div class=\"w-shape\" contenteditable=\"false\" style=\"{st}\"></div>"));
             }
         }
         if !doc.footer.trim().is_empty() || doc.page_numbers {
-            let pg = if doc.page_numbers { format!("Seite {} von {}", pi + 1, total) } else { String::new() };
+            let pg = if doc.page_numbers { crate::i18n::tr(&format!("Seite {} von {}", pi + 1, total)) } else { String::new() };
             html.push_str(&format!(
                 "<div class=\"w-ftr\"{ed} style=\"{ftr_style}\"><span class=\"w-ftr-text\">{}</span><span class=\"w-pg\">{pg}</span></div>",
                 dom::esc(&doc.footer)
@@ -783,7 +795,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let where_txt = if s == e { "An der Cursorstelle" } else { "Zur markierten Stelle" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card w-cmt-new" id="w-cmt-new" data-cmt="new">
-  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
+  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
   <textarea id="w-cmt-draft" class="w-cmt-input" data-field="w-cmt-draft" rows="3" placeholder="Kommentartext …" aria-label="Kommentartext">{draft}</textarea>
   <div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-save">Speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-cancel">Abbrechen</button></div>
 </div>"##,
@@ -800,8 +812,8 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let done = if c.done { " done" } else { "" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card{active}{done}" id="w-cmt-card-{id}" data-cmt="{id}">
-  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
-  <div class="w-cmt-text">{text}</div>"##,
+  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
+  <div class="w-cmt-text" data-i18n="off">{text}</div>"##,
             active = active,
             done = done,
             id = id,
@@ -812,7 +824,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         ));
         for r in st.doc.comments.iter().filter(|x| x.parent == Some(id)) {
             html.push_str(&format!(
-                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b>{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext">{text}</div></div>"##,
+                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b data-i18n="off">{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext" data-i18n="off">{text}</div></div>"##,
                 author = dom::esc(&r.author),
                 date = dom::esc(&comment_date_label(&r.date)),
                 text = text_lines_html(&r.text),
@@ -870,6 +882,7 @@ pub fn sync_comment_view(app: &mut App) {
     }
     if let Some(aside) = dom::el_by_id::<Element>("w-comments") {
         aside.set_inner_html(&comments_panel_inner(&app.writer));
+        crate::i18n::localize_element(&aside);
     }
     layout_comments(&app.writer);
 }
@@ -1178,7 +1191,7 @@ fn start_panel(st: &WriterState) -> String {
         styles.push_str(&format!(
             "<button class=\"style-card keep-focus\" data-action=\"writer:style:{id}\" title=\"Formatvorlage {label}: {font}, {size} pt\"><span class=\"style-prev\"><span class=\"style-aa\" style=\"font-family:{fam};color:{color};font-weight:{weight};font-style:{style};font-size:{px:.1}px\">Aa</span></span><span class=\"style-name\">{label}</span></button>",
             id = preset.id,
-            label = preset.label,
+            label = crate::i18n::tr(preset.label),
             font = preset.font,
             size = preset.size_pt,
             fam = font_stack(preset.font),
@@ -1489,7 +1502,7 @@ fn review_panel(st: &WriterState) -> String {
   <div class="rgroup"><div class="rgroup-body">
     <button class="rbtn keep-focus {act_spell}" data-action="writer:spellcheck" title="Rechtschreibprüfung des Browsers ein-/ausschalten">{check}<span class="lbl">Rechtschreibung</span></button>
   </div><div class="rgroup-label">Prüfung</div></div>
-  <div class="rgroup low"><div class="rgroup-body"><div class="hint">Die Rechtschreibprüfung nutzt die eingebaute Prüfung Ihres Browsers (Sprache: Deutsch).</div></div><div class="rgroup-label">Hinweis</div></div>
+  <div class="rgroup low"><div class="rgroup-body"><div class="hint">Die Rechtschreibprüfung nutzt die eingebaute Prüfung Ihres Browsers (Sprache: {lang_label}).</div></div><div class="rgroup-label">Hinweis</div></div>
 </div>"##,
         words = st.doc.word_count(),
         chars = st.doc.char_count(),
@@ -1504,6 +1517,7 @@ fn review_panel(st: &WriterState) -> String {
         act_spell = if st.spellcheck { "active" } else { "" },
         act_show = if st.show_comments { "active" } else { "" },
         act_markup = if st.show_markup { "active" } else { "" },
+        lang_label = crate::i18n::proofing_label(),
     )
 }
 
@@ -1555,7 +1569,7 @@ pub fn render(app: &mut App) {
         (format!("<div class=\"ribbon-body\">{}</div>", ribbon_panel(&app.writer)), main_html(app))
     };
     dom::root().set_class_name("view-writer");
-    dom::root().set_inner_html(&format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>{body}"));
+    dom::set_root_html(&format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>{body}"));
     crate::fit_ribbon();
     after_render(app);
 }
@@ -1640,7 +1654,7 @@ fn update_status(st: &WriterState) {
     let (pi, _) = st.doc.locate(st.sel.0.min(st.doc.total_chars()));
     let current = pages.iter().position(|pg| pg.paragraphs.contains(&pi)).map(|i| i + 1).unwrap_or(1);
     dom::set_text("sb-writer-left", &format!("Seite {current} von {total} · {} Wörter · {} Zeichen", st.doc.word_count(), st.doc.char_count()));
-    dom::set_text("sb-writer-lang", "Deutsch (Deutschland)");
+    dom::set_text("sb-writer-lang", crate::i18n::proofing_label());
 }
 
 fn page_count(st: &WriterState) -> usize {
@@ -4201,7 +4215,7 @@ pub fn main_html(app: &App) -> String {
         let name = st.merge_names.get(midx).cloned().unwrap_or_default();
         let who = if name.is_empty() { String::new() } else { format!(" · {}", dom::esc(&name)) };
         format!(
-            "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}{}</span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
+            "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}<span class=\"w-merge-who\">{}</span></span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
             midx + 1,
             merge_n,
             who,
@@ -4322,6 +4336,7 @@ fn refresh_chrome(app: &mut App) {
     };
     if let Some(r) = dom::qs(".ribbon") {
         r.set_inner_html(&format!("{tabs}{body}"));
+        crate::i18n::localize_element(&r);
     }
     crate::fit_ribbon();
     sync_toolbar(&app.writer);

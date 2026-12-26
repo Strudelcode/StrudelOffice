@@ -574,20 +574,21 @@ pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
 
 /// Zwei Beispielzeilen für die Empfängerliste beim ersten Öffnen.
 pub fn recipient_samples() -> Vec<Recipient> {
+    let t = crate::i18n::t;
     vec![
         Recipient {
-            name: "Erika Mustermann".into(),
-            street: "Hauptstraße 1".into(),
-            plz: "10115".into(),
-            city: "Berlin".into(),
-            salutation: "Frau".into(),
+            name: t("Erika Mustermann"),
+            street: t("Hauptstraße 1"),
+            plz: t("10115"),
+            city: t("Berlin"),
+            salutation: t("Frau"),
         },
         Recipient {
-            name: "Max Beispiel".into(),
-            street: "Am Anger 7".into(),
-            plz: "20095".into(),
-            city: "Hamburg".into(),
-            salutation: "Herr".into(),
+            name: t("Max Beispiel"),
+            street: t("Am Anger 7"),
+            plz: t("20095"),
+            city: t("Hamburg"),
+            salutation: t("Herr"),
         },
     ]
 }
@@ -976,7 +977,7 @@ impl Default for Document {
         Self {
             format: writer_format_id(),
             version: WRITER_VERSION,
-            title: "Dokument1".to_string(),
+            title: crate::i18n::t("Dokument1"),
             page: PageSetup::a4(),
             font_family: default_font(),
             font_size: default_size(),
@@ -2008,13 +2009,13 @@ impl Document {
         let entries = self.toc_entries();
         let mut new_paras: Vec<Paragraph> = Vec::new();
         new_paras.push(Paragraph {
-            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain("Inhaltsverzeichnis") }],
+            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain(&crate::i18n::t("Inhaltsverzeichnis")) }],
             style: Some(TOC_STYLE.to_string()),
             ..Default::default()
         });
         if entries.is_empty() {
             new_paras.push(Paragraph {
-                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.") }],
+                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain(&crate::i18n::t("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.")) }],
                 style: Some(TOC_STYLE.to_string()),
                 ..Default::default()
             });
@@ -2325,6 +2326,26 @@ impl Document {
             doc.paragraphs.push(Paragraph::new());
         }
         doc.normalize();
+        for p in &mut doc.paragraphs {
+            crate::safety::clean_color(&mut p.border);
+            for r in &mut p.runs {
+                crate::safety::clean_color(&mut r.color);
+                crate::safety::clean_color(&mut r.highlight);
+                crate::safety::clean_image(&mut r.image);
+            }
+        }
+        for tb in &mut doc.textboxes {
+            crate::safety::clean_color(&mut tb.border);
+            crate::safety::clean_color(&mut tb.fill);
+        }
+        for sh in &mut doc.shapes {
+            if !sh.fill.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.fill, "");
+            }
+            if !sh.line.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.line, "#2b579a");
+            }
+        }
         Ok(doc)
     }
 }
