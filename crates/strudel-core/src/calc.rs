@@ -7,6 +7,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const MAX_ROWS: u32 = 50_000;
 pub const MAX_COLS: u32 = 256;
+/// Limits for untrusted workbooks so a small crafted file cannot freeze the app.
+pub const MAX_CHARTS_PER_SHEET: usize = 20;
+pub const MAX_CHART_CELLS: u64 = 1_000;
+pub const MAX_SHEETS: usize = 100;
+pub const MAX_CELLS_PER_SHEET: usize = 50_000;
+pub const MAX_CELLS_PER_WORKBOOK: usize = 100_000;
+pub const MAX_CONDITIONALS_PER_SHEET: usize = 128;
+pub const MAX_EXPRESSION_CONDITIONALS_PER_SHEET: usize = 16;
+/// Conditional-formatting formulas are shifted and parsed for many visible
+/// cells, so they get a tighter cap than normal cell formulas.
+pub const MAX_CONDITIONAL_FORMULA_BYTES: usize = 1_024;
+pub const MAX_CONDITIONAL_FORMULA_TOTAL_BYTES: usize = 2_048;
+pub const MAX_CONDITIONAL_CRITERIA_BYTES: usize = 256;
+pub const MAX_MERGES_PER_SHEET: usize = 5_000;
+pub const MAX_SHAPES_PER_SHEET: usize = 1_000;
+pub const MAX_ROW_HEIGHTS: usize = 4_096;
+pub const MAX_FORMULA_BYTES: usize = 16_384;
+pub const MAX_FORMULA_TOKENS: usize = 4_096;
+pub const MAX_PARSE_NODES: usize = 4_096;
 pub const DEFAULT_COL_WIDTH: f32 = 96.0;
 pub const DEFAULT_ROW_HEIGHT: f32 = 24.0;
 pub const CALC_FORMAT: &str = "strudel-calc";
@@ -1184,7 +1203,7 @@ impl Conditional {
                         format!("{n}")
                     }
                 }
-                Value::Bool(b) => if *b { "WAHR".to_string() } else { "FALSCH".to_string() },
+                Value::Bool(b) => bool_text(*b),
                 Value::Empty => return false,
             };
             return hay.to_lowercase().contains(&needle.to_lowercase());
@@ -1419,6 +1438,10 @@ pub struct Workbook {
     pub sheets: Vec<Sheet>,
     #[serde(default)]
     pub active: usize,
+    /// Marks generated sample content (for example `calc-sample@1`) so the
+    /// app can re-localize it when the interface language changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n_sample: Option<String>,
 }
 
 fn calc_format_id() -> String {
@@ -1430,7 +1453,7 @@ fn calc_version_id() -> u32 {
 
 impl Default for Workbook {
     fn default() -> Self {
-        Self { format: calc_format_id(), version: calc_version_id(), name: "Arbeitsmappe1".to_string(), sheets: vec![Sheet::new("Tabelle1")], active: 0 }
+        Self { format: calc_format_id(), version: calc_version_id(), name: crate::i18n::t("Arbeitsmappe1"), sheets: vec![Sheet::new(&crate::i18n::t("Tabelle1"))], active: 0, i18n_sample: None }
     }
 }
 
@@ -1600,12 +1623,149 @@ impl Workbook {
             return Err(format!("Die Datei gehört zu einem anderen Programm (Format „{}“).", wb.format));
         }
         if wb.sheets.is_empty() {
-            wb.sheets.push(Sheet::new("Tabelle1"));
+            wb.sheets.push(Sheet::new(&crate::i18n::t("Tabelle1")));
         }
-        if wb.active >= wb.sheets.len() {
-            wb.active = 0;
-        }
+        wb.sanitize_loaded();
         Ok(wb)
+    }
+
+    /// Clean untrusted workbook data after loading from JSON or importing .xlsx.
+    /// Drops out-of-range cells and formats, and limits expensive collections
+    /// (charts, merges, conditional rules, row heights, shapes) so a crafted
+    /// file cannot freeze the app.
+    pub fn sanitize_loaded(&mut self) {
+        if self.sheets.is_empty() {
+            return;
+        }
+        if self.sheets.len() > MAX_SHEETS {
+            self.sheets.truncate(MAX_SHEETS);
+        }
+        if self.active >= self.sheets.len() {
+            self.active = 0;
+        }
+        let mut cell_budget = MAX_CELLS_PER_WORKBOOK;
+        for sh in &mut self.sheets {
+            sh.cells.retain(|(r, c), cell| {
+                if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
+                    return false;
+                }
+                crate::safety::clean_color(&mut cell.format.color);
+                crate::safety::clean_color(&mut cell.format.fill);
+                true
+            });
+            // Cap stored cells per sheet and across the workbook (BTreeMap order
+            // keeps the first rows/columns deterministically).
+            let keep = sh.cells.len().min(MAX_CELLS_PER_SHEET).min(cell_budget);
+            if sh.cells.len() > keep {
+                sh.cells = std::mem::take(&mut sh.cells).into_iter().take(keep).collect();
+            }
+            cell_budget -= sh.cells.len();
+            sh.col_widths.retain(|c, w| *c >= 1 && *c <= MAX_COLS && w.is_finite());
+            for w in sh.col_widths.values_mut() {
+                *w = w.clamp(24.0, 600.0);
+            }
+            sh.row_heights.retain(|r, h| *r >= 1 && *r <= MAX_ROWS && h.is_finite());
+            if sh.row_heights.len() > MAX_ROW_HEIGHTS {
+                sh.row_heights = std::mem::take(&mut sh.row_heights).into_iter().take(MAX_ROW_HEIGHTS).collect();
+            }
+            for h in sh.row_heights.values_mut() {
+                *h = h.clamp(12.0, 400.0);
+            }
+            sh.shapes.truncate(MAX_SHAPES_PER_SHEET);
+            for shape in &mut sh.shapes {
+                if !shape.fill.trim().is_empty() {
+                    crate::safety::clean_color_or(&mut shape.fill, "");
+                }
+                if !shape.line.trim().is_empty() {
+                    crate::safety::clean_color_or(&mut shape.line, "#2b579a");
+                }
+            }
+            // Merge ranges: normalize corners, clamp to sheet bounds, cap count.
+            let mut merges = Vec::new();
+            for m in sh.merges.drain(..) {
+                if merges.len() >= MAX_MERGES_PER_SHEET {
+                    break;
+                }
+                let (r1, r2) = (m[0].min(m[2]), m[0].max(m[2]));
+                let (c1, c2) = (m[1].min(m[3]), m[1].max(m[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    continue;
+                }
+                merges.push([r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)]);
+            }
+            sh.merges = merges;
+            // Print area: normalize corners and clamp to sheet bounds.
+            sh.print_area = sh.print_area.and_then(|a| {
+                let (r1, r2) = (a[0].min(a[2]), a[0].max(a[2]));
+                let (c1, c2) = (a[1].min(a[3]), a[1].max(a[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    None
+                } else {
+                    Some([r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)])
+                }
+            });
+            sh.charts.truncate(MAX_CHARTS_PER_SHEET);
+            for chart in &mut sh.charts {
+                chart.kind = match chart.kind.as_str() {
+                    "line" => "line".to_string(),
+                    "pie" => "pie".to_string(),
+                    _ => "bar".to_string(),
+                };
+                let max_r = MAX_ROWS.saturating_sub(1);
+                let max_c = MAX_COLS.saturating_sub(1);
+                chart.r0 = chart.r0.min(max_r);
+                chart.c0 = chart.c0.min(max_c);
+                chart.r1 = chart.r1.max(chart.r0).min(max_r);
+                chart.c1 = chart.c1.max(chart.c0).min(max_c);
+                if chart.c1 - chart.c0 >= 64 {
+                    chart.c1 = chart.c0 + 63;
+                }
+                let cols = (chart.c1 - chart.c0 + 1) as u64;
+                let max_rows = (MAX_CHART_CELLS / cols.max(1)).max(1) as u32;
+                if chart.r1 - chart.r0 + 1 > max_rows {
+                    chart.r1 = chart.r0.saturating_add(max_rows - 1).min(max_r);
+                }
+            }
+            // Conditional formatting: cap rule count and clamp ranges.
+            let mut conds = Vec::new();
+            let mut expr_rules = 0usize;
+            let mut expr_formula_bytes = 0usize;
+            for mut cond in sh.conditionals.drain(..) {
+                if conds.len() >= MAX_CONDITIONALS_PER_SHEET {
+                    break;
+                }
+                let (r1, r2) = (cond.range[0].min(cond.range[2]), cond.range[0].max(cond.range[2]));
+                let (c1, c2) = (cond.range[1].min(cond.range[3]), cond.range[1].max(cond.range[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    continue;
+                }
+                cond.range = [r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)];
+                // Condition formulas are shifted and parsed for every visible cell,
+                // so oversized or excessive formulas would freeze rendering.
+                cond.formulas.truncate(16);
+                if cond.is_expression() {
+                    let f = cond.formulas.first().map(|s| s.trim()).unwrap_or("");
+                    if f.is_empty()
+                        || f.len() > MAX_CONDITIONAL_FORMULA_BYTES
+                        || expr_rules >= MAX_EXPRESSION_CONDITIONALS_PER_SHEET
+                        || expr_formula_bytes + f.len() > MAX_CONDITIONAL_FORMULA_TOTAL_BYTES
+                    {
+                        continue;
+                    }
+                    expr_rules += 1;
+                    expr_formula_bytes += f.len();
+                } else if cond.formulas.iter().any(|f| f.len() > MAX_CONDITIONAL_CRITERIA_BYTES) {
+                    continue;
+                }
+                for col in &mut cond.colors {
+                    crate::safety::clean_color_or(col, "#638ec6");
+                }
+                crate::safety::clean_color(&mut cond.fill);
+                crate::safety::clean_color(&mut cond.color);
+                conds.push(cond);
+            }
+            sh.conditionals = conds;
+        }
     }
 }
 
@@ -1635,31 +1795,37 @@ pub enum CalcError {
 }
 
 impl CalcError {
-    /// Error code as shown in the cell (German Excel style).
+    /// Error code as shown in the cell, in the current UI language
+    /// (German Excel style; English and Russian use their usual tokens).
     pub fn code(&self) -> String {
+        use crate::i18n::Lang;
+        let lang = crate::i18n::current();
+        let pick = |de: &'static str, en: &'static str, ru: &'static str| match lang {
+            Lang::De => de,
+            Lang::En => en,
+            Lang::Ru => ru,
+        };
         match self {
             CalcError::Syntax(msg) => {
-                if msg.is_empty() {
-                    "#FEHLER!".to_string()
-                } else {
-                    "#FEHLER!".to_string()
-                }
+                let _ = msg;
+                pick("#FEHLER!", "#ERROR!", "#ОШИБКА!").to_string()
             }
-            CalcError::Ref => "#BEZUG!".to_string(),
+            CalcError::Ref => pick("#BEZUG!", "#REF!", "#ССЫЛКА!").to_string(),
             // Unbekannte Funktion: Name nennen, statt nur #NAME? zu zeigen.
             CalcError::Name(n) => {
+                let name_code = pick("#NAME?", "#NAME?", "#ИМЯ?");
                 if n.is_empty() {
-                    "#NAME?".to_string()
+                    name_code.to_string()
                 } else {
-                    format!("#NAME?({n})")
+                    format!("{name_code}({n})")
                 }
             }
-            CalcError::DivZero => "#DIV/0!".to_string(),
-            CalcError::Cycle => "#ZKREIS!".to_string(),
-            CalcError::Value => "#WERT!".to_string(),
-            CalcError::Num => "#ZAHL!".to_string(),
-            CalcError::Na => "#NV!".to_string(),
-            CalcError::ArgCount => "#FEHLER!".to_string(),
+            CalcError::DivZero => pick("#DIV/0!", "#DIV/0!", "#ДЕЛ/0!").to_string(),
+            CalcError::Cycle => pick("#ZKREIS!", "#CYCLE!", "#ЦИКЛ!").to_string(),
+            CalcError::Value => pick("#WERT!", "#VALUE!", "#ЗНАЧ!").to_string(),
+            CalcError::Num => pick("#ZAHL!", "#NUM!", "#ЧИСЛО!").to_string(),
+            CalcError::Na => pick("#NV!", "#N/A", "#Н/Д").to_string(),
+            CalcError::ArgCount => pick("#FEHLER!", "#ERROR!", "#ОШИБКА!").to_string(),
         }
     }
 }
@@ -1679,10 +1845,25 @@ fn to_bool(value: &Value) -> Result<bool, CalcError> {
         Value::Number(n) => Ok(*n != 0.0),
         Value::Empty => Ok(false),
         Value::Text(t) => match t.trim().to_uppercase().as_str() {
-            "WAHR" | "TRUE" => Ok(true),
-            "FALSCH" | "FALSE" => Ok(false),
+            "WAHR" | "TRUE" | "ИСТИНА" | "ЛОЖЬ" | "FALSE" => {
+                let truthy = matches!(t.trim().to_uppercase().as_str(), "WAHR" | "TRUE" | "ИСТИНА");
+                Ok(truthy)
+            }
             _ => Err(CalcError::Value),
         },
+    }
+}
+
+/// Display text of a boolean value in the current UI language.
+pub fn bool_text(b: bool) -> String {
+    use crate::i18n::Lang;
+    match (crate::i18n::current(), b) {
+        (Lang::De, true) => "WAHR".to_string(),
+        (Lang::De, false) => "FALSCH".to_string(),
+        (Lang::En, true) => "TRUE".to_string(),
+        (Lang::En, false) => "FALSE".to_string(),
+        (Lang::Ru, true) => "ИСТИНА".to_string(),
+        (Lang::Ru, false) => "ЛОЖЬ".to_string(),
     }
 }
 
@@ -1690,7 +1871,7 @@ fn to_text(value: &Value) -> String {
     match value {
         Value::Text(t) => t.clone(),
         Value::Number(n) => format_number(*n, NumberFormat::General),
-        Value::Bool(b) => if *b { "WAHR" } else { "FALSCH" }.to_string(),
+        Value::Bool(b) => bool_text(*b),
         Value::Empty => String::new(),
     }
 }
@@ -1768,12 +1949,30 @@ pub fn parse_number(raw: &str) -> Option<f64> {
     Some(if percent { value / 100.0 } else { value })
 }
 
+/// Thousands separator of the current UI language.
+fn thousands_sep() -> &'static str {
+    match crate::i18n::current() {
+        crate::i18n::Lang::De => ".",
+        crate::i18n::Lang::En => ",",
+        crate::i18n::Lang::Ru => "\u{00A0}",
+    }
+}
+
+/// Decimal mark of the current UI language.
+fn decimal_sep() -> &'static str {
+    match crate::i18n::current() {
+        crate::i18n::Lang::En => ".",
+        _ => ",",
+    }
+}
+
 fn group_thousands(digits: &str) -> String {
+    let sep = thousands_sep();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     let n = digits.len();
     for (i, ch) in digits.chars().enumerate() {
         if i > 0 && (n - i) % 3 == 0 {
-            out.push('.');
+            out.push_str(sep);
         }
         out.push(ch);
     }
@@ -1795,22 +1994,33 @@ fn split_fixed(value: f64, decimals: usize) -> (bool, String, String) {
 fn format_scientific(value: f64) -> String {
     let raw = format!("{:.5E}", value.abs());
     if let Some((mantissa, exp)) = raw.split_once('E') {
-        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.').replace('.', ",");
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.').replace('.', decimal_sep());
         let exp_num: i32 = exp.parse().unwrap_or(0);
         let sign = if value < 0.0 { "-" } else { "" };
         return format!("{sign}{mantissa}E{}{:02}", if exp_num < 0 { "-" } else { "+" }, exp_num.abs());
     }
-    raw.replace('.', ",")
+    raw.replace('.', decimal_sep())
 }
 
-/// Format a number the German way: `.` groups thousands, `,` is the decimal mark.
+/// Date text in the conventions of the UI language.
+fn format_date(y: i64, m: u32, d: u32, lang: crate::i18n::Lang) -> String {
+    match lang {
+        crate::i18n::Lang::En => format!("{m:02}/{d:02}/{y:04}"),
+        _ => format!("{d:02}.{m:02}.{y:04}"),
+    }
+}
+
+/// Format a number in the conventions of the current UI language
+/// (German: `1.234,56`; English: `1,234.56`; Russian: `1 234,56`).
 pub fn format_number(value: f64, format: NumberFormat) -> String {
     if value.is_nan() {
-        return "#ZAHL!".to_string();
+        return CalcError::Num.code();
     }
     if value.is_infinite() {
         return if value > 0.0 { "∞".into() } else { "-∞".into() };
     }
+    let lang = crate::i18n::current();
+    let sep = decimal_sep();
     match format {
         NumberFormat::General => format_general(value),
         NumberFormat::Integer => {
@@ -1819,27 +2029,32 @@ pub fn format_number(value: f64, format: NumberFormat) -> String {
         }
         NumberFormat::Decimal2 => {
             let (neg, int_part, frac) = split_fixed(value, 2);
-            format!("{}{},{}", if neg { "-" } else { "" }, group_thousands(&int_part), frac)
+            format!("{}{}{}{}", if neg { "-" } else { "" }, group_thousands(&int_part), sep, frac)
         }
         NumberFormat::Percent => {
             let scaled = value * 100.0;
             let (neg, int_part, frac) = split_fixed(scaled, 2);
             let frac = frac.trim_end_matches('0');
-            let body = if frac.is_empty() { group_thousands(&int_part) } else { format!("{},{}", group_thousands(&int_part), frac) };
+            let body = if frac.is_empty() { group_thousands(&int_part) } else { format!("{}{}{}", group_thousands(&int_part), sep, frac) };
             format!("{}{}%", if neg { "-" } else { "" }, body)
         }
         NumberFormat::Currency => {
             let (neg, int_part, frac) = split_fixed(value, 2);
-            format!("{}{},{} €", if neg { "-" } else { "" }, group_thousands(&int_part), frac)
+            let sign = if neg { "-" } else { "" };
+            let number = format!("{}{}{}{}", sign, group_thousands(&int_part), sep, frac);
+            match lang {
+                crate::i18n::Lang::En => format!("€{number}"),
+                _ => format!("{number} €"),
+            }
         }
         NumberFormat::Date => match date_parts(value) {
-            Some((y, m, d)) => format!("{d:02}.{m:02}.{y:04}"),
+            Some((y, m, d)) => format_date(y, m, d, lang),
             None => format_general(value),
         },
         NumberFormat::DateTime => match date_parts(value) {
             Some((y, m, d)) => {
                 let (hh, mm, _) = time_parts(value);
-                format!("{d:02}.{m:02}.{y:04} {hh:02}:{mm:02}")
+                format!("{} {hh:02}:{mm:02}", format_date(y, m, d, lang))
             }
             None => format_general(value),
         },
@@ -2145,7 +2360,7 @@ fn format_general(value: f64) -> String {
     }
     let raw = format!("{:.10}", value);
     let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
-    trimmed.replace('.', ",")
+    trimmed.replace('.', decimal_sep())
 }
 
 // ---------------------------------------------------------------------------
@@ -2444,12 +2659,33 @@ fn cell_ref_from_ident(ident: &str) -> Option<(u32, u32)> {
     Some((row, col))
 }
 
+const MAX_PARSE_DEPTH: usize = 128;
+
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    depth: usize,
+    nodes: usize,
 }
 
 impl Parser {
+    fn bump_node(&mut self) -> Result<(), CalcError> {
+        self.nodes += 1;
+        if self.nodes > MAX_PARSE_NODES {
+            return Err(CalcError::Syntax("Formel ist zu lang oder zu verschachtelt".into()));
+        }
+        Ok(())
+    }
+    fn enter(&mut self) -> Result<(), CalcError> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err(CalcError::Syntax("Formel ist zu tief verschachtelt".into()));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
@@ -2465,7 +2701,10 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, CalcError> {
-        self.parse_cmp()
+        self.enter()?;
+        let result = self.parse_cmp();
+        self.leave();
+        result
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, CalcError> {
@@ -2482,6 +2721,7 @@ impl Parser {
             };
             self.next();
             let right = self.parse_concat()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -2492,6 +2732,7 @@ impl Parser {
         while matches!(self.peek(), Some(Tok::Amp)) {
             self.next();
             let right = self.parse_add()?;
+            self.bump_node()?;
             left = Expr::Binary(BinOp::Concat, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -2507,6 +2748,7 @@ impl Parser {
             };
             self.next();
             let right = self.parse_mul()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -2522,24 +2764,31 @@ impl Parser {
             };
             self.next();
             let right = self.parse_unary()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, CalcError> {
-        match self.peek() {
+        self.enter()?;
+        if let Err(e) = self.bump_node() {
+            self.leave();
+            return Err(e);
+        }
+        let result = match self.peek() {
             Some(Tok::Minus) => {
                 self.next();
-                let e = self.parse_unary()?;
-                Ok(Expr::Unary('-', Box::new(e)))
+                self.parse_unary().map(|e| Expr::Unary('-', Box::new(e)))
             }
             Some(Tok::Plus) => {
                 self.next();
                 self.parse_unary()
             }
             _ => self.parse_power(),
-        }
+        };
+        self.leave();
+        result
     }
 
     fn parse_power(&mut self) -> Result<Expr, CalcError> {
@@ -2547,6 +2796,7 @@ impl Parser {
         if matches!(self.peek(), Some(Tok::Caret)) {
             self.next();
             let exponent = self.parse_unary()?;
+            self.bump_node()?;
             return Ok(Expr::Binary(BinOp::Pow, Box::new(base), Box::new(exponent)));
         }
         Ok(base)
@@ -2556,6 +2806,7 @@ impl Parser {
         let mut e = self.parse_primary()?;
         while matches!(self.peek(), Some(Tok::Percent)) {
             self.next();
+            self.bump_node()?;
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
@@ -2652,8 +2903,8 @@ impl Parser {
                     Ok(Expr::Ref(r, c))
                 } else {
                     match name.to_uppercase().as_str() {
-                        "WAHR" | "TRUE" => Ok(Expr::Bool(true)),
-                        "FALSCH" | "FALSE" => Ok(Expr::Bool(false)),
+                        "WAHR" | "TRUE" | "ИСТИНА" => Ok(Expr::Bool(true)),
+                        "FALSCH" | "FALSE" | "ЛОЖЬ" => Ok(Expr::Bool(false)),
                         _ => Err(CalcError::Name(name)),
                     }
                 }
@@ -2669,11 +2920,17 @@ impl Parser {
 }
 
 pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
+    if formula.len() > MAX_FORMULA_BYTES {
+        return Err(CalcError::Syntax("Formel ist zu lang".into()));
+    }
     let toks = tokenize(formula)?;
     if toks.is_empty() {
         return Err(CalcError::Syntax("Leere Formel".into()));
     }
-    let mut parser = Parser { toks, pos: 0 };
+    if toks.len() > MAX_FORMULA_TOKENS {
+        return Err(CalcError::Syntax("Formel hat zu viele Teile".into()));
+    }
+    let mut parser = Parser { toks, pos: 0, depth: 0, nodes: 0 };
     let expr = parser.parse_expr()?;
     if parser.pos < parser.toks.len() {
         return Err(CalcError::Syntax("Überzähliger Teil am Formelende".into()));
@@ -2694,6 +2951,9 @@ const MAX_DEPTH: usize = 256;
 pub struct Engine {
     cache: HashMap<(usize, u32, u32), Result<Value, CalcError>>,
     stack: Vec<(usize, u32, u32)>,
+    /// Results of conditional-formatting formulas, keyed by the shifted formula.
+    /// Rules without relative references share one entry across all cells.
+    cond_cache: HashMap<(usize, String), Result<Value, CalcError>>,
 }
 
 fn range_size(r1: u32, c1: u32, r2: u32, c2: u32) -> Result<u64, CalcError> {
@@ -2717,8 +2977,8 @@ fn literal_value(input: &str) -> Value {
         return Value::Number(n);
     }
     match input.trim().to_uppercase().as_str() {
-        "WAHR" | "TRUE" => Value::Bool(true),
-        "FALSCH" | "FALSE" => Value::Bool(false),
+        "WAHR" | "TRUE" | "ИСТИНА" => Value::Bool(true),
+        "FALSCH" | "FALSE" | "ЛОЖЬ" => Value::Bool(false),
         _ => Value::Text(input.to_string()),
     }
 }
@@ -2745,6 +3005,7 @@ impl Engine {
     pub fn invalidate(&mut self) {
         self.cache.clear();
         self.stack.clear();
+        self.cond_cache.clear();
     }
 
     pub fn cached_count(&self) -> usize {
@@ -2796,7 +3057,7 @@ impl Engine {
         match self.cell_value(wb, sheet, row, col) {
             Ok(Value::Empty) => String::new(),
             Ok(Value::Text(t)) => t,
-            Ok(Value::Bool(b)) => if b { "WAHR" } else { "FALSCH" }.to_string(),
+            Ok(Value::Bool(b)) => bool_text(b),
             Ok(Value::Number(n)) => {
                 let fmt = wb.sheets.get(sheet).and_then(|s| s.cells.get(&(row, col))).map(|c| c.format.number).unwrap_or_default();
                 format_number(n, fmt)
@@ -2839,13 +3100,39 @@ impl Engine {
     /// obere Zelle von `range`; relative Bezüge werden für jede Zelle verschoben.
     /// Wahr, wenn die Formel WAHR oder eine Zahl ungleich 0 ergibt.
     pub fn eval_condition(&mut self, wb: &Workbook, sheet: usize, row: u32, col: u32, range: [u32; 4], formula: &str) -> bool {
+        let formula = formula.trim();
+        if formula.is_empty() || formula.len() > MAX_CONDITIONAL_FORMULA_BYTES {
+            return false;
+        }
         let dr = row as i32 - range[0] as i32;
         let dc = col as i32 - range[1] as i32;
         let shifted = shift_refs(formula, dr, dc);
-        match self.eval_formula(wb, sheet, &shifted) {
+        if shifted.len() > MAX_FORMULA_BYTES {
+            return false;
+        }
+        // Cache results by shifted formula (bounded by size and entry count), so
+        // repeated cells and repaints do not re-parse the formula.
+        let result = if shifted.len() <= 2_048 {
+            let key = (sheet, shifted.clone());
+            if let Some(cached) = self.cond_cache.get(&key) {
+                cached.clone()
+            } else {
+                let r = self.eval_formula(wb, sheet, &shifted);
+                if self.cond_cache.len() < 2_048 {
+                    self.cond_cache.insert(key, r.clone());
+                }
+                r
+            }
+        } else {
+            self.eval_formula(wb, sheet, &shifted)
+        };
+        match result {
             Ok(Value::Bool(b)) => b,
             Ok(Value::Number(n)) => n.abs() > 1e-12,
-            Ok(Value::Text(t)) => t.eq_ignore_ascii_case("wahr") || t.eq_ignore_ascii_case("true"),
+            Ok(Value::Text(t)) => {
+                let u = t.to_uppercase();
+                u == "WAHR" || u == "TRUE" || u == "ИСТИНА"
+            }
             _ => false,
         }
     }
@@ -3013,7 +3300,7 @@ impl Engine {
         let name = name.to_uppercase();
         let n = name.as_str();
         match n {
-            "WENN" | "IF" => {
+            "WENN" | "IF" | "ЕСЛИ" => {
                 if args.len() < 2 || args.len() > 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3026,7 +3313,7 @@ impl Engine {
                     Ok(Value::Bool(false))
                 }
             }
-            "WENNFEHLER" | "IFERROR" => {
+            "WENNFEHLER" | "IFERROR" | "ЕСЛИОШИБКА" => {
                 if args.len() != 2 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3035,31 +3322,31 @@ impl Engine {
                     Err(_) => self.eval(wb, sheet, &args[1]),
                 }
             }
-            "SUMME" | "SUM" => {
+            "SUMME" | "SUM" | "СУММ" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 Ok(Value::Number(nums.iter().sum()))
             }
-            "MITTELWERT" | "AVERAGE" => {
+            "MITTELWERT" | "AVERAGE" | "СРЗНАЧ" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 if nums.is_empty() {
                     return Err(CalcError::DivZero);
                 }
                 Ok(Value::Number(nums.iter().sum::<f64>() / nums.len() as f64))
             }
-            "MIN" => {
+            "MIN" | "МИН" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 let min = nums.iter().cloned().fold(f64::INFINITY, f64::min);
                 Ok(Value::Number(if nums.is_empty() { 0.0 } else { min }))
             }
-            "MAX" => {
+            "MAX" | "МАКС" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 Ok(Value::Number(if nums.is_empty() { 0.0 } else { nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max) }))
             }
-            "ANZAHL" | "COUNT" => {
+            "ANZAHL" | "COUNT" | "СЧЁТ" | "СЧЕТ" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 Ok(Value::Number(nums.len() as f64))
             }
-            "ANZAHL2" | "COUNTA" => {
+            "ANZAHL2" | "COUNTA" | "СЧЁТЗ" | "СЧЕТЗ" => {
                 let mut count = 0usize;
                 for arg in args {
                     for v in self.range_values(wb, sheet, arg)? {
@@ -3070,14 +3357,14 @@ impl Engine {
                 }
                 Ok(Value::Number(count as f64))
             }
-            "PRODUKT" | "PRODUCT" => {
+            "PRODUKT" | "PRODUCT" | "ПРОИЗВЕД" => {
                 let nums = self.collect_numbers(wb, sheet, args)?;
                 if nums.is_empty() {
                     return Ok(Value::Number(0.0));
                 }
                 Ok(Value::Number(nums.iter().product()))
             }
-            "MEDIAN" => {
+            "MEDIAN" | "МЕДИАНА" => {
                 let mut nums = self.collect_numbers(wb, sheet, args)?;
                 if nums.is_empty() {
                     return Err(CalcError::Num);
@@ -3087,8 +3374,8 @@ impl Engine {
                 let v = if nums.len() % 2 == 1 { nums[mid] } else { (nums[mid - 1] + nums[mid]) / 2.0 };
                 Ok(Value::Number(v))
             }
-            "UND" | "AND" | "ODER" | "OR" => {
-                let is_and = n == "UND" || n == "AND";
+            "UND" | "AND" | "И" | "ODER" | "OR" | "ИЛИ" => {
+                let is_and = matches!(n, "UND" | "AND" | "И");
                 if args.is_empty() {
                     return Err(CalcError::ArgCount);
                 }
@@ -3106,11 +3393,11 @@ impl Engine {
                 }
                 Ok(Value::Bool(result))
             }
-            "NICHT" | "NOT" => {
+            "NICHT" | "NOT" | "НЕ" => {
                 let v = self.arg_value(wb, sheet, args, 0)?;
                 Ok(Value::Bool(!to_bool(&v)?))
             }
-            "RUNDEN" | "ROUND" | "AUFRUNDEN" | "ROUNDUP" | "ABRUNDEN" | "ROUNDDOWN" => {
+            "RUNDEN" | "ROUND" | "ОКРУГЛ" | "AUFRUNDEN" | "ROUNDUP" | "ОКРУГЛВВЕРХ" | "ABRUNDEN" | "ROUNDDOWN" | "ОКРУГЛВНИЗ" => {
                 let v = self.arg_value(wb, sheet, args, 0)?;
                 let x = to_number(&v)?;
                 let digits_v = if args.len() > 1 { self.arg_value(wb, sheet, args, 1)? } else { Value::Number(0.0) };
@@ -3118,14 +3405,14 @@ impl Engine {
                 let factor = 10f64.powi(digits.clamp(-15, 15));
                 let scaled = x * factor;
                 let rounded = match n {
-                    "RUNDEN" | "ROUND" => {
+                    "RUNDEN" | "ROUND" | "ОКРУГЛ" => {
                         if scaled >= 0.0 {
                             (scaled + 0.5).floor()
                         } else {
                             (scaled - 0.5).ceil()
                         }
                     }
-                    "AUFRUNDEN" | "ROUNDUP" => {
+                    "AUFRUNDEN" | "ROUNDUP" | "ОКРУГЛВВЕРХ" => {
                         if scaled >= 0.0 {
                             scaled.ceil()
                         } else {
@@ -3142,14 +3429,14 @@ impl Engine {
                 };
                 Ok(Value::Number(rounded / factor))
             }
-            "ABS" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.abs())),
-            "HEUTE" | "TODAY" => {
+            "ABS" | "АБС" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.abs())),
+            "HEUTE" | "TODAY" | "СЕГОДНЯ" => {
                 if !args.is_empty() {
                     return Err(CalcError::ArgCount);
                 }
                 Ok(Value::Number(today_serial()))
             }
-            "DATUM" | "DATE" => {
+            "DATUM" | "DATE" | "ДАТА" => {
                 if args.len() != 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3165,7 +3452,7 @@ impl Engine {
                 let serial = serial_from_days(days_from_civil(yy, mm, 1)) + d - 1;
                 Ok(Value::Number(serial as f64))
             }
-            "TEXT" => {
+            "TEXT" | "ТЕКСТ" => {
                 if args.len() != 2 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3173,8 +3460,8 @@ impl Engine {
                 let code = to_text(&self.arg_value(wb, sheet, args, 1)?);
                 Ok(Value::Text(format_text(&v, &code)))
             }
-            "GANZZAHL" | "INT" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.floor())),
-            "REST" | "MOD" => {
+            "GANZZAHL" | "INT" | "ЦЕЛОЕ" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.floor())),
+            "REST" | "MOD" | "ОСТАТ" => {
                 let a = to_number(&self.arg_value(wb, sheet, args, 0)?)?;
                 let b = to_number(&self.arg_value(wb, sheet, args, 1)?)?;
                 if b == 0.0 {
@@ -3182,23 +3469,23 @@ impl Engine {
                 }
                 Ok(Value::Number(a - b * (a / b).floor()))
             }
-            "WURZEL" | "SQRT" => {
+            "WURZEL" | "SQRT" | "КОРЕНЬ" => {
                 let x = to_number(&self.arg_value(wb, sheet, args, 0)?)?;
                 if x < 0.0 {
                     return Err(CalcError::Num);
                 }
                 Ok(Value::Number(x.sqrt()))
             }
-            "POTENZ" | "POWER" => {
+            "POTENZ" | "POWER" | "СТЕПЕНЬ" => {
                 let a = to_number(&self.arg_value(wb, sheet, args, 0)?)?;
                 let b = to_number(&self.arg_value(wb, sheet, args, 1)?)?;
                 Ok(Value::Number(a.powf(b)))
             }
-            "VORZEICHEN" | "SIGN" => {
+            "VORZEICHEN" | "SIGN" | "ЗНАК" => {
                 let x = to_number(&self.arg_value(wb, sheet, args, 0)?)?;
                 Ok(Value::Number(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }))
             }
-            "EXP" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.exp())),
+            "EXP" | "ЭКСП" => Ok(Value::Number(to_number(&self.arg_value(wb, sheet, args, 0)?)?.exp())),
             "LN" => {
                 let x = to_number(&self.arg_value(wb, sheet, args, 0)?)?;
                 if x <= 0.0 {
@@ -3213,35 +3500,35 @@ impl Engine {
                 }
                 Ok(Value::Number(x.log10()))
             }
-            "PI" => Ok(Value::Number(std::f64::consts::PI)),
-            "LÄNGE" | "LAENGE" | "LEN" => {
+            "PI" | "ПИ" => Ok(Value::Number(std::f64::consts::PI)),
+            "LÄNGE" | "LAENGE" | "LEN" | "ДЛСТР" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 Ok(Value::Number(t.chars().count() as f64))
             }
-            "LINKS" | "LEFT" => {
+            "LINKS" | "LEFT" | "ЛЕВСИМВ" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 let count = if args.len() > 1 { to_number(&self.arg_value(wb, sheet, args, 1)?)?.trunc().max(0.0) as usize } else { 1 };
                 Ok(Value::Text(t.chars().take(count).collect()))
             }
-            "RECHTS" | "RIGHT" => {
+            "RECHTS" | "RIGHT" | "ПРАВСИМВ" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 let count = if args.len() > 1 { to_number(&self.arg_value(wb, sheet, args, 1)?)?.trunc().max(0.0) as usize } else { 1 };
                 let total = t.chars().count();
                 Ok(Value::Text(t.chars().skip(total.saturating_sub(count)).collect()))
             }
-            "TEIL" | "MID" => {
+            "TEIL" | "MID" | "ПСТР" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 let start = to_number(&self.arg_value(wb, sheet, args, 1)?)?.trunc().max(1.0) as usize;
                 let count = to_number(&self.arg_value(wb, sheet, args, 2)?)?.trunc().max(0.0) as usize;
                 Ok(Value::Text(t.chars().skip(start - 1).take(count).collect()))
             }
-            "GROSS" | "UPPER" => Ok(Value::Text(to_text(&self.arg_value(wb, sheet, args, 0)?).to_uppercase())),
-            "KLEIN" | "LOWER" => Ok(Value::Text(to_text(&self.arg_value(wb, sheet, args, 0)?).to_lowercase())),
-            "GLÄTTEN" | "GLAETTEN" | "TRIM" => {
+            "GROSS" | "UPPER" | "ПРОПИСН" => Ok(Value::Text(to_text(&self.arg_value(wb, sheet, args, 0)?).to_uppercase())),
+            "KLEIN" | "LOWER" | "СТРОЧН" => Ok(Value::Text(to_text(&self.arg_value(wb, sheet, args, 0)?).to_lowercase())),
+            "GLÄTTEN" | "GLAETTEN" | "TRIM" | "СЖПРОБЕЛЫ" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 Ok(Value::Text(t.split_whitespace().collect::<Vec<_>>().join(" ")))
             }
-            "VERKETTEN" | "CONCATENATE" | "CONCAT" | "TEXTKETTE" => {
+            "VERKETTEN" | "CONCATENATE" | "CONCAT" | "TEXTKETTE" | "СЦЕПИТЬ" => {
                 let mut out = String::new();
                 for arg in args {
                     for v in self.range_values(wb, sheet, arg)? {
@@ -3250,11 +3537,11 @@ impl Engine {
                 }
                 Ok(Value::Text(out))
             }
-            "WERT" | "VALUE" => {
+            "WERT" | "VALUE" | "ЗНАЧЕН" => {
                 let t = to_text(&self.arg_value(wb, sheet, args, 0)?);
                 parse_number(&t).map(Value::Number).ok_or(CalcError::Value)
             }
-            "ZÄHLENWENN" | "ZAEHLENWENN" | "COUNTIF" => {
+            "ZÄHLENWENN" | "ZAEHLENWENN" | "COUNTIF" | "СЧЁТЕСЛИ" | "СЧЕТЕСЛИ" => {
                 if args.len() != 2 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3263,7 +3550,7 @@ impl Engine {
                 let count = values.iter().filter(|v| matches_criteria(v, &criteria)).count();
                 Ok(Value::Number(count as f64))
             }
-            "SUMMEWENN" | "SUMIF" => {
+            "SUMMEWENN" | "SUMIF" | "СУММЕСЛИ" => {
                 if args.len() < 2 || args.len() > 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3280,7 +3567,7 @@ impl Engine {
                 }
                 Ok(Value::Number(total))
             }
-            "MITTELWERTWENN" | "AVERAGEIF" => {
+            "MITTELWERTWENN" | "AVERAGEIF" | "СРЗНАЧЕСЛИ" => {
                 if args.len() < 2 || args.len() > 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3302,7 +3589,7 @@ impl Engine {
                 }
                 Ok(Value::Number(total / count as f64))
             }
-            "SVERWEIS" | "VLOOKUP" => {
+            "SVERWEIS" | "VLOOKUP" | "ВПР" => {
                 if args.len() < 3 || args.len() > 4 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3347,7 +3634,7 @@ impl Engine {
                     None => Err(CalcError::Na),
                 }
             }
-            "WVERWEIS" | "HLOOKUP" => {
+            "WVERWEIS" | "HLOOKUP" | "ГПР" => {
                 if args.len() < 3 || args.len() > 4 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3392,7 +3679,7 @@ impl Engine {
                     None => Err(CalcError::Na),
                 }
             }
-            "INDEX" => {
+            "INDEX" | "ИНДЕКС" => {
                 if args.len() < 2 || args.len() > 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3404,7 +3691,7 @@ impl Engine {
                 }
                 self.cell_value(wb, si, (r1 as i64 + row_off - 1) as u32, (c1 as i64 + col_off - 1) as u32)
             }
-            "VERGLEICH" | "MATCH" => {
+            "VERGLEICH" | "MATCH" | "ПОИСКПОЗ" => {
                 if args.len() < 2 || args.len() > 3 {
                     return Err(CalcError::ArgCount);
                 }
@@ -3532,7 +3819,7 @@ fn matches_criteria(value: &Value, criteria: &Value) -> bool {
             }
             let text = match value {
                 Value::Text(t) => t.clone(),
-                Value::Bool(b) => if *b { "WAHR".into() } else { "FALSCH".into() },
+                Value::Bool(b) => bool_text(*b),
                 Value::Number(n) => format_number(*n, NumberFormat::General),
                 Value::Empty => String::new(),
             };
@@ -3675,6 +3962,139 @@ mod tests {
     fn show(wb: &mut Workbook, engine: &mut Engine, addr: &str) -> String {
         let (r, c) = parse_address(addr).unwrap();
         engine.display(wb, 0, r, c)
+    }
+
+    #[test]
+    fn parser_rejects_deep_nesting() {
+        let parens = format!("{}1{}", "(".repeat(5000), ")".repeat(5000));
+        assert!(matches!(parse_formula(&parens), Err(CalcError::Syntax(_))));
+        let unary = format!("{}1", "-".repeat(5000));
+        assert!(matches!(parse_formula(&unary), Err(CalcError::Syntax(_))));
+        let calls = format!("{}1{}", "ABS(".repeat(5000), ")".repeat(5000));
+        assert!(matches!(parse_formula(&calls), Err(CalcError::Syntax(_))));
+        assert!(parse_formula("((((1+2))))").is_ok());
+    }
+
+    #[test]
+    fn parser_rejects_flat_chains() {
+        let plus = format!("{}1", "1+".repeat(5000));
+        assert!(matches!(parse_formula(&plus), Err(CalcError::Syntax(_))));
+        let long = format!("{}1", "1+".repeat(15_000));
+        assert!(matches!(parse_formula(&long), Err(CalcError::Syntax(_))));
+        let mul = format!("{}1", "1*".repeat(5000));
+        assert!(matches!(parse_formula(&mul), Err(CalcError::Syntax(_))));
+        let pct = format!("1{}", "%".repeat(10_000));
+        assert!(matches!(parse_formula(&pct), Err(CalcError::Syntax(_))));
+        let concat = format!("{}1", "\"a\"&".repeat(3000));
+        assert!(matches!(parse_formula(&concat), Err(CalcError::Syntax(_))));
+        // 2,000 terms stays valid (3,999 nodes, below the 4,096 node cap).
+        let ok = format!("{}1", "1+".repeat(1999));
+        assert!(parse_formula(&ok).is_ok());
+    }
+
+    #[test]
+    fn oversized_conditional_formulas_are_rejected() {
+        let big = format!("=A1>{}", "9".repeat(MAX_FORMULA_BYTES + 100));
+        let json = format!(
+            r##"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","cells":[[[1,1],{{"input":"5"}}]],"conditionals":[{{"range":[1,1,50000,256],"op":"expression","formulas":["{big}"],"fill":"#ffee00"}},{{"range":[1,1,10,10],"op":"expression","formulas":["A1>1"],"fill":"#eeffee"}}]}}]}}"##
+        );
+        let mut wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets[0].conditionals.len(), 1);
+        assert_eq!(wb.sheets[0].conditionals[0].formulas[0], "A1>1");
+        let mut e = Engine::new();
+        assert!(e.eval_condition(&wb, 0, 1, 1, [1, 1, 10, 10], "A1>1"));
+        let huge = format!("A1+{}", "1+".repeat(MAX_FORMULA_BYTES));
+        assert!(!e.eval_condition(&wb, 0, 1, 1, [1, 1, 50000, 256], &huge));
+    }
+
+    #[test]
+    fn json_chart_ranges_and_cells_are_clamped() {
+        let json = r##"{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{"name":"S","cells":[[[1,1],{"input":"1"}],[[99999,1],{"input":"far"}]],"charts":[{"id":1,"kind":"pie","r0":0,"c0":0,"r1":4000000000,"c1":4294967295}]}]}"##;
+        let wb = Workbook::from_json(json).unwrap();
+        let sh = &wb.sheets[0];
+        assert!(sh.cells.len() == 1);
+        assert!(sh.cells.contains_key(&(1, 1)));
+        let c = &sh.charts[0];
+        assert_eq!(c.kind, "pie");
+        assert!(c.r1 < MAX_ROWS && c.c1 < MAX_COLS);
+        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= MAX_CHART_CELLS);
+    }
+
+    #[test]
+    fn json_limits_merges_charts_conditionals_and_heights() {
+        let chart = r#"{"id":1,"kind":"bar","r0":0,"c0":0,"r1":4294967295,"c1":4294967295}"#;
+        let charts = vec![chart; 30].join(",");
+        let cond = r##"{"range":[1,1,4294967295,4294967295],"op":"colorScale","colors":["#ffffff","#ff0000"]}"##;
+        let conds = vec![cond; 200].join(",");
+        let heights: Vec<String> = (0..5000).map(|i| format!("[{},30.0]", i + 1)).collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","merges":[[1,1,20000000,20000000],[0,0,0,0]],"charts":[{charts}],"conditionals":[{conds}],"row_heights":[{}],"col_widths":[[1,999999.0],[300,50.0]],"print_area":[1,1,999999,999999]}}]}}"#,
+            heights.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let sh = &wb.sheets[0];
+        assert_eq!(sh.merges, vec![[1, 1, MAX_ROWS, MAX_COLS]]);
+        assert!(sh.charts.len() <= MAX_CHARTS_PER_SHEET);
+        let c = &sh.charts[0];
+        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= MAX_CHART_CELLS);
+        assert!(sh.conditionals.len() <= MAX_CONDITIONALS_PER_SHEET);
+        assert_eq!(sh.conditionals[0].range, [1, 1, MAX_ROWS, MAX_COLS]);
+        assert_eq!(sh.row_heights.len(), MAX_ROW_HEIGHTS);
+        assert_eq!(sh.col_widths.get(&1), Some(&600.0));
+        assert!(sh.col_widths.get(&300).is_none());
+        assert_eq!(sh.print_area, Some([1, 1, MAX_ROWS, MAX_COLS]));
+    }
+
+    #[test]
+    fn json_limits_sheets_cells_and_conditional_formula_budget() {
+        // Thousands of sheets are truncated and the active index stays valid.
+        let sheets: Vec<String> = (0..(MAX_SHEETS + 20)).map(|i| format!(r#"{{"name":"S{i}"}}"#)).collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":9999,"sheets":[{}]}}"#,
+            sheets.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets.len(), MAX_SHEETS);
+        assert!(wb.active < wb.sheets.len());
+
+        // More than MAX_CELLS_PER_SHEET cells: the first cells are kept.
+        let cells: Vec<String> = (0..(MAX_CELLS_PER_SHEET + 500))
+            .map(|i| format!(r#"[[{},{}],{{"input":"1"}}]"#, i / 2 + 1, i % 2 + 1))
+            .collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","cells":[{}]}}]}}"#,
+            cells.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets[0].cells.len(), MAX_CELLS_PER_SHEET);
+        assert!(wb.sheets[0].cells.contains_key(&(1, 1)));
+
+        // Expression rules: at most 16 rules and 2 KB of formulas per sheet.
+        let f = format!("SUM({})", vec!["1"; 400].join(";"));
+        let rule = format!(r##"{{"range":[1,1,50000,256],"op":"expression","formulas":["{f}"],"fill":"#ffee00"}}"##);
+        let rules = vec![rule; 64].join(",");
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","conditionals":[{rules}]}}]}}"#
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let sh = &wb.sheets[0];
+        let expr: Vec<&Conditional> = sh.conditionals.iter().filter(|c| c.is_expression()).collect();
+        assert!(expr.len() <= MAX_EXPRESSION_CONDITIONALS_PER_SHEET);
+        let bytes: usize = expr.iter().filter_map(|c| c.formulas.first()).map(|f| f.trim().len()).sum();
+        assert!(bytes <= MAX_CONDITIONAL_FORMULA_TOTAL_BYTES);
+
+        // A valid expression formula evaluated for many cells is cached per shifted formula.
+        let big = format!("SUM({})", vec!["1"; 400].join(";"));
+        let rule = format!(r##"{{"range":[1,1,50000,256],"op":"expression","formulas":["{big}"],"fill":"#ffee00"}}"##);
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","conditionals":[{rule}]}}]}}"#
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let formula = wb.sheets[0].conditionals[0].formulas[0].clone();
+        let mut e = Engine::new();
+        for r in 1..=200 {
+            assert!(e.eval_condition(&wb, 0, r, 1, [1, 1, 50000, 256], &formula));
+        }
     }
 
     #[test]
@@ -4072,6 +4492,57 @@ mod tests {
         // Older files without shapes still load.
         let old = Workbook::from_json("{\"format\":\"strudel-calc\",\"sheets\":[{\"name\":\"Alt\",\"cells\":[]}]}").unwrap();
         assert!(old.sheets[0].shapes.is_empty());
+    }
+
+    #[test]
+    fn russian_and_english_formulas_and_localized_error_codes() {
+        use crate::i18n::{set_current, Lang};
+        set_current(Lang::Ru);
+        let (mut wb, mut e) = sheet_with(&[
+            ("A1", "2"),
+            ("A2", "4"),
+            ("B1", "=СУММ(A1:A2)"),
+            ("B2", "=СРЗНАЧ(A1:A2)"),
+            ("B3", "=ЕСЛИ(A1<A2;\"да\";\"нет\")"),
+            ("B4", "=ЕСЛИОШИБКА(1/0;42)"),
+            ("B5", "=ДЛСТР(\"привет\")"),
+            ("B6", "=1/0"),
+            ("B7", "=НЕИЗВЕСТНО()"),
+            ("B8", "=B8"),
+        ]);
+        assert_eq!(show(&mut wb, &mut e, "B1"), "6");
+        assert_eq!(show(&mut wb, &mut e, "B2"), "3");
+        assert_eq!(show(&mut wb, &mut e, "B3"), "да");
+        assert_eq!(show(&mut wb, &mut e, "B4"), "42");
+        assert_eq!(show(&mut wb, &mut e, "B5"), "6");
+        assert_eq!(show(&mut wb, &mut e, "B6"), "#ДЕЛ/0!");
+        assert_eq!(show(&mut wb, &mut e, "B7"), "#ИМЯ?(НЕИЗВЕСТНО)");
+        assert_eq!(show(&mut wb, &mut e, "B8"), "#ЦИКЛ!");
+
+        set_current(Lang::En);
+        let (mut wb, mut e) = sheet_with(&[
+            ("A1", "2"),
+            ("A2", "4"),
+            ("B1", "=SUM(A1:A2)"),
+            ("B2", "=1/0"),
+            ("B3", "=IF(A1>1;TRUE;FALSE)"),
+            ("B4", "=B4"),
+        ]);
+        assert_eq!(show(&mut wb, &mut e, "B1"), "6");
+        assert_eq!(show(&mut wb, &mut e, "B2"), "#DIV/0!");
+        assert_eq!(show(&mut wb, &mut e, "B3"), "TRUE");
+        assert_eq!(show(&mut wb, &mut e, "B4"), "#CYCLE!");
+        assert_eq!(format_number(1234567.891, NumberFormat::Currency), "€1,234,567.89");
+        assert_eq!(format_number(1234567.891, NumberFormat::Decimal2), "1,234,567.89");
+        assert_eq!(format_number(0.3494, NumberFormat::Percent), "34.94%");
+        assert_eq!(format_number(date_serial(2026, 12, 25, 0, 0, 0), NumberFormat::Date), "12/25/2026");
+
+        set_current(Lang::Ru);
+        assert_eq!(format_number(1234.5, NumberFormat::Decimal2), "1\u{a0}234,50");
+        assert_eq!(format_number(1234.5, NumberFormat::Currency), "1\u{a0}234,50 €");
+        assert_eq!(format_number(date_serial(2026, 12, 25, 0, 0, 0), NumberFormat::Date), "25.12.2026");
+        assert_eq!(format_number(f64::NAN, NumberFormat::General), "#ЧИСЛО!");
+        set_current(Lang::De);
     }
 }
 
@@ -4590,7 +5061,8 @@ pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spe
             }
         } else { 0 };
         if col_col.is_none() && cols.is_empty() {
-            cols.push(format!("{} von {}", pivot_agg_label(agg), spec.val_field));
+            let agg_label = crate::i18n::t(pivot_agg_label(agg));
+            cols.push(crate::i18n::format_template(crate::i18n::current(), "{} von {}", &[agg_label.as_str(), spec.val_field.as_str()]));
             grid.resize(grid.len().max(ri + 1), vec![PivotAcc::default(); 1]);
             col_acc.push(PivotAcc::default());
         }
@@ -4641,14 +5113,20 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
     sheet.pivot_stale = false;
     let head = CellFormat { bold: true, fill: Some("#dbe5f4".to_string()), ..Default::default() };
     let total = CellFormat { bold: true, fill: Some("#eef2f8".to_string()), ..Default::default() };
-    let total_label = if res.agg == "sum" { "Summe" } else { "Gesamt" };
+    let total_label = if res.agg == "sum" { crate::i18n::t("Summe") } else { crate::i18n::t("Gesamt") };
     let put = |cells: &mut BTreeMap<(u32, u32), Cell>, r: u32, c: u32, text: &str, fmt: CellFormat| {
         if text.is_empty() {
             return;
         }
         cells.insert((r, c), Cell { input: text.to_string(), format: fmt });
     };
-    put(&mut sheet.cells, 1, 1, &format!("Pivot-Tabelle: {} von {}", pivot_agg_label(&res.agg), res.val_field), CellFormat { bold: true, ..Default::default() });
+    let pivot_agg = crate::i18n::t(pivot_agg_label(&res.agg));
+    let pivot_title = crate::i18n::format_template(
+        crate::i18n::current(),
+        "Pivot-Tabelle: {} von {}",
+        &[pivot_agg.as_str(), res.val_field.as_str()],
+    );
+    put(&mut sheet.cells, 1, 1, &pivot_title, CellFormat { bold: true, ..Default::default() });
     // Ohne Spaltenfeld gibt es nur die eine Wertspalte; eine zusätzliche
     // Summenspalte würde dieselben Zahlen ein zweites Mal zeigen.
     let has_col = !res.col_field.trim().is_empty();
@@ -4660,7 +5138,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
         put(&mut sheet.cells, header_row, 2 + ci as u32, label, head.clone());
     }
     if has_col {
-        put(&mut sheet.cells, header_row, last_col, total_label, head.clone());
+        put(&mut sheet.cells, header_row, last_col, &total_label, head.clone());
     }
     for (ri, label) in res.rows.iter().enumerate() {
         let r = header_row + 1 + ri as u32;
@@ -4677,7 +5155,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
         }
     }
     let r_total = header_row + 1 + res.rows.len() as u32;
-    put(&mut sheet.cells, r_total, 1, total_label, total.clone());
+    put(&mut sheet.cells, r_total, 1, &total_label, total.clone());
     for (ci, ct) in res.col_totals.iter().enumerate() {
         if let Some(v) = ct {
             put(&mut sheet.cells, r_total, 2 + ci as u32, &pivot_num_input(*v, &res.agg), total.clone());
@@ -4697,6 +5175,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
             }
         }
     }
+
 }
 
 #[cfg(test)]

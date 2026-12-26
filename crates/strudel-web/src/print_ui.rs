@@ -40,17 +40,26 @@ pub fn open(app: &mut App) {
                 let n = app.writer.merge_docs.len();
                 let mut body = String::new();
                 for (i, doc) in app.writer.merge_docs.iter().enumerate() {
-                    let name = app.writer.merge_names.get(i).cloned().unwrap_or_default();
-                    body.push_str(&format!(
-                        "<div class=\"pr-merge-head\">Empfänger {} von {}: {}</div><div class=\"pr-writer\">{}</div>",
+                    let name = crate::writer_ui::merge_display_name(&app.writer.merge_names.get(i).cloned().unwrap_or_default(), i + 1);
+                    let head = format!(
+                        "{} {} {} {}: {}",
+                        crate::i18n::tr("Empfänger"),
                         i + 1,
+                        crate::i18n::tr("von"),
                         n,
-                        dom::esc(&name),
+                        dom::esc(&name)
+                    );
+                    body.push_str(&format!(
+                        "<div class=\"pr-merge-head\">{head}</div><div class=\"pr-writer\">{}</div>",
                         crate::writer_ui::print_pages(doc)
                     ));
                 }
                 (
-                    format!("{} – Seriendruck ({} Empfänger)", app.writer.doc.title, n),
+                    format!(
+                        "{} – {}",
+                        app.writer.doc.title,
+                        crate::i18n::tr(&format!("Seriendruck ({} Empfänger)", n))
+                    ),
                     format!("{n} Dokument(e), eines je Empfänger · Platzhalter durch die Empfängerdaten ersetzt · „Drucken“ druckt alle"),
                     false,
                     body,
@@ -59,7 +68,7 @@ pub fn open(app: &mut App) {
             } else {
                 let pages = app.writer.doc.paginate().len().max(1);
                 (
-                    format!("{} – Druckvorschau", app.writer.doc.title),
+                    format!("{} – {}", app.writer.doc.title, crate::i18n::tr("Druckvorschau")),
                     format!("{pages} Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument"),
                     false,
                     format!("<div class=\"pr-writer\">{}</div>", crate::writer_ui::print_pages(&app.writer.doc)),
@@ -68,7 +77,7 @@ pub fn open(app: &mut App) {
             }
         }
         View::Calc => (
-            format!("{} – Druckvorschau", app.calc.wb.name),
+            format!("{} – {}", app.calc.wb.name, crate::i18n::tr("Druckvorschau")),
             "Alle Blätter mit Daten · Spalten- und Zeilenüberschriften, Zahlenformate und Rahmen".to_string(),
             false,
             crate::calc_ui::print_pages(&mut app.calc),
@@ -92,7 +101,7 @@ pub fn open(app: &mut App) {
                 _ => ("Druckvorschau", format!("{n} Folie(n) · Querformat · eine Folie pro Seite"), true),
             };
             (
-                format!("{} – {}", app.slides.pres.title, label),
+                format!("{} – {}", app.slides.pres.title, crate::i18n::tr(label)),
                 hint,
                 landscape,
                 crate::slides_ui::print_pages(&app.slides),
@@ -104,7 +113,7 @@ pub fn open(app: &mut App) {
     let html = format!(
         r##"<div class="print-preview" role="dialog" aria-label="Druckvorschau">
   <div class="pp-bar">
-    <div class="pp-head"><div class="pp-title">{title}</div><div class="pp-sub">{hint}</div></div>
+    <div class="pp-head"><div class="pp-title" data-i18n="off">{title}</div><div class="pp-sub">{hint}</div></div>
     {modes}
     <div class="pp-actions">
       <button class="btn primary" data-action="print:go">Drucken / Als PDF speichern</button>

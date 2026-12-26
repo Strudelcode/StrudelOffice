@@ -1329,6 +1329,7 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
         // Echtes Inhaltsverzeichnis wieder als interne TOC-Absätze aufbauen.
         doc.insert_toc();
     }
+    doc.sanitize_loaded();
     doc.normalize();
     Ok(doc)
 }
@@ -1337,7 +1338,7 @@ pub(crate) fn title_from_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base).trim();
     if stem.is_empty() {
-        "Dokument1".to_string()
+        crate::i18n::t("Dokument1")
     } else {
         stem.to_string()
     }

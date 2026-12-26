@@ -757,6 +757,7 @@ pub fn import_pptx(data: &[u8], name: &str) -> Result<Presentation, String> {
     if pres.slides.is_empty() {
         return Err("Die Präsentation enthält keine lesbaren Folien.".to_string());
     }
+    pres.sanitize_loaded();
     Ok(pres)
 }
 

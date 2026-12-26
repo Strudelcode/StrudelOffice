@@ -3,8 +3,8 @@
 
 mod calc_ui;
 mod dom;
-mod icons;
 mod i18n;
+mod icons;
 mod print_ui;
 mod slides_ui;
 mod writer_ui;
@@ -27,6 +27,10 @@ pub enum View {
     Slides,
 }
 
+/// Prefix for modal titles/messages that are already localized at the call
+/// site and embed raw user content. `render_modal` keeps them verbatim.
+pub const RAW_MODAL: &str = "\u{1}";
+
 pub struct Modal {
     pub title: String,
     pub message: String,
@@ -47,6 +51,16 @@ pub struct App {
     pub calc: calc_ui::CalcState,
     pub slides: slides_ui::SlidesState,
     pub modal: Option<Modal>,
+    /// Active interface language.
+    pub lang: i18n::Language,
+    /// First launch: ask for the language before anything else.
+    pub first_run: bool,
+    /// Language selected in the first-launch chooser (not yet saved).
+    pub chooser: Option<i18n::Language>,
+    /// Language detected from the browser, marked in the chooser.
+    pub chooser_auto: Option<i18n::Language>,
+    /// Settings dialog open (language section).
+    pub settings_open: bool,
 }
 
 thread_local! {
@@ -94,7 +108,43 @@ pub fn start() -> Result<(), JsValue> {
 
 impl App {
     fn new() -> Self {
-        Self { view: View::Home, writer: writer_ui::WriterState::load(), calc: calc_ui::CalcState::load(), slides: slides_ui::SlidesState::load(), modal: None }
+        let (lang, first_run, detected) = i18n::boot();
+        Self {
+            view: View::Home,
+            writer: writer_ui::WriterState::load(),
+            calc: calc_ui::CalcState::load(),
+            slides: slides_ui::SlidesState::load(),
+            modal: None,
+            lang,
+            first_run,
+            chooser: if first_run { Some(lang) } else { None },
+            chooser_auto: detected,
+            settings_open: false,
+        }
+    }
+
+    /// Switch the interface language, remember it and redraw the view.
+    pub fn set_language(&mut self, lang: i18n::Language) {
+        self.lang = lang;
+        i18n::activate(lang);
+        // Untouched sample documents were generated in the previous language;
+        // rebuild them in the new language. User-edited content stays as is.
+        self.writer.refresh_generated();
+        self.calc.refresh_generated();
+        self.slides.refresh_generated();
+        // Persist re-localized drafts that already exist; do not create new
+        // storage entries (and recent-file cards on Home) just by switching.
+        if dom::storage_get(STORE_WRITER).is_some() {
+            writer_ui::autosave(self);
+        }
+        if dom::storage_get(STORE_CALC).is_some() {
+            calc_ui::autosave(self);
+        }
+        if dom::storage_get(STORE_SLIDES).is_some() {
+            slides_ui::autosave(self);
+        }
+        dom::relocalize_toast();
+        self.render();
     }
 
     pub fn render(&mut self) {
@@ -109,7 +159,7 @@ impl App {
 
     fn render_home(&mut self) {
         dom::root().set_class_name("view-home");
-        dom::root().set_inner_html(&home_html());
+        dom::set_root_html(&home_html());
         home_perf();
     }
 
@@ -126,6 +176,7 @@ impl App {
         }
         self.flush_drafts();
         self.modal = None;
+        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -146,6 +197,7 @@ impl App {
     fn prepare_view(&mut self, view: View) {
         self.flush_drafts();
         self.modal = None;
+        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -197,6 +249,61 @@ impl App {
     }
 
     pub fn dispatch(&mut self, action: &str) {
+        // Language controls work from every view and dialog.
+        if let Some(code) = action.strip_prefix("lang:set:") {
+            if let Some(lang) = i18n::Language::from_tag(code) {
+                self.set_language(lang);
+            }
+            return;
+        }
+        if let Some(code) = action.strip_prefix("lang:choose:") {
+            if self.first_run {
+                if let Some(lang) = i18n::Language::from_tag(code) {
+                    self.chooser = Some(lang);
+                    render_modal(self);
+                }
+            }
+            return;
+        }
+        match action {
+            "lang:menu" => {
+                toggle_lang_menu();
+                return;
+            }
+            "lang:confirm" => {
+                if self.first_run {
+                    let lang = self.chooser.unwrap_or(self.lang);
+                    self.lang = lang;
+                    self.first_run = false;
+                    self.chooser = None;
+                    i18n::activate(lang);
+                    // Sample documents were seeded during boot, before the chosen
+                    // language was known. Load them again so untouched samples
+                    // (and sample recipients) are created in the chosen language;
+                    // existing drafts are loaded unchanged.
+                    self.writer = writer_ui::WriterState::load();
+                    self.calc = calc_ui::CalcState::load();
+                    self.slides = slides_ui::SlidesState::load();
+                    self.render();
+                }
+                return;
+            }
+            "settings:open" => {
+                self.modal = None;
+                self.settings_open = true;
+                render_modal(self);
+                return;
+            }
+            "settings:close" => {
+                self.settings_open = false;
+                render_modal(self);
+                return;
+            }
+            _ => {}
+        }
+        if self.first_run {
+            return;
+        }
         match action {
             "modal:noop" | "" => return,
             "ribbon:more" => {
@@ -440,7 +547,7 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
     let title_html = if title.is_empty() {
         String::new()
     } else {
-        format!("<div class=\"tb-title\" data-action=\"app:rename\" title=\"Klicken, um den Namen zu ändern\">{}</div>", dom::esc(title))
+        format!("<div class=\"tb-title\" data-action=\"app:rename\" data-i18n=\"off\" title=\"Klicken, um den Namen zu ändern\">{}</div>", dom::esc(title))
     };
     let saved_html = if saved.is_empty() {
         String::new()
@@ -465,6 +572,31 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
             print = icons::icon("print"),
         )
     };
+    let cur = i18n::current();
+    let mut lang_items = String::new();
+    for lang in i18n::Language::ALL {
+        let active = lang == cur;
+        lang_items.push_str(&format!(
+            "<button class=\"lang-item{}\" data-action=\"lang:set:{}\" role=\"menuitemradio\" aria-checked=\"{}\"><span class=\"lang-check\">{}</span><span class=\"lang-native\">{}</span><span class=\"lang-code\">{}</span></button>",
+            if active { " active" } else { "" },
+            lang.code(),
+            if active { "true" } else { "false" },
+            if active { icons::icon("check") } else { "" },
+            lang.native_name(),
+            lang.abbr(),
+        ));
+    }
+    let lang_html = format!(
+        r##"<div class="tb-lang">
+    <button class="tb-langbtn keep-focus" data-action="lang:menu" title="Sprache: {} – Sprache wechseln" aria-label="Sprache wechseln (aktuell: {})" aria-haspopup="true" aria-expanded="false">{globe}<span class="tb-lang-code">{}</span></button>
+    <div class="lang-menu" id="lang-menu" role="menu" aria-label="Sprache" hidden>{items}</div>
+  </div>"##,
+        cur.native_name(),
+        cur.abbr(),
+        cur.abbr(),
+        globe = icons::icon("globe"),
+        items = lang_items,
+    );
     format!(
         r##"<header class="titlebar tb-{kind}">
   {launcher}
@@ -474,6 +606,7 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
   {saved_html}
   {quick_html}
   <div class="tb-spacer"></div>
+  {lang_html}
   <div class="tb-winbtns" role="group" aria-label="Fensterknöpfe (Attrappe)">
     <button class="tb-winbtn" data-action="win:min" title="Minimieren (Attrappe – Ihr Browser verwaltet das Fenster)" aria-label="Minimieren (Attrappe)"><span class="tb-wglyph min"></span></button>
     <button class="tb-winbtn" data-action="win:max" title="Maximieren (Attrappe – Ihr Browser verwaltet das Fenster)" aria-label="Maximieren (Attrappe)"><span class="tb-wglyph max"></span></button>
@@ -485,6 +618,7 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
         title_html = title_html,
         saved_html = saved_html,
         quick_html = quick_html,
+        lang_html = lang_html,
         kind = kind,
     )
 }
@@ -518,11 +652,12 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
     <div class="bs-item" data-action="{kind}:save-as">{download}<span>Speichern unter</span></div>
     <div class="bs-item" data-action="file:print">{print}<span>Drucken</span></div>
     <div class="bs-item" data-action="file:pdf">{pdf}<span>Exportieren</span></div>
+    <div class="bs-item" data-action="settings:open">{gear}<span>Einstellungen</span></div>
     <div class="bs-item" data-action="nav:home">{close}<span>Schließen</span></div>
   </nav>
   <section class="bs-main">
     <div class="bs-kind">{kind_label}</div>
-    <h1 class="bs-h1">{title}</h1>
+    <h1 class="bs-h1" data-i18n="off">{title}</h1>
     <p class="bs-sub">{info}</p>
     <div class="bs-actions">
       <button class="bs-action" data-action="{kind}:new"><span class="bs-ic">{new}</span><span><b>Neu</b><small>Leer beginnen – der bisherige Inhalt wird ersetzt</small></span></button>
@@ -531,6 +666,7 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
       <button class="bs-action" data-action="{kind}:save-as"><span class="bs-ic">{download}</span><span><b>Speichern unter</b><small>{save_as_small}</small></span></button>
       <button class="bs-action" data-action="file:print"><span class="bs-ic">{print}</span><span><b>Drucken</b><small>Seitenvorschau öffnen und drucken (Strg+P)</small></span></button>
       <button class="bs-action" data-action="file:pdf"><span class="bs-ic">{pdf}</span><span><b>Exportieren</b><small>Als PDF speichern – über den Druckdialog</small></span></button>
+      <button class="bs-action" data-action="settings:open"><span class="bs-ic">{gear}</span><span><b>Einstellungen</b><small>Sprache der Oberfläche wählen</small></span></button>
       <button class="bs-action" data-action="nav:home"><span class="bs-ic">{close}</span><span><b>Schließen</b><small>Zurück zur Startseite von StrudelOffice</small></span></button>
     </div>
     <p class="bs-note">Automatische Speicherung: Jede Änderung liegt zusätzlich im lokalen Speicher Ihres Browsers. Beim nächsten Öffnen machen Sie genau dort weiter.</p>
@@ -545,6 +681,7 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
         download = icons::icon("download"),
         print = icons::icon("print"),
         pdf = icons::icon("pdf"),
+        gear = icons::icon("settings"),
         close = icons::icon("close"),
         kind = kind,
         save_small = save_small,
@@ -576,6 +713,22 @@ pub fn error_modal(app: &mut App, title: &str, message: &str) {
     });
 }
 
+/// Error dialog whose title and message are already localized and may embed
+/// raw user text (data validation messages).
+pub fn error_modal_raw(app: &mut App, title: &str, message: &str) {
+    push_modal(app, Modal {
+        title: format!("{RAW_MODAL}{title}"),
+        message: format!("{RAW_MODAL}{message}"),
+        input: None,
+        formats: Vec::new(),
+        placeholder: String::new(),
+        confirm_label: "OK".to_string(),
+        action: "modal:cancel".to_string(),
+        cancel: false,
+        danger: false,
+    });
+}
+
 /// Deutsche Dateiauswahl: erst die Formatgruppe wählen, dann öffnet sich der
 /// Dateidialog des Browsers mit passendem Filter.
 pub fn open_file_dialog(app: &mut App) {
@@ -596,7 +749,118 @@ pub fn open_file_dialog(app: &mut App) {
     });
 }
 
+/// First-launch chooser: shown until the user picks a language. The texts are
+/// rendered in the highlighted language so the choice is visible at once.
+fn chooser_html(selected: i18n::Language, detected: Option<i18n::Language>) -> String {
+    let tr = |text: &str| i18n::tr_in(selected, text);
+    let mut options = String::new();
+    for lang in i18n::Language::ALL {
+        let active = lang == selected;
+        let badge = if Some(lang) == detected {
+            format!("<span class=\"lang-badge\">{}</span>", tr("Vom Browser erkannt"))
+        } else {
+            String::new()
+        };
+        let check = if active { icons::icon("check") } else { "" };
+        options.push_str(&format!(
+            "<button class=\"lang-opt{}\" data-action=\"lang:choose:{}\" aria-pressed=\"{}\"><span class=\"lang-opt-mark\">{}</span><span class=\"lang-opt-text\"><span class=\"lang-opt-name\">{}</span><span class=\"lang-opt-code\">{}</span></span>{}</button>",
+            if active { " active" } else { "" },
+            lang.code(),
+            if active { "true" } else { "false" },
+            check,
+            lang.native_name(),
+            lang.abbr(),
+            badge,
+        ));
+    }
+    format!(
+        r##"<div class="lang-chooser-backdrop">
+  <div class="lang-chooser" id="lang-chooser" role="dialog" aria-modal="true" aria-labelledby="lang-chooser-title">
+    <div class="lang-chooser-brand"><img src="assets/logo.svg" alt=""><span>Strudel<b>Office</b></span></div>
+    <h2 id="lang-chooser-title">{title}</h2>
+    <p class="lang-chooser-text">{text}</p>
+    <div class="lang-opts" role="group" aria-label="{label}">{options}</div>
+    <div class="lang-chooser-actions"><button class="btn primary" data-action="lang:confirm">{confirm}</button></div>
+  </div>
+</div>"##,
+        title = dom::esc(&tr("Sprache wählen")),
+        text = dom::esc(&tr("Wählen Sie die Sprache für StrudelOffice. Sie können sie später jederzeit in den Einstellungen ändern.")),
+        label = dom::esc(&tr("Sprache")),
+        options = options,
+        confirm = dom::esc(&tr("Weiter")),
+    )
+}
+
+/// Settings dialog (language section). Rendered in German and localized by
+/// `dom::set_html`, like every other dialog.
+fn settings_html() -> String {
+    let cur = i18n::current();
+    let mut choices = String::new();
+    for lang in i18n::Language::ALL {
+        let active = lang == cur;
+        choices.push_str(&format!(
+            "<button class=\"lang-choice{}\" data-action=\"lang:set:{}\" role=\"radio\" aria-checked=\"{}\"><span class=\"lang-choice-radio\" aria-hidden=\"true\">{}</span><span class=\"lang-choice-name\">{}</span><span class=\"lang-choice-code\">{}</span></button>",
+            if active { " active" } else { "" },
+            lang.code(),
+            if active { "true" } else { "false" },
+            if active { icons::icon("check") } else { "" },
+            lang.native_name(),
+            lang.abbr(),
+        ));
+    }
+    format!(
+        r##"<div class="modal-backdrop" data-action="settings:close">
+  <div class="modal settings-dialog" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-action="modal:noop">
+    <h3 id="settings-title">Einstellungen</h3>
+    <div class="settings-section">
+      <div class="settings-label">Sprache</div>
+      <p class="settings-hint">Wählen Sie die Sprache der Oberfläche. Die Änderung gilt sofort und wird auf diesem Gerät gespeichert.</p>
+      <div class="lang-choices" role="radiogroup" aria-label="Sprache">{choices}</div>
+    </div>
+    <div class="modal-actions"><button class="btn primary" data-action="settings:close">Fertig</button></div>
+  </div>
+</div>"##,
+        choices = choices,
+    )
+}
+
+fn toggle_lang_menu() {
+    let Some(menu) = dom::el_by_id::<HtmlElement>("lang-menu") else { return };
+    let open = menu.has_attribute("hidden");
+    if open {
+        let _ = menu.remove_attribute("hidden");
+    } else {
+        let _ = menu.set_attribute("hidden", "");
+    }
+    if let Some(btn) = dom::qs(".tb-langbtn") {
+        let _ = btn.set_attribute("aria-expanded", if open { "true" } else { "false" });
+    }
+}
+
+fn hide_lang_menu() {
+    if let Some(menu) = dom::el_by_id::<HtmlElement>("lang-menu") {
+        if !menu.has_attribute("hidden") {
+            let _ = menu.set_attribute("hidden", "");
+        }
+    }
+    if let Some(btn) = dom::qs(".tb-langbtn") {
+        let _ = btn.set_attribute("aria-expanded", "false");
+    }
+}
+
 fn render_modal(app: &App) {
+    // First launch: language chooser takes precedence over everything else.
+    if app.first_run {
+        if let Some(root) = dom::el_by_id::<HtmlElement>("modal-root") {
+            root.set_inner_html(&chooser_html(app.chooser.unwrap_or(app.lang), app.chooser_auto));
+        }
+        return;
+    }
+    // Settings dialog: language is chosen here at any time.
+    if app.settings_open && app.modal.is_none() {
+        dom::set_html("modal-root", &settings_html());
+        return;
+    }
     // Die Dialoge „Bedingte Formatierung“ und „Text in Spalten“ (Calc) leben
     // ebenfalls in #modal-root und müssen ein vollständiges Neuzeichnen überstehen.
     if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open || app.calc.dv_open) {
@@ -653,11 +917,17 @@ fn render_modal(app: &App) {
                 s.push_str("</select>");
                 s
             };
+            let title_raw = m.title.starts_with(RAW_MODAL);
+            let msg_raw = m.message.starts_with(RAW_MODAL);
+            let title_text = m.title.strip_prefix(RAW_MODAL).unwrap_or(&m.title);
+            let msg_text = m.message.strip_prefix(RAW_MODAL).unwrap_or(&m.message);
+            let title_attr = if title_raw { " data-i18n=\"off\"" } else { "" };
+            let msg_attr = if msg_raw { " data-i18n=\"off\"" } else { "" };
             format!(
                 r##"<div class="modal-backdrop" data-action="modal:cancel">
   <div class="modal" data-action="modal:noop">
-    <h3>{title}</h3>
-    <p>{message}</p>
+    <h3{title_attr}>{title}</h3>
+    <p{msg_attr}>{message}</p>
     {input}
     {select}
     <div class="modal-actions">
@@ -666,8 +936,10 @@ fn render_modal(app: &App) {
     </div>
   </div>
 </div>"##,
-                title = dom::esc(&m.title),
-                message = dom::esc(&m.message),
+                title_attr = title_attr,
+                msg_attr = msg_attr,
+                title = dom::esc(title_text),
+                message = dom::esc(msg_text),
                 input = input,
                 select = select,
                 cancel_btn = if m.cancel { "<button class=\"btn\" data-action=\"modal:cancel\">Abbrechen</button>" } else { "" },
@@ -714,7 +986,7 @@ fn draft_info(kind: &str) -> Option<(String, String)> {
 fn app_card(kind: &str, name: &str, tag: &str, desc: &str, icon_svg: &str, preview: &str) -> String {
     let draft_html = match draft_info(kind) {
         Some((title, detail)) => format!(
-            "<div class=\"ac-draft\"><span class=\"ac-draft-dot\"></span><span class=\"ac-draft-text\"><b>{}</b> · {}</span></div>",
+            "<div class=\"ac-draft\"><span class=\"ac-draft-dot\"></span><span class=\"ac-draft-text\"><b data-i18n=\"off\">{}</b> · {}</span></div>",
             dom::esc(&title),
             dom::esc(&detail)
         ),
@@ -811,6 +1083,7 @@ fn home_html() -> String {
   <header class="home-header">
     <div class="home-brand"><img src="assets/logo.svg" alt="StrudelOffice Logo"><span class="home-wordmark">Strudel<b>Office</b></span></div>
     <div class="home-badge">Rust · WebAssembly · Version {version}</div>
+    <button class="home-settings" data-action="settings:open" title="Einstellungen öffnen: Sprache und mehr">{gear}<span>Einstellungen</span></button>
   </header>
   <main class="home-main">
     <section class="home-hero">
@@ -845,6 +1118,7 @@ fn home_html() -> String {
         ic_save = icons::icon("save"),
         ic_grid = icons::icon("grid"),
         ic_logo = icons::icon("page"),
+        gear = icons::icon("settings"),
     )
 }
 
@@ -906,8 +1180,9 @@ fn home_perf() {
             let used = js_get(&mem, "usedJSHeapSize").as_f64().unwrap_or(0.0);
             let limit = js_get(&mem, "jsHeapSizeLimit").as_f64().unwrap_or(0.0);
             if used > 0.0 {
+                let of_word = crate::i18n::tr("von");
                 heap_line = format!(
-                    "<div class=\"perf-row\"><span>JS-Speicher (Heap)</span><b>{} von {}</b></div>",
+                    "<div class=\"perf-row\"><span>JS-Speicher (Heap)</span><b>{} {of_word} {}</b></div>",
                     dom::format_bytes(used),
                     dom::format_bytes(limit)
                 );
@@ -917,6 +1192,7 @@ fn home_perf() {
     let fmt_size = |b: f64| if b > 0.0 { dom::format_bytes(b) } else { "–".to_string() };
     // Leerlauf-Messung aus Runde M (30 s nichts tun, Chromium 1280 × 800, mit/ohne
     // geöffnete Datei). Werte stehen auch in docs/LEISTUNG.md, Abschnitt 16.
+    let en_numbers = crate::i18n::current() == i18n::Language::En;
     let idle: String = [
         ("Writer · ohne Datei", "0,11 % CPU · 2,36 MB"),
         ("Writer · mit Datei", "0,15 % CPU · 2,42 MB"),
@@ -926,7 +1202,10 @@ fn home_perf() {
         ("Slides · mit Datei", "0,05 % CPU · 2,37 MB"),
     ]
     .iter()
-    .map(|(name, val)| format!("<div class=\"perf-row\"><span>{name}</span><b>{val}</b></div>"))
+    .map(|(name, val)| {
+        let val = if en_numbers { val.replace(',', ".") } else { (*val).to_string() };
+        format!("<div class=\"perf-row\"><span>{name}</span><b>{val}</b></div>")
+    })
     .collect();
     let html = format!(
         r##"<div class="perf-title">Leistung dieser Sitzung</div>
@@ -1086,6 +1365,7 @@ pub fn fit_ribbon() {
     holder.set_inner_html(
         "<div class=\"rgroup-body\"><button class=\"rbtn keep-focus\" data-action=\"ribbon:more\" title=\"Weitere Gruppen anzeigen\"><span class=\"glyph more-ic\">…</span><span class=\"lbl\">Mehr</span></button></div><div class=\"rgroup-label\">Mehr</div>",
     );
+    crate::i18n::localize_element(&holder);
     let _ = panel.append_child(&holder);
     // Move groups from the right into the menu until the ribbon fits.
     loop {
@@ -1372,6 +1652,7 @@ fn handle_context_menu(ev: &MouseEvent) {
         }
         let Some(menu) = dom::el_by_id::<HtmlElement>("ctx-menu") else { return };
         menu.set_inner_html(&ctx_menu_html(&items));
+        crate::i18n::localize_element(&menu);
         let _ = menu.remove_attribute("hidden");
         let win_w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
         let win_h = dom::win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
@@ -1409,6 +1690,7 @@ fn install_listeners() {
         let Some(target) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
         let Some(el) = target.closest("[data-action]").ok().flatten() else {
             hide_ctx_menu();
+            hide_lang_menu();
             hide_ribbon_more();
             with_app(|app| {
                 if app.view == View::Writer {
@@ -1419,6 +1701,9 @@ fn install_listeners() {
         };
         let action = el.get_attribute("data-action").unwrap_or_default();
         hide_ctx_menu();
+        if action != "lang:menu" {
+            hide_lang_menu();
+        }
         if action != "ribbon:more" {
             hide_ribbon_more();
         }
@@ -1642,6 +1927,33 @@ fn install_listeners() {
         if ev.key() == "Escape" && dom::qs("#ribbon-more:not([hidden])").is_some() {
             ev.prevent_default();
             hide_ribbon_more();
+            return;
+        }
+        if ev.key() == "Escape" && dom::qs("#lang-menu:not([hidden])").is_some() {
+            ev.prevent_default();
+            hide_lang_menu();
+            return;
+        }
+        // First-launch language chooser: Enter confirms, Esc does nothing (a
+        // choice is required), every other shortcut is ignored behind it.
+        if dom::qs("#lang-chooser").is_some() {
+            if ev.key() == "Enter" {
+                ev.prevent_default();
+                with_app(|app| app.dispatch("lang:confirm"));
+            } else if ev.key() == "Escape" {
+                ev.prevent_default();
+            }
+            return;
+        }
+        // Settings dialog: Esc closes it.
+        if dom::qs("#settings-dialog").is_some() {
+            if ev.key() == "Escape" {
+                ev.prevent_default();
+                with_app(|app| {
+                    app.settings_open = false;
+                    render_modal(app);
+                });
+            }
             return;
         }
         // Suchen-und-Ersetzen-Leiste (Writer): Enter sucht weiter, Umschalt+Enter rückwärts, Esc schließt.

@@ -60,10 +60,25 @@ pub fn detect_kind(json: &str) -> Result<FileKind, String> {
     if trimmed.is_empty() {
         return Err("Die Datei ist leer.".to_string());
     }
-    // Only the "format" field is needed, so parse into a small generic value.
-    let value: serde_json::Value = serde_json::from_str(trimmed)
-        .map_err(|_| "Die Datei ist beschädigt oder keine StrudelOffice-Datei.".to_string())?;
-    let format = value.get("format").and_then(|v| v.as_str()).unwrap_or("");
+    // Only the "format" field is needed. Parse into a tiny struct so unknown
+    // fields are skipped without building a full JSON value tree (large save
+    // files are parsed again by the typed loader).
+    #[derive(serde::Deserialize)]
+    struct FormatProbe {
+        #[serde(default)]
+        format: Option<serde_json::Value>,
+    }
+    let probe: FormatProbe = match serde_json::from_str(trimmed) {
+        Ok(p) => p,
+        Err(_) => {
+            // Valid JSON that is not an object has no format field.
+            if serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_ok() {
+                return Err("Die Datei ist keine StrudelOffice-Datei (Kennung fehlt).".to_string());
+            }
+            return Err("Die Datei ist beschädigt oder keine StrudelOffice-Datei.".to_string());
+        }
+    };
+    let format = probe.format.as_ref().and_then(|v| v.as_str()).unwrap_or("");
     match format {
         writer::WRITER_FORMAT => Ok(FileKind::Writer),
         calc::CALC_FORMAT => Ok(FileKind::Calc),

@@ -13,6 +13,34 @@ pub const WRITER_VERSION: u32 = 1;
 pub const DEFAULT_COLOR: &str = "#000000";
 /// Internal paragraph style for table-of-contents lines (not a heading itself).
 pub const TOC_STYLE: &str = "toc";
+/// Limits for untrusted documents so a crafted file cannot freeze the app.
+pub const MAX_PARAGRAPHS: usize = 2_000;
+pub const MAX_RUNS_PER_PARAGRAPH: usize = 1_000;
+pub const MAX_DOC_TEXT_BYTES: usize = 1_000_000;
+pub const MAX_NOTE_TEXT_BYTES: usize = 20_000;
+pub const MAX_TABLES: usize = 200;
+pub const MAX_TABLE_ROWS: usize = 200;
+pub const MAX_TABLE_COLS: usize = 32;
+pub const MAX_TABLE_CELLS_TOTAL: usize = 10_000;
+pub const MAX_TABLE_MERGES: usize = 1_000;
+pub const MAX_TEXTBOXES: usize = 500;
+pub const MAX_DOC_SHAPES: usize = 500;
+pub const MAX_FOOTNOTES: usize = 1_000;
+pub const MAX_COMMENTS: usize = 1_000;
+pub const MAX_EXPORT_NOTES: usize = 100;
+
+/// Truncate `text` to at most `max` bytes and charge the shared byte budget.
+pub(crate) fn clamp_text(text: &mut String, max: usize, budget: &mut usize) {
+    let allow = max.min(*budget);
+    if text.len() > allow {
+        let mut end = allow;
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    *budget = budget.saturating_sub(text.len());
+}
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -733,9 +761,14 @@ fn recipient_field<'a>(r: &'a Recipient, key: &str) -> &'a str {
 pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
     let mut out = text.to_string();
     for key in MERGE_FIELDS {
-        let ph = placeholder_text(key);
-        if out.contains(&ph) {
-            out = out.replace(&ph, recipient_field(r, key));
+        let value = recipient_field(r, key);
+        // Accept the placeholder token in every interface language, so a
+        // document keeps working after the user switches the language.
+        for lang in crate::i18n::Lang::ALL {
+            let ph = crate::i18n::translate(lang, &placeholder_text(key));
+            if out.contains(&ph) {
+                out = out.replace(&ph, value);
+            }
         }
     }
     out
@@ -743,20 +776,21 @@ pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
 
 /// Zwei Beispielzeilen für die Empfängerliste beim ersten Öffnen.
 pub fn recipient_samples() -> Vec<Recipient> {
+    let t = crate::i18n::t;
     vec![
         Recipient {
-            name: "Erika Mustermann".into(),
-            street: "Hauptstraße 1".into(),
-            plz: "10115".into(),
-            city: "Berlin".into(),
-            salutation: "Frau".into(),
+            name: t("Erika Mustermann"),
+            street: t("Hauptstraße 1"),
+            plz: t("10115"),
+            city: t("Berlin"),
+            salutation: t("Frau"),
         },
         Recipient {
-            name: "Max Beispiel".into(),
-            street: "Am Anger 7".into(),
-            plz: "20095".into(),
-            city: "Hamburg".into(),
-            salutation: "Herr".into(),
+            name: t("Max Beispiel"),
+            street: t("Am Anger 7"),
+            plz: t("20095"),
+            city: t("Hamburg"),
+            salutation: t("Herr"),
         },
     ]
 }
@@ -811,6 +845,10 @@ pub struct Document {
     /// Nächste Kennung für Versionsmarkierungen (Änderungen verfolgen).
     #[serde(default = "one_u32")]
     pub rev_next: u32,
+    /// Marks generated sample content (for example `writer-welcome@1`) so the
+    /// app can re-localize it when the interface language changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n_sample: Option<String>,
 }
 
 /// Eine Fußnote mit stabilem Schlüssel und editierbarem Text.
@@ -1335,7 +1373,7 @@ impl Default for Document {
         Self {
             format: writer_format_id(),
             version: WRITER_VERSION,
-            title: "Dokument1".to_string(),
+            title: crate::i18n::t("Dokument1"),
             page: PageSetup::a4(),
             font_family: default_font(),
             font_size: default_size(),
@@ -1351,6 +1389,7 @@ impl Default for Document {
             footnotes: Vec::new(),
             comments: Vec::new(),
             rev_next: 1,
+            i18n_sample: None,
         }
     }
 }
@@ -2453,13 +2492,13 @@ impl Document {
         let entries = self.toc_entries();
         let mut new_paras: Vec<Paragraph> = Vec::new();
         new_paras.push(Paragraph {
-            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain("Inhaltsverzeichnis") }],
+            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain(&crate::i18n::t("Inhaltsverzeichnis")) }],
             style: Some(TOC_STYLE.to_string()),
             ..Default::default()
         });
         if entries.is_empty() {
             new_paras.push(Paragraph {
-                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.") }],
+                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain(&crate::i18n::t("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.")) }],
                 style: Some(TOC_STYLE.to_string()),
                 ..Default::default()
             });
@@ -2980,6 +3019,72 @@ impl Document {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// Clean untrusted document data after loading from JSON or importing .docx.
+    /// Limits paragraph/table/object counts and total text so a crafted file
+    /// cannot freeze the app.
+    pub fn sanitize_loaded(&mut self) {
+        let mut text_budget = MAX_DOC_TEXT_BYTES;
+        clamp_text(&mut self.title, 1_000, &mut text_budget);
+        clamp_text(&mut self.header, 1_000, &mut text_budget);
+        clamp_text(&mut self.footer, 1_000, &mut text_budget);
+        clamp_text(&mut self.font_family, 200, &mut text_budget);
+        self.paragraphs.truncate(MAX_PARAGRAPHS);
+        let mut image_runs = 0usize;
+        for p in &mut self.paragraphs {
+            p.runs.truncate(MAX_RUNS_PER_PARAGRAPH);
+            for r in &mut p.runs {
+                clamp_text(&mut r.text, MAX_DOC_TEXT_BYTES, &mut text_budget);
+                if let Some(f) = &mut r.font {
+                    clamp_text(f, 200, &mut text_budget);
+                }
+                if r.image.is_some() {
+                    image_runs += 1;
+                    if image_runs > 300 {
+                        r.image = None;
+                    }
+                }
+            }
+            p.runs.retain(|r| !r.text.is_empty() || r.image.is_some() || r.footnote.is_some() || !r.comments.is_empty());
+        }
+        self.tables.truncate(MAX_TABLES);
+        let mut table_cells_budget = MAX_TABLE_CELLS_TOTAL;
+        for t in &mut self.tables {
+            t.rows.truncate(MAX_TABLE_ROWS);
+            for row in &mut t.rows {
+                row.truncate(MAX_TABLE_COLS);
+                for cell in row {
+                    clamp_text(cell, 100_000, &mut text_budget);
+                }
+            }
+            let cols = t.cols().max(1);
+            let fit_rows = table_cells_budget / cols;
+            if t.rows.len() > fit_rows {
+                t.rows.truncate(fit_rows);
+            }
+            table_cells_budget -= t.rows.len() * cols;
+            t.merges.truncate(MAX_TABLE_MERGES);
+        }
+        self.textboxes.truncate(MAX_TEXTBOXES);
+        for tb in &mut self.textboxes {
+            clamp_text(&mut tb.text, 100_000, &mut text_budget);
+        }
+        self.shapes.truncate(MAX_DOC_SHAPES);
+        self.export_notes.truncate(MAX_EXPORT_NOTES);
+        for note in &mut self.export_notes {
+            clamp_text(note, 500, &mut text_budget);
+        }
+        self.footnotes.truncate(MAX_FOOTNOTES);
+        for f in &mut self.footnotes {
+            clamp_text(&mut f.text, MAX_NOTE_TEXT_BYTES, &mut text_budget);
+        }
+        self.comments.truncate(MAX_COMMENTS);
+        for c in &mut self.comments {
+            clamp_text(&mut c.author, 200, &mut text_budget);
+            clamp_text(&mut c.date, 100, &mut text_budget);
+            clamp_text(&mut c.text, MAX_NOTE_TEXT_BYTES, &mut text_budget);
+        }
+    }
+
     pub fn from_json(json: &str) -> Result<Document, String> {
         // serde would also accept a bare list for a struct with defaults, so
         // insist on a JSON object first: every save file is an object.
@@ -2994,7 +3099,28 @@ impl Document {
         if doc.paragraphs.is_empty() {
             doc.paragraphs.push(Paragraph::new());
         }
+        doc.sanitize_loaded();
         doc.normalize();
+        for p in &mut doc.paragraphs {
+            crate::safety::clean_color(&mut p.border);
+            for r in &mut p.runs {
+                crate::safety::clean_color(&mut r.color);
+                crate::safety::clean_color(&mut r.highlight);
+                crate::safety::clean_image(&mut r.image);
+            }
+        }
+        for tb in &mut doc.textboxes {
+            crate::safety::clean_color(&mut tb.border);
+            crate::safety::clean_color(&mut tb.fill);
+        }
+        for sh in &mut doc.shapes {
+            if !sh.fill.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.fill, "");
+            }
+            if !sh.line.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.line, "#2b579a");
+            }
+        }
         Ok(doc)
     }
 }
@@ -3166,6 +3292,36 @@ mod tests {
         d.apply_format(0, 5, &FormatPatch { color: Some(None), ..Default::default() });
         assert_eq!(d.paragraphs[0].runs.len(), 1);
         assert_eq!(d.paragraphs[0].runs[0].color, None);
+    }
+
+    #[test]
+    fn json_limits_collections_and_text() {
+        let mut d = Document::default();
+        d.paragraphs = (0..MAX_PARAGRAPHS + 5)
+            .map(|i| Paragraph { runs: vec![Run::plain(format!("P{i}"))], ..Default::default() })
+            .collect();
+        d.paragraphs[0].runs = (0..MAX_RUNS_PER_PARAGRAPH + 5)
+            .map(|i| Run { text: format!("W{i} "), bold: i % 2 == 0, ..Default::default() })
+            .collect();
+        d.paragraphs[1].runs = vec![Run::plain("x".repeat(MAX_DOC_TEXT_BYTES + 100))];
+        let mut big_table = Table::default();
+        big_table.rows = vec![vec!["cell".to_string(); MAX_TABLE_COLS + 5]; MAX_TABLE_ROWS + 5];
+        d.tables = (0..MAX_TABLES + 3)
+            .map(|i| if i == 0 { big_table.clone() } else { Table { rows: vec![vec!["c".into()]], ..Default::default() } })
+            .collect();
+        d.textboxes = vec![TextBox::default(); MAX_TEXTBOXES + 3];
+        d.shapes = vec![DocShape::default(); MAX_DOC_SHAPES + 3];
+        d.export_notes = vec!["note".to_string(); MAX_EXPORT_NOTES + 3];
+        let back = Document::from_json(&d.to_json()).unwrap();
+        assert_eq!(back.paragraphs.len(), MAX_PARAGRAPHS);
+        assert!(back.paragraphs[0].runs.len() <= MAX_RUNS_PER_PARAGRAPH);
+        assert!(back.flat_text().len() <= MAX_DOC_TEXT_BYTES + MAX_PARAGRAPHS);
+        assert_eq!(back.tables.len(), MAX_TABLES);
+        assert_eq!(back.tables[0].rows.len(), MAX_TABLE_ROWS);
+        assert_eq!(back.tables[0].cols(), MAX_TABLE_COLS);
+        assert_eq!(back.textboxes.len(), MAX_TEXTBOXES);
+        assert_eq!(back.shapes.len(), MAX_DOC_SHAPES);
+        assert_eq!(back.export_notes.len(), MAX_EXPORT_NOTES);
     }
 
     #[test]
@@ -3640,6 +3796,22 @@ mod ext_tests {
         assert_eq!(MERGE_FIELDS, &["Anrede", "Name", "Straße", "PLZ", "Ort"]);
         assert_eq!(placeholder_text("Name"), "«Name»");
         assert_eq!(placeholder_text("Straße"), "«Straße»");
+    }
+
+    #[test]
+    fn merge_fields_accept_localized_placeholder_tokens() {
+        let r = Recipient {
+            name: "Jane Doe".into(),
+            street: "1 Main Street".into(),
+            plz: "10115".into(),
+            city: "Berlin".into(),
+            salutation: "Ms.".into(),
+        };
+        let en_name = crate::i18n::translate(crate::i18n::Lang::En, "«Name»");
+        let ru_city = crate::i18n::translate(crate::i18n::Lang::Ru, "«Ort»");
+        let ru_sal = crate::i18n::translate(crate::i18n::Lang::Ru, "«Anrede»");
+        let text = format!("{ru_sal} {en_name}, wohnhaft in {ru_city}.");
+        assert_eq!(replace_merge_fields(&text, &r), "Ms. Jane Doe, wohnhaft in Berlin.");
     }
 
     #[test]
