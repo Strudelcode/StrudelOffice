@@ -973,6 +973,12 @@ impl Workbook {
                     continue;
                 }
                 cond.range = [r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)];
+                // Condition formulas are shifted and parsed for every visible cell,
+                // so oversized or excessive formulas would freeze rendering.
+                cond.formulas.truncate(16);
+                if cond.formulas.iter().any(|f| f.len() > MAX_FORMULA_BYTES) {
+                    continue;
+                }
                 for col in &mut cond.colors {
                     crate::safety::clean_color_or(col, "#638ec6");
                 }
@@ -2288,9 +2294,16 @@ impl Engine {
     /// obere Zelle von `range`; relative Bezüge werden für jede Zelle verschoben.
     /// Wahr, wenn die Formel WAHR oder eine Zahl ungleich 0 ergibt.
     pub fn eval_condition(&mut self, wb: &Workbook, sheet: usize, row: u32, col: u32, range: [u32; 4], formula: &str) -> bool {
+        let formula = formula.trim();
+        if formula.is_empty() || formula.len() > MAX_FORMULA_BYTES {
+            return false;
+        }
         let dr = row as i32 - range[0] as i32;
         let dc = col as i32 - range[1] as i32;
         let shifted = shift_refs(formula, dr, dc);
+        if shifted.len() > MAX_FORMULA_BYTES {
+            return false;
+        }
         match self.eval_formula(wb, sheet, &shifted) {
             Ok(Value::Bool(b)) => b,
             Ok(Value::Number(n)) => n.abs() > 1e-12,
@@ -3094,6 +3107,21 @@ mod tests {
         // 2,000 terms stays valid (3,999 nodes, below the 4,096 node cap).
         let ok = format!("{}1", "1+".repeat(1999));
         assert!(parse_formula(&ok).is_ok());
+    }
+
+    #[test]
+    fn oversized_conditional_formulas_are_rejected() {
+        let big = format!("=A1>{}", "9".repeat(MAX_FORMULA_BYTES + 100));
+        let json = format!(
+            r##"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","cells":[[[1,1],{{"input":"5"}}]],"conditionals":[{{"range":[1,1,50000,256],"op":"expression","formulas":["{big}"],"fill":"#ffee00"}},{{"range":[1,1,10,10],"op":"expression","formulas":["A1>1"],"fill":"#eeffee"}}]}}]}}"##
+        );
+        let mut wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets[0].conditionals.len(), 1);
+        assert_eq!(wb.sheets[0].conditionals[0].formulas[0], "A1>1");
+        let mut e = Engine::new();
+        assert!(e.eval_condition(&wb, 0, 1, 1, [1, 1, 10, 10], "A1>1"));
+        let huge = format!("A1+{}", "1+".repeat(MAX_FORMULA_BYTES));
+        assert!(!e.eval_condition(&wb, 0, 1, 1, [1, 1, 50000, 256], &huge));
     }
 
     #[test]
