@@ -1,0 +1,18 @@
+PASS W Schreiben: 4 Absätze, 2 Überschriften, Seitenumbruch -> 2 Seiten
+PASS W Satzspiegel: Dialog öffnet, ein Dialog ganz im Fenster, Felder da
+PASS W Satzspiegel: Wert übernommen, Dialog geschlossen
+PASS W Fußnoten: 2 Fußnoten fortlaufend, auf Seite 1 und 2 verteilt
+PASS W Inhaltsverzeichnis: 2 Einträge mit Seitenzahl, Füllpunkten und Link
+PASS W Kommentare: Kommentar auf markiertem Text angelegt (Autor StrudelOffice, Text)
+PASS W Änderungen verfolgen: Schalter aktiv, Einfügung markiert und mit Autor Anna Prüfer
+PASS W Änderungen verfolgen: Alle übernehmen -> Markierung weg, Text bleibt
+PASS W PDF-Druck: Vorschau, Druckaufruf 1x, PDF enthält Überschriften, Fußnoten, TOC und Tracking-Text
+PASS W Anzeige 480px: kein Überlauf, Hauptbereich sichtbar
+PASS W Anzeige 800px: kein Überlauf, Hauptbereich sichtbar
+PASS W Anzeige 1280px: kein Überlauf, Hauptbereich sichtbar
+PASS W Serienbrief: 3 Empfänger, fertig gestellt -> Empfänger 1 von 3 mit Erika Mustermann, Platzhalter ersetzt
+PASS W Serienbrief Druck: Vorschau mit 3 Empfängerdokumenten, je eigener Kopf
+PASS W Serienbrief Druck: Druckaufruf genau 1x
+PASS W Serienbrief: Zurück zur Vorlage mit Platzhaltern
+PASS W keine JS-/Konsolenfehler (Haupt- und Serienbrieflauf)
+== Gesamtprobe P8 Writer: 17 ok, 0 fails

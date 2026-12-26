@@ -8,11 +8,15 @@
 use crate::dom;
 use crate::icons::icon;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_WRITER};
+use strudel_core::spell::{self, SpellError};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 use strudel_core::writer::{
-    placeholder_text, style_preset, Align, DocShape, Document, FormatPatch, ListKind, Merge, Paragraph, Recipient, Run, SelectionFormat, Table, DEFAULT_COLOR,
+    placeholder_text, style_preset, Align, DocShape, Document, FormatPatch, FormatRev, ListKind, MarkRev, Merge, ParaFormatPatch, ParaFormatRev, Paragraph, Recipient, Revision, RevKind, Run, SelectionFormat, Table, DEFAULT_COLOR, format_rev_labels, para_format_labels,
     MERGE_FIELDS, STYLE_PRESETS,
 };
-use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Element, HtmlElement, HtmlInputElement, HtmlSelectElement, MouseEvent, Node, Range};
 
 pub const FONTS: &[&str] = &["Calibri", "Calibri Light", "Arial", "Georgia", "Times New Roman", "Courier New", "Verdana", "Segoe UI", "Cambria"];
@@ -34,6 +38,19 @@ const TABS: &[(&str, &str)] = &[
 const STORE_RECIPIENTS: &str = "strudel.writer.recipients";
 /// Gemerkter Autor für Kommentare.
 const STORE_COMMENT_AUTHOR: &str = "strudel.writer.comment_author";
+const STORE_TRACK_AUTHOR: &str = "strudel.writer.track_author";
+/// Eigene Wörter der Rechtschreibprüfung (überleben das Neuladen).
+const STORE_DICTIONARY: &str = "strudel.writer.dictionary";
+static SPELL_GEN: AtomicU32 = AtomicU32::new(0);
+static AUTOSAVE_GEN: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone)]
+pub struct SpellCtx {
+    pub word: String,
+    pub start: usize,
+    pub end: usize,
+    pub suggestions: Vec<String>,
+}
 /// Bis zu dieser Fensterbreite erscheinen Kommentare als Liste unter der Seite.
 const COMMENT_NARROW_PX: f64 = 1120.0;
 
@@ -69,9 +86,26 @@ pub struct WriterState {
     pub ruler: bool,
     pub zoom: f32,
     pub spellcheck: bool,
+    /// Rechtschreibfenster offen, aktuelle Fehlernummer und eigener Wörterbuchtext.
+    pub spell_open: bool,
+    pub spell_idx: usize,
+    pub spell_lang: String,
+    pub spell_dict: Vec<String>,
+    pub spell_errors: Vec<SpellError>,
+    pub spell_ignored_words: Vec<String>,
+    pub spell_ignored_at: Vec<(usize, String)>,
+    pub spell_word_input: String,
+    pub spell_ctx: Option<SpellCtx>,
     pub undo: Vec<(Document, (usize, usize))>,
     pub redo: Vec<(Document, (usize, usize))>,
     pub saved_label: String,
+    /// Zwischengespeicherte Statuswerte für schnelles Tippen (nur Anzeige).
+    pub stat_pages: Cell<usize>,
+    pub stat_words: Cell<usize>,
+    pub stat_chars: Cell<usize>,
+    pub stat_valid: Cell<bool>,
+    /// Nach dem Öffnen einer Datei einmal keine Auswahl setzen (spart Layout).
+    pub skip_restore_once: bool,
     /// Suchen-und-Ersetzen-Leiste ist offen.
     pub find_open: bool,
     /// Letzter Suchbegriff und Ersatztext (bleibt beim Neuzeichnen erhalten).
@@ -113,6 +147,12 @@ pub struct WriterState {
     pub show_markup: bool,
     /// Autor für neue Kommentare und Antworten (im Browser gemerkt).
     pub comment_author: String,
+    /// Änderungen verfolgen (an/aus).
+    pub track_changes: bool,
+    /// Autor für Versionsmarkierungen (im Browser gemerkt).
+    pub track_author: String,
+    /// Anzeigeart für Versionsmarkierungen: "all", "final", "original".
+    pub track_view: String,
     /// Hervorgehobener Kommentar (Wurzel) und offener Antwort-Entwurf.
     pub cmt_active: Option<u32>,
     pub cmt_reply: Option<u32>,
@@ -138,9 +178,23 @@ impl WriterState {
             ruler: true,
             zoom: 1.0,
             spellcheck: true,
+            spell_open: false,
+            spell_idx: 0,
+            spell_lang: "Deutsch (Deutschland)".to_string(),
+            spell_dict: dom::storage_get(STORE_DICTIONARY).and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok()).unwrap_or_default(),
+            spell_errors: Vec::new(),
+            spell_ignored_words: Vec::new(),
+            spell_ignored_at: Vec::new(),
+            spell_word_input: String::new(),
+            spell_ctx: None,
             undo: Vec::new(),
             redo: Vec::new(),
             saved_label: "Lokal gespeichert".to_string(),
+            stat_pages: Cell::new(1),
+            stat_words: Cell::new(0),
+            stat_chars: Cell::new(0),
+            stat_valid: Cell::new(false),
+            skip_restore_once: false,
             find_open: false,
             find_query: String::new(),
             replace_query: String::new(),
@@ -167,6 +221,12 @@ impl WriterState {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "StrudelOffice".to_string()),
+            track_changes: false,
+            track_author: dom::storage_get(STORE_TRACK_AUTHOR)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "StrudelOffice".to_string()),
+            track_view: "all".to_string(),
             cmt_active: None,
             cmt_reply: None,
             cmt_reply_draft: String::new(),
@@ -199,6 +259,8 @@ impl WriterState {
         st.merge_view = false;
         st.page_setup_open = false;
         st.ps_custom = false;
+        st.track_changes = false;
+        st.track_view = "all".to_string();
         st.fn_sel = None;
         st.cmt_active = None;
         st.cmt_reply = None;
@@ -207,6 +269,13 @@ impl WriterState {
         st.cmt_draft.clear();
         st.show_comments = true;
         st.show_markup = true;
+        st.spell_open = false;
+        st.spell_idx = 0;
+        st.spell_errors.clear();
+        st.spell_ignored_words.clear();
+        st.spell_ignored_at.clear();
+        st.spell_word_input.clear();
+        st.spell_ctx = None;
         st.undo.clear();
         st.redo.clear();
         st
@@ -222,12 +291,11 @@ fn find_flat(doc: &Document, needle: &str) -> Option<(usize, usize)> {
 
 pub fn seed_document() -> Document {
     let mut doc = Document::default();
-    let t = |text: &str| crate::i18n::tr(text);
-    doc.title = t("Willkommen");
+    doc.title = "Willkommen".to_string();
     doc.paragraphs = vec![
         Paragraph {
             runs: vec![Run {
-                text: t("Willkommen bei StrudelOffice Writer"),
+                text: "Willkommen bei StrudelOffice Writer".into(),
                 font: Some("Calibri Light".into()),
                 size: Some(26.0),
                 color: Some("#1f3864".into()),
@@ -237,15 +305,17 @@ pub fn seed_document() -> Document {
             ..Default::default()
         },
         Paragraph::new(),
-        Paragraph::from_text(&t("Schreiben Sie einfach los – Ihr Dokument wird automatisch in diesem Browser gespeichert. Mit dem Menüband oben formatieren Sie Schrift, Farben, Ausrichtung und Listen.")),
+        Paragraph::from_text(
+            "Schreiben Sie einfach los – Ihr Dokument wird automatisch in diesem Browser gespeichert. Mit dem Menüband oben formatieren Sie Schrift, Farben, Ausrichtung und Listen.",
+        ),
         Paragraph::new(),
-        Paragraph { runs: vec![Run::plain(&t("Datei → Speichern lädt das Dokument als Datei herunter."))], list: ListKind::Bullet, ..Default::default() },
-        Paragraph { runs: vec![Run::plain(&t("Datei → Öffnen liest eine gespeicherte Datei wieder ein."))], list: ListKind::Bullet, ..Default::default() },
-        Paragraph { runs: vec![Run::plain(&t("Formatvorlagen ändern den Stil eines Absatzes mit einem Klick."))], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain("Datei → Speichern lädt das Dokument als Datei herunter.")], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain("Datei → Öffnen liest eine gespeicherte Datei wieder ein.")], list: ListKind::Bullet, ..Default::default() },
+        Paragraph { runs: vec![Run::plain("Formatvorlagen ändern den Stil eines Absatzes mit einem Klick.")], list: ListKind::Bullet, ..Default::default() },
         Paragraph::new(),
         Paragraph {
             runs: vec![Run {
-                text: t("Tipp: Markieren Sie ein Wort und klicken Sie auf Fett, Kursiv oder eine Farbe. Bei leerer Auswahl gilt die Formatierung für den nächsten Text, den Sie tippen."),
+                text: "Tipp: Markieren Sie ein Wort und klicken Sie auf Fett, Kursiv oder eine Farbe. Bei leerer Auswahl gilt die Formatierung für den nächsten Text, den Sie tippen.".into(),
                 italic: true,
                 color: Some("#595959".into()),
                 ..Default::default()
@@ -253,10 +323,10 @@ pub fn seed_document() -> Document {
             ..Default::default()
         },
     ];
-    if let Some((s, e)) = find_flat(&doc, &t("automatisch")) {
+    if let Some((s, e)) = find_flat(&doc, "automatisch") {
         doc.apply_format(s, e, &FormatPatch { bold: Some(true), color: Some(Some("#2b579a".into())), ..Default::default() });
     }
-    if let Some((s, e)) = find_flat(&doc, &t("Menüband")) {
+    if let Some((s, e)) = find_flat(&doc, "Menüband") {
         doc.apply_format(s, e, &FormatPatch { underline: Some(true), ..Default::default() });
     }
     doc.normalize();
@@ -303,18 +373,14 @@ fn run_style(run: &Run) -> String {
         s.push(';');
     }
     if let Some(c) = &run.color {
-        if let Some(c) = strudel_core::safety::hex_color(c) {
-            s.push_str("color:");
-            s.push_str(&c);
-            s.push(';');
-        }
+        s.push_str("color:");
+        s.push_str(&dom::esc(c));
+        s.push(';');
     }
     if let Some(h) = &run.highlight {
-        if let Some(h) = strudel_core::safety::hex_color(h) {
-            s.push_str("background-color:");
-            s.push_str(&h);
-            s.push(';');
-        }
+        s.push_str("background-color:");
+        s.push_str(&dom::esc(h));
+        s.push(';');
     }
     if let Some(f) = &run.font {
         s.push_str("font-family:");
@@ -483,17 +549,34 @@ fn image_html(src: &str, run: &Run, pi: usize, ri: usize, is_sel: bool, editable
     out
 }
 
-fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel: Option<(usize, usize)>, editable: bool) -> String {
+fn fmt_rev_attrs(rv: &FormatRev) -> String {
+    let mut a = format!(
+        " data-fmt-id=\"{}\" data-fmt-author=\"{}\" data-fmt-date=\"{}\"",
+        rv.id, dom::esc(&rv.author), dom::esc(&rv.date)
+    );
+    let o = &rv.old;
+    if let Some(v) = o.bold { a.push_str(&format!(" data-fmt-b=\"{}\"", if v { 1 } else { 0 })); }
+    if let Some(v) = o.italic { a.push_str(&format!(" data-fmt-i=\"{}\"", if v { 1 } else { 0 })); }
+    if let Some(v) = o.underline { a.push_str(&format!(" data-fmt-u=\"{}\"", if v { 1 } else { 0 })); }
+    if let Some(v) = o.strike { a.push_str(&format!(" data-fmt-s=\"{}\"", if v { 1 } else { 0 })); }
+    if let Some(v) = &o.color { a.push_str(&format!(" data-fmt-c=\"{}\"", dom::esc(v.as_deref().unwrap_or("")))); }
+    if let Some(v) = &o.font { a.push_str(&format!(" data-fmt-f=\"{}\"", dom::esc(v.as_deref().unwrap_or("")))); }
+    if let Some(v) = o.size { a.push_str(&format!(" data-fmt-sz=\"{}\"", v.map(|x| x.to_string()).unwrap_or_default())); }
+    if let Some(v) = &o.highlight { a.push_str(&format!(" data-fmt-h=\"{}\"", dom::esc(v.as_deref().unwrap_or("")))); }
+    a
+}
+
+fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel: Option<(usize, usize)>, editable: bool, track_view: &str) -> String {
     let p = &doc.paragraphs[i];
-    let mut style = format!("text-align:{};", p.align.as_str());
+    // Originalansicht: alte Ausrichtung/Formatvorlage des Absatzes.
+    let align_eff = if track_view == "original" { p.format_rev.as_ref().and_then(|f| f.old.align).unwrap_or(p.align) } else { p.align };
+    let mut style = format!("text-align:{};", align_eff.as_str());
     if p.indent > 0 {
         style.push_str(&format!("margin-left:{}px;", p.indent as f32 * 28.0));
     }
     if let Some(c) = &p.border {
         // Absatzrahmen (aus dem Import oder Export).
-        if let Some(c) = strudel_core::safety::hex_color(c) {
-            style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", c));
-        }
+        style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", dom::esc(c)));
     }
     let mut class = "w-p".to_string();
     let mut marker_attr = String::new();
@@ -511,6 +594,25 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
             class.push_str(" w-toc");
         }
         extra.push_str(&format!(" data-style=\"{}\"", dom::esc(sid)));
+    }
+    if let Some(fr) = &p.format_rev {
+        extra.push_str(&format!(
+            " data-pfmt-id=\"{}\" data-pfmt-author=\"{}\" data-pfmt-date=\"{}\"",
+            fr.id, dom::esc(&fr.author), dom::esc(&fr.date)
+        ));
+        if let Some(a) = fr.old.align {
+            extra.push_str(&format!(" data-pfmt-align=\"{}\"", a.as_str()));
+        }
+        if let Some(st) = &fr.old.style {
+            extra.push_str(&format!(" data-pfmt-style=\"{}\"", dom::esc(st.as_deref().unwrap_or(""))));
+        }
+    }
+    if let Some(mr) = &p.mark_rev {
+        extra.push_str(&format!(
+            " data-mark-kind=\"{}\" data-mark-id=\"{}\" data-mark-author=\"{}\" data-mark-date=\"{}\"",
+            if mr.kind == RevKind::Ins { "ins" } else { "del" },
+            mr.id, dom::esc(&mr.author), dom::esc(&mr.date)
+        ));
     }
     // Absatz mit nur verankerten Bildern: keine Zeilenhöhe, damit der Text der
     // Folgeabsätze neben dem Bild beginnt.
@@ -539,15 +641,15 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
             );
         }
     }
-    let mut out = format!("<p class=\"{class}\"{marker_attr}{extra} data-pi=\"{i}\" style=\"{style}\">");
+    let flat_len = p.text().chars().count();
+    let mut out = format!("<p class=\"{class}\"{marker_attr}{extra} data-pi=\"{i}\" data-len=\"{flat_len}\" style=\"{style}\">");
     let mut has_content = false;
     for (ri, run) in p.runs.iter().enumerate() {
         if let Some(id) = run.footnote {
             has_content = true;
             let n = doc.footnote_number(id).unwrap_or(0);
-            let fn_title = dom::esc(&crate::i18n::tr(&format!("Fußnote {n}")));
             out.push_str(&format!(
-                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"{fn_title}\">{n}</sup>"
+                "<sup class=\"w-fnref\" contenteditable=\"false\" data-fn=\"{id}\" title=\"Fußnote {n}\">{n}</sup>"
             ));
             continue;
         }
@@ -564,33 +666,93 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
             }
             continue;
         }
+        // Versionsmarkierungen: in "final"/"original" bleiben ausgeblendete
+        // Läufe im DOM (nur unsichtbar), damit die Aufzeichnung sie nicht verliert.
         has_content = true;
+        let eff_run = if track_view == "original" { run.with_old_format() } else { run.clone() };
+        let mut rev_class = String::new();
+        let mut rev_attrs = String::new();
+        if let Some(fr) = &run.format_rev {
+            rev_attrs.push_str(&fmt_rev_attrs(fr));
+        }
+        if let Some(rv) = &run.revision {
+            match (track_view, rv.kind) {
+                ("all", strudel_core::writer::RevKind::Ins) => rev_class = "w-ins".to_string(),
+                ("all", strudel_core::writer::RevKind::Del) => rev_class = "w-del".to_string(),
+                ("final", strudel_core::writer::RevKind::Del) => rev_class = "w-rev-hidden".to_string(),
+                ("original", strudel_core::writer::RevKind::Ins) => rev_class = "w-rev-hidden".to_string(),
+                _ => {}
+            }
+            rev_attrs = format!(
+                " data-rev-kind=\"{}\" data-rev-id=\"{}\" data-rev-author=\"{}\" data-rev-date=\"{}\"",
+                if rv.kind == strudel_core::writer::RevKind::Ins { "ins" } else { "del" },
+                rv.id,
+                dom::esc(&rv.author),
+                dom::esc(&rv.date)
+            );
+        }
         if editable && !run.comments.is_empty() {
             let ids = run.comments.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
             out.push_str(&format!(
-                "<span class=\"w-cmt-mark\" data-comments=\"{}\" style=\"{}\">{}</span>",
+                "<span class=\"w-cmt-mark {rev_class}\" data-comments=\"{}\"{rev_attrs} style=\"{}\">{}</span>",
                 ids,
-                run_style(run),
+                run_style(&eff_run),
                 dom::esc(&run.text)
             ));
         } else {
-            out.push_str(&format!("<span style=\"{}\">{}</span>", run_style(run), dom::esc(&run.text)));
+            if rev_class.is_empty() {
+                out.push_str(&format!("<span{rev_attrs} style=\"{}\">{}</span>", run_style(&eff_run), dom::esc(&run.text)));
+            } else {
+                out.push_str(&format!("<span class=\"{rev_class}\"{rev_attrs} style=\"{}\">{}</span>", run_style(&eff_run), dom::esc(&run.text)));
+            }
         }
     }
     if !has_content {
         out.push_str("<br>");
+    }
+    if track_view == "all" {
+        let mut notes: Vec<String> = Vec::new();
+        let mut seen_ids: Vec<u32> = Vec::new();
+        for run in &p.runs {
+            if let Some(fr) = &run.format_rev {
+                if !seen_ids.contains(&fr.id) {
+                    seen_ids.push(fr.id);
+                    for l in format_rev_labels(run, &doc.font_family, doc.font_size) {
+                        if !notes.contains(&l) {
+                            notes.push(l);
+                        }
+                    }
+                }
+            }
+        }
+        for l in para_format_labels(p) {
+            if !notes.contains(&l) {
+                notes.push(l);
+            }
+        }
+        if let Some(mr) = &p.mark_rev {
+            notes.push(if mr.kind == RevKind::Ins { "¶ Absatz eingefügt".to_string() } else { "¶ Absatz gelöscht".to_string() });
+        }
+        if !notes.is_empty() {
+            let mut t = String::new();
+            for (k, l) in notes.iter().enumerate() {
+                if k > 0 { t.push_str(" · "); }
+                t.push_str(l);
+            }
+            out.push_str(&format!("<span class=\"w-rev-note\" contenteditable=\"false\">{}</span>", dom::esc(&t)));
+        }
     }
     out.push_str("</p>");
     out
 }
 
 /// Render the whole document as pages. `editable` makes table cells editable.
-pub fn pages_html(doc: &Document, editable: bool) -> String {
-    pages_html_sel(doc, editable, None)
+pub fn pages_html(doc: &Document, editable: bool, track_view: &str) -> String {
+    pages_html_sel(doc, editable, None, track_view)
 }
 
 /// Seiten mit hervorgehobenem Bild (Kontextregister „Bild“).
-pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, usize)>) -> String {
+pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, usize)>, track_view: &str) -> String {
     let markers = doc.list_markers();
     let pages = doc.paginate();
     let total = pages.len().max(1);
@@ -625,7 +787,7 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
         }
         let mut body = String::new();
         for &idx in &page.paragraphs {
-            body.push_str(&paragraph_html(doc, &markers, idx, img_sel, editable));
+            body.push_str(&paragraph_html(doc, &markers, idx, img_sel, editable, track_view));
             for (ti, t) in doc.tables_after(idx) {
                 body.push_str(&table_html(t, ti, editable));
             }
@@ -665,19 +827,14 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     tb.x, tb.y, tb.w.max(20.0), tb.h.max(16.0)
                 );
                 if let Some(c) = &tb.border {
-                    if let Some(c) = strudel_core::safety::hex_color(c) {
-                        st.push_str(&format!("border:1.5px solid {};", c));
-                    }
+                    st.push_str(&format!("border:1.5px solid {};", dom::esc(c)));
                 }
                 if let Some(c) = &tb.fill {
-                    if let Some(c) = strudel_core::safety::hex_color(c) {
-                        st.push_str(&format!("background:{};", c));
-                    }
+                    st.push_str(&format!("background:{};", dom::esc(c)));
                 }
                 let lines = tb.text.split('\n').map(|l| dom::esc(l)).collect::<Vec<_>>().join("<br>");
-                let tb_title = dom::esc(&crate::i18n::tr("Textfeld (an fester Stelle)"));
                 html.push_str(&format!(
-                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"{tb_title}\" style=\"{st}\">{lines}</div>"
+                    "<div class=\"w-tbox\" contenteditable=\"false\" title=\"Textfeld (an fester Stelle)\" style=\"{st}\">{lines}</div>"
                 ));
             }
             for sh in &doc.shapes {
@@ -685,30 +842,29 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     "left:{}px;top:{}px;width:{}px;height:{}px;",
                     sh.x, sh.y, sh.w.max(4.0), sh.h.max(4.0)
                 );
-                let line = if sh.line.trim().is_empty() { "#2b579a".to_string() } else { strudel_core::safety::hex_color(&sh.line).unwrap_or_else(|| "#2b579a".to_string()) };
-                let fill = strudel_core::safety::hex_color(&sh.fill).unwrap_or_default();
+                let line = if sh.line.trim().is_empty() { "#2b579a" } else { sh.line.as_str() };
                 match sh.kind.as_str() {
                     "line" | "arrow" => {
-                        st.push_str(&format!("border-top:2px solid {};height:0;", line));
+                        st.push_str(&format!("border-top:2px solid {};height:0;", dom::esc(line)));
                     }
                     "ellipse" => {
-                        if !fill.is_empty() {
-                            st.push_str(&format!("background:{};", fill));
+                        if !sh.fill.trim().is_empty() {
+                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
                         }
-                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", line));
+                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", dom::esc(line)));
                     }
                     _ => {
-                        if !fill.is_empty() {
-                            st.push_str(&format!("background:{};", fill));
+                        if !sh.fill.trim().is_empty() {
+                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
                         }
-                        st.push_str(&format!("border:1.5px solid {};", line));
+                        st.push_str(&format!("border:1.5px solid {};", dom::esc(line)));
                     }
                 }
                 html.push_str(&format!("<div class=\"w-shape\" contenteditable=\"false\" style=\"{st}\"></div>"));
             }
         }
         if !doc.footer.trim().is_empty() || doc.page_numbers {
-            let pg = if doc.page_numbers { crate::i18n::tr(&format!("Seite {} von {}", pi + 1, total)) } else { String::new() };
+            let pg = if doc.page_numbers { format!("Seite {} von {}", pi + 1, total) } else { String::new() };
             html.push_str(&format!(
                 "<div class=\"w-ftr\"{ed} style=\"{ftr_style}\"><span class=\"w-ftr-text\">{}</span><span class=\"w-pg\">{pg}</span></div>",
                 dom::esc(&doc.footer)
@@ -720,17 +876,17 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
 }
 
 pub fn page_inner_html(doc: &Document) -> String {
-    pages_html(doc, true)
+    pages_html(doc, true, "all")
 }
 
 /// Seiteninhalt für die Bearbeitung mit markiertem Bild.
 pub fn page_inner_html_sel(doc: &Document, img_sel: Option<(usize, usize)>) -> String {
-    pages_html_sel(doc, true, img_sel)
+    pages_html_sel(doc, true, img_sel, "all")
 }
 
 /// Static pages for the print preview / PDF export.
 pub fn print_pages(doc: &Document) -> String {
-    pages_html(doc, false)
+    pages_html(doc, false, "final")
 }
 
 // ---------------------------------------------------------------------------
@@ -795,7 +951,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let where_txt = if s == e { "An der Cursorstelle" } else { "Zur markierten Stelle" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card w-cmt-new" id="w-cmt-new" data-cmt="new">
-  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
+  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
   <textarea id="w-cmt-draft" class="w-cmt-input" data-field="w-cmt-draft" rows="3" placeholder="Kommentartext …" aria-label="Kommentartext">{draft}</textarea>
   <div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-save">Speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-cancel">Abbrechen</button></div>
 </div>"##,
@@ -812,8 +968,8 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let done = if c.done { " done" } else { "" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card{active}{done}" id="w-cmt-card-{id}" data-cmt="{id}">
-  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
-  <div class="w-cmt-text" data-i18n="off">{text}</div>"##,
+  <div class="w-cmt-head"><span class="w-cmt-num">{num}</span><span class="w-cmt-author">{author}</span><span class="w-cmt-date">{date}</span><button class="w-cmt-x keep-focus" data-action="writer:comment-del:{id}" title="Kommentar löschen" aria-label="Kommentar {num} löschen">×</button></div>
+  <div class="w-cmt-text">{text}</div>"##,
             active = active,
             done = done,
             id = id,
@@ -824,7 +980,7 @@ fn comments_panel_inner(st: &WriterState) -> String {
         ));
         for r in st.doc.comments.iter().filter(|x| x.parent == Some(id)) {
             html.push_str(&format!(
-                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b data-i18n="off">{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext" data-i18n="off">{text}</div></div>"##,
+                r##"<div class="w-cmt-reply"><div class="w-cmt-rhead"><b>{author}</b><span class="w-cmt-date">{date}</span></div><div class="w-cmt-rtext">{text}</div></div>"##,
                 author = dom::esc(&r.author),
                 date = dom::esc(&comment_date_label(&r.date)),
                 text = text_lines_html(&r.text),
@@ -882,7 +1038,6 @@ pub fn sync_comment_view(app: &mut App) {
     }
     if let Some(aside) = dom::el_by_id::<Element>("w-comments") {
         aside.set_inner_html(&comments_panel_inner(&app.writer));
-        crate::i18n::localize_element(&aside);
     }
     layout_comments(&app.writer);
 }
@@ -903,6 +1058,17 @@ fn layout_comments(st: &WriterState) {
         .query_selector_all(".w-cmt-card")
         .map(|list| (0..list.length()).filter_map(|i| list.item(i)).filter_map(|n| n.dyn_into::<Element>().ok()).collect())
         .unwrap_or_default();
+    // Ohne Kommentarkarten ist keine Messung der großen Seite nötig; das spart
+    // beim Öffnen großer Dokumente einen vollständigen Layoutdurchlauf.
+    if cards.is_empty() && st.cmt_new_range.is_none() && st.cmt_active.is_none() && !narrow && st.show_comments {
+        if let Some(s) = &svg {
+            if s.child_nodes().length() > 0 {
+                s.set_inner_html("");
+            }
+        }
+        let _ = aside.remove_attribute("style");
+        return;
+    }
     if narrow || !st.show_comments {
         for c in &cards {
             let _ = c.remove_attribute("style");
@@ -1152,6 +1318,12 @@ pub fn on_comment_input(app: &mut App, field: &str, value: &str) {
             app.writer.comment_author = a.to_string();
             dom::storage_set(STORE_COMMENT_AUTHOR, a);
         }
+        "w-track-author" => {
+            let a = value.trim();
+            let a = if a.is_empty() { "StrudelOffice" } else { a };
+            app.writer.track_author = a.to_string();
+            dom::storage_set(STORE_TRACK_AUTHOR, a);
+        }
         _ => {}
     }
 }
@@ -1191,7 +1363,7 @@ fn start_panel(st: &WriterState) -> String {
         styles.push_str(&format!(
             "<button class=\"style-card keep-focus\" data-action=\"writer:style:{id}\" title=\"Formatvorlage {label}: {font}, {size} pt\"><span class=\"style-prev\"><span class=\"style-aa\" style=\"font-family:{fam};color:{color};font-weight:{weight};font-style:{style};font-size:{px:.1}px\">Aa</span></span><span class=\"style-name\">{label}</span></button>",
             id = preset.id,
-            label = crate::i18n::tr(preset.label),
+            label = preset.label,
             font = preset.font,
             size = preset.size_pt,
             fam = font_stack(preset.font),
@@ -1500,9 +1672,27 @@ fn review_panel(st: &WriterState) -> String {
     <label class="w-cmt-author-wrap" title="Autor für neue Kommentare und Antworten"><span class="w-cmt-author-lbl">Autor</span><input id="w-cmt-author" class="w-cmt-author-in" data-field="w-cmt-author" type="text" maxlength="60" value="{author}" aria-label="Autor für Kommentare"></label>
   </div><div class="rgroup-label">Kommentar-Autor</div></div>
   <div class="rgroup"><div class="rgroup-body">
-    <button class="rbtn keep-focus {act_spell}" data-action="writer:spellcheck" title="Rechtschreibprüfung des Browsers ein-/ausschalten">{check}<span class="lbl">Rechtschreibung</span></button>
+    <button class="rbtn keep-focus {act_track}" data-action="writer:track-toggle" title="Änderungen verfolgen ein-/ausschalten">{track}<span class="lbl">Änderungen verfolgen</span></button>
+    <button class="rbtn keep-focus {sel_all}" data-action="writer:track-view:all" title="Alle Markierungen anzeigen">{eye}<span class="lbl">Alle Markierungen</span></button>
+    <button class="rbtn keep-focus {sel_final}" data-action="writer:track-view:final" title="Endstand ohne Markierungen">{eye}<span class="lbl">Ohne Markierungen</span></button>
+    <button class="rbtn keep-focus {sel_orig}" data-action="writer:track-view:original" title="Originalstand">{eye}<span class="lbl">Original</span></button>
+  </div><div class="rgroup-label">Änderungen verfolgen</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:track-prev" title="Vorherige Änderung">{prev}<span class="lbl">Vorherige</span></button>
+    <button class="rbtn keep-focus" data-action="writer:track-next" title="Nächste Änderung">{next}<span class="lbl">Nächste</span></button>
+    <button class="rbtn keep-focus" data-action="writer:track-accept" title="Ausgewählte Änderung übernehmen">{acc}<span class="lbl">Übernehmen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:track-reject" title="Ausgewählte Änderung ablehnen">{rej}<span class="lbl">Ablehnen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:track-accept-all" title="Alle Änderungen übernehmen">{acca}<span class="lbl">Alle übernehmen</span></button>
+    <button class="rbtn keep-focus" data-action="writer:track-reject-all" title="Alle Änderungen ablehnen">{reja}<span class="lbl">Alle ablehnen</span></button>
+  </div><div class="rgroup-label">Änderungen durchgehen</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <label class="w-cmt-author-wrap" title="Autor für Versionsmarkierungen"><span class="w-cmt-author-lbl">Autor</span><input id="w-track-author" class="w-cmt-author-in" data-field="w-track-author" type="text" maxlength="60" value="{track_author}" aria-label="Autor für Änderungen"></label>
+  </div><div class="rgroup-label">Änderungs-Autor</div></div>
+  <div class="rgroup"><div class="rgroup-body">
+    <button class="rbtn keep-focus" data-action="writer:spell-open" title="Rechtschreibfenster öffnen: Fehler der Reihe nach prüfen, Wörterbuch verwalten">{check}<span class="lbl">Rechtschreibung prüfen …</span></button>
+    <button class="rbtn keep-focus {act_spell}" data-action="writer:spellcheck" title="Rote Wellenlinien ein-/ausschalten">{check}<span class="lbl">Wellenlinien</span></button>
   </div><div class="rgroup-label">Prüfung</div></div>
-  <div class="rgroup low"><div class="rgroup-body"><div class="hint">Die Rechtschreibprüfung nutzt die eingebaute Prüfung Ihres Browsers (Sprache: {lang_label}).</div></div><div class="rgroup-label">Hinweis</div></div>
+  <div class="rgroup low"><div class="rgroup-body"><div class="hint">Eigene Prüfung (Deutsch) mit Häufigkeitsliste, läuft offline im Browser. Rechter Mausklick auf ein markiertes Wort zeigt Vorschläge.</div></div><div class="rgroup-label">Hinweis</div></div>
 </div>"##,
         words = st.doc.word_count(),
         chars = st.doc.char_count(),
@@ -1517,7 +1707,19 @@ fn review_panel(st: &WriterState) -> String {
         act_spell = if st.spellcheck { "active" } else { "" },
         act_show = if st.show_comments { "active" } else { "" },
         act_markup = if st.show_markup { "active" } else { "" },
-        lang_label = crate::i18n::proofing_label(),
+        act_track = if st.track_changes { "active" } else { "" },
+        track = icon("markup"),
+        eye = icon("eye"),
+        sel_all = if st.track_view == "all" { "active" } else { "" },
+        sel_final = if st.track_view == "final" { "active" } else { "" },
+        sel_orig = if st.track_view == "original" { "active" } else { "" },
+        prev = icon("undo"),
+        next = icon("redo"),
+        acc = icon("check"),
+        rej = icon("trash"),
+        acca = icon("check"),
+        reja = icon("trash"),
+        track_author = dom::esc(if st.track_author.trim().is_empty() { "StrudelOffice" } else { st.track_author.trim() }),
     )
 }
 
@@ -1551,6 +1753,7 @@ fn view_panel(st: &WriterState) -> String {
 
 /// Build the whole Writer view into #app.
 pub fn render(app: &mut App) {
+    let t_render0 = dom::now_ms();
     app.writer.fit = fit_factor(app.writer.doc.page.width);
     if (app.writer.tab == "pic" && app.writer.img_sel.is_none()) || (app.writer.tab == "table" && app.writer.tbl_sel.is_none()) {
         app.writer.tab = "start".to_string();
@@ -1569,13 +1772,44 @@ pub fn render(app: &mut App) {
         (format!("<div class=\"ribbon-body\">{}</div>", ribbon_panel(&app.writer)), main_html(app))
     };
     dom::root().set_class_name("view-writer");
-    dom::set_root_html(&format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>{body}"));
-    crate::fit_ribbon();
+    let head = format!("{topbar}<div class=\"ribbon\">{tabs}{ribbon_body}</div>");
+    let winv = JsValue::from(dom::win());
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelHtmlMs"), &JsValue::from_f64(dom::now_ms() - t_render0));
+    let td = dom::now_ms();
+    // Erst Kopf und Menüband einsetzen und das Menüband anpassen, bevor der
+    // große Seiteninhalt ins DOM kommt. Sonst würde fit_ribbon die ganze Seite
+    // vermessen und beim Öffnen eines großen Dokuments viel Zeit kosten.
+    dom::root().set_inner_html(&head);
+    let tf = dom::now_ms();
+    let defer_fit = app.writer.skip_restore_once && app.writer.doc.total_chars() > 50_000;
+    if defer_fit {
+        // Beim Öffnen eines großen Dokuments zuerst die schnelle Näherung;
+        // die genaue Messung des Menübands läuft kurz danach (nach dem ersten Bild).
+        crate::apply_quick_fit();
+        schedule_fit_ribbon_later();
+    } else {
+        crate::fit_ribbon();
+    }
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelFitMs"), &JsValue::from_f64(dom::now_ms() - tf));
+    let tbody = dom::now_ms();
+    let defer_fit_early = app.writer.skip_restore_once && app.writer.doc.total_chars() > 50_000;
+    FAST_OPEN_VIS.store(defer_fit_early, std::sync::atomic::Ordering::SeqCst);
+    let _ = dom::root().insert_adjacent_html("beforeend", &body);
+    if let Some(page) = dom::el_by_id::<HtmlElement>("w-page") {
+        mark_many_pages(&page);
+    }
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelDomMs"), &JsValue::from_f64(dom::now_ms() - td));
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelBodyMs"), &JsValue::from_f64(dom::now_ms() - tbody));
+    let ta = dom::now_ms();
     after_render(app);
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelAfterMs"), &JsValue::from_f64(dom::now_ms() - ta));
 }
 
 pub fn after_render(app: &mut App) {
+    let t_ar = dom::now_ms();
     sync_toolbar(&app.writer);
+    let winv = JsValue::from(dom::win());
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArToolbarMs"), &JsValue::from_f64(dom::now_ms() - t_ar));
     let z = (app.writer.zoom * 100.0).round() as i32;
     if let Some(inp) = dom::el_by_id::<HtmlInputElement>("sb-zoom") {
         inp.set_value(&format!("{z}"));
@@ -1584,19 +1818,35 @@ pub fn after_render(app: &mut App) {
     dom::set_text("sb-zoom-val", &format!("{eff} %"));
     if app.writer.tab != "file" {
         // Restore focus and selection when returning to the page.
+        let t1 = dom::now_ms();
         let sel = app.writer.sel;
-        restore_selection(sel.0, sel.1);
-        // Tabellenauswahl erhalten (z. B. beim Wechsel ins Register „Tabelle“).
-        if let Some((ti, r, c)) = app.writer.tbl_sel {
-            focus_table_cell(ti, r, c);
+        if app.writer.skip_restore_once {
+            app.writer.skip_restore_once = false;
+        } else {
+            restore_selection(sel.0, sel.1);
+            // Tabellenauswahl erhalten (z. B. beim Wechsel ins Register „Tabelle“).
+            if let Some((ti, r, c)) = app.writer.tbl_sel {
+                focus_table_cell(ti, r, c);
+            }
         }
+        let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArRestoreMs"), &JsValue::from_f64(dom::now_ms() - t1));
+        let t2 = dom::now_ms();
         update_status(&app.writer);
+        let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArStatusMs"), &JsValue::from_f64(dom::now_ms() - t2));
+        let t3 = dom::now_ms();
         layout_comments(&app.writer);
+        let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArCommentsMs"), &JsValue::from_f64(dom::now_ms() - t3));
         if app.writer.cmt_new_range.is_some() {
             dom::focus_id("w-cmt-draft");
         } else if app.writer.cmt_reply.is_some() {
             dom::focus_id("w-cmt-reply-input");
         }
+        let t4 = dom::now_ms();
+        refresh_spell_highlights(app);
+        let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArSpellMs"), &JsValue::from_f64(dom::now_ms() - t4));
+        let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelArTotalMs"), &JsValue::from_f64(dom::now_ms() - t_ar));
+    } else {
+        clear_spell_highlights();
     }
 }
 
@@ -1653,8 +1903,14 @@ fn update_status(st: &WriterState) {
     let total = pages.len().max(1);
     let (pi, _) = st.doc.locate(st.sel.0.min(st.doc.total_chars()));
     let current = pages.iter().position(|pg| pg.paragraphs.contains(&pi)).map(|i| i + 1).unwrap_or(1);
-    dom::set_text("sb-writer-left", &format!("Seite {current} von {total} · {} Wörter · {} Zeichen", st.doc.word_count(), st.doc.char_count()));
-    dom::set_text("sb-writer-lang", crate::i18n::proofing_label());
+    let words = st.doc.word_count();
+    let chars = st.doc.char_count();
+    st.stat_pages.set(total);
+    st.stat_words.set(words);
+    st.stat_chars.set(chars);
+    st.stat_valid.set(true);
+    dom::set_text("sb-writer-left", &format!("Seite {current} von {total} · {words} Wörter · {chars} Zeichen"));
+    dom::set_text("sb-writer-lang", "Deutsch (Deutschland)");
 }
 
 fn page_count(st: &WriterState) -> usize {
@@ -1763,11 +2019,13 @@ struct StyleState {
     font: Option<String>,
     size: Option<f32>,
     highlight: Option<String>,
+    revision: Option<strudel_core::writer::Revision>,
+    format_rev: Option<FormatRev>,
 }
 
 impl StyleState {
     fn from_doc(_doc: &Document) -> Self {
-        Self { bold: false, italic: false, underline: false, strike: false, color: None, font: None, size: None, highlight: None }
+        Self { bold: false, italic: false, underline: false, strike: false, color: None, font: None, size: None, highlight: None, revision: None, format_rev: None }
     }
     fn to_run(&self, text: String) -> Run {
         Run {
@@ -1780,6 +2038,8 @@ impl StyleState {
             font: self.font.clone(),
             size: self.size,
             highlight: self.highlight.clone(),
+            revision: self.revision.clone(),
+            format_rev: self.format_rev.clone(),
             image: None,
             image_h: None,
             crop: None,
@@ -1931,6 +2191,9 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
                 }
                 return;
             }
+            if el.get_attribute("class").unwrap_or_default().split_whitespace().any(|c| c == "w-rev-note") {
+                return;
+            }
             // Kommentarmarken: data-comments (Leerzeichen-getrennt) an alle
             // Text-Läufe im Element hängen; Punkt-Anker sind leere Läufe.
             let cmt_ids: Vec<u32> = el
@@ -1954,6 +2217,30 @@ fn walk_inline(node: &Node, inherited: &StyleState, runs: &mut Vec<Run>, doc: &D
             }
             if let Some(css) = el.get_attribute("style") {
                 apply_css(&css, &mut style, doc);
+            }
+            if let Some(kind) = el.get_attribute("data-rev-kind") {
+                let id = el.get_attribute("data-rev-id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+                let author = el.get_attribute("data-rev-author").unwrap_or_default();
+                let date = el.get_attribute("data-rev-date").unwrap_or_default();
+                let rk = if kind == "ins" { RevKind::Ins } else { RevKind::Del };
+                style.revision = Some(Revision { kind: rk, id, author, date });
+            }
+            if let Some(id) = el.get_attribute("data-fmt-id").and_then(|v| v.parse::<u32>().ok()) {
+                let mut oldp = FormatPatch::default();
+                if let Some(v) = el.get_attribute("data-fmt-b") { oldp.bold = Some(v == "1"); }
+                if let Some(v) = el.get_attribute("data-fmt-i") { oldp.italic = Some(v == "1"); }
+                if let Some(v) = el.get_attribute("data-fmt-u") { oldp.underline = Some(v == "1"); }
+                if let Some(v) = el.get_attribute("data-fmt-s") { oldp.strike = Some(v == "1"); }
+                if let Some(v) = el.get_attribute("data-fmt-c") { oldp.color = Some(if v.is_empty() { None } else { Some(v) }); }
+                if let Some(v) = el.get_attribute("data-fmt-f") { oldp.font = Some(if v.is_empty() { None } else { Some(v) }); }
+                if let Some(v) = el.get_attribute("data-fmt-sz") { oldp.size = Some(if v.is_empty() { None } else { v.parse::<f32>().ok() }); }
+                if let Some(v) = el.get_attribute("data-fmt-h") { oldp.highlight = Some(if v.is_empty() { None } else { Some(v) }); }
+                style.format_rev = Some(FormatRev {
+                    id,
+                    author: el.get_attribute("data-fmt-author").unwrap_or_default(),
+                    date: el.get_attribute("data-fmt-date").unwrap_or_default(),
+                    old: oldp,
+                });
             }
             let children = el.child_nodes();
             for i in 0..children.length() {
@@ -2079,6 +2366,36 @@ fn parse_paragraph(el: &Element, doc: &Document) -> Paragraph {
         if !sid.is_empty() {
             p.style = Some(sid);
         }
+    }
+    if let Some(id) = el.get_attribute("data-pfmt-id").and_then(|v| v.parse::<u32>().ok()) {
+        let mut old = ParaFormatPatch::default();
+        if let Some(a) = el.get_attribute("data-pfmt-align") {
+            old.align = Some(match a.as_str() {
+                "center" => Align::Center,
+                "right" => Align::Right,
+                "justify" => Align::Justify,
+                _ => Align::Left,
+            });
+        }
+        if let Some(st) = el.get_attribute("data-pfmt-style") {
+            old.style = Some(if st.is_empty() { None } else { Some(st) });
+        }
+        p.format_rev = Some(ParaFormatRev {
+            id,
+            author: el.get_attribute("data-pfmt-author").unwrap_or_default(),
+            date: el.get_attribute("data-pfmt-date").unwrap_or_default(),
+            old,
+        });
+    }
+    if let Some(id) = el.get_attribute("data-mark-id").and_then(|v| v.parse::<u32>().ok()) {
+        let kind = if el.get_attribute("data-mark-kind").as_deref() == Some("del") { RevKind::Del } else { RevKind::Ins };
+        p.mark_rev = Some(MarkRev {
+            kind,
+            id,
+            author: el.get_attribute("data-mark-author").unwrap_or_default(),
+            date: el.get_attribute("data-mark-date").unwrap_or_default(),
+            old_paras: Vec::new(),
+        });
     }
     let style = StyleState::from_doc(doc);
     let children = el.child_nodes();
@@ -2241,7 +2558,7 @@ fn text_len_node(node: &Node) -> usize {
                 // Verzeichnis-Einträge stehen nicht im Modelltext.
                 if cls
                     .split_whitespace()
-                    .any(|c| c == "w-fnref" || c == "w-toc-page" || c == "w-toc-dots" || c == "w-cmt-point")
+                    .any(|c| c == "w-fnref" || c == "w-toc-page" || c == "w-toc-dots" || c == "w-cmt-point" || c == "w-rev-note")
                 {
                     return 0;
                 }
@@ -2293,8 +2610,13 @@ fn point_offset_rec(node: &Node, target: &Node, offset: u32, acc: &mut usize) ->
 }
 
 /// All paragraph elements of the document in reading order (across all pages).
-fn paragraph_nodes(page: &HtmlElement) -> Vec<Node> {
+fn paragraph_nodes(page: &HtmlElement) -> Vec<(Node, usize)> {
     let mut out = Vec::new();
+    let len_of = |el: &Element, fallback: &Node| -> usize {
+        el.get_attribute("data-len")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or_else(|| text_len_node(fallback))
+    };
     let children = page.child_nodes();
     for i in 0..children.length() {
         let Some(node) = children.item(i) else { continue };
@@ -2320,14 +2642,16 @@ fn paragraph_nodes(page: &HtmlElement) -> Vec<Node> {
                     let ce: Element = ch.clone().unchecked_into();
                     let tag = ce.tag_name();
                     if tag == "P" || tag == "DIV" {
-                        out.push(ch);
+                        let len = len_of(&ce, &ch);
+                        out.push((ch, len));
                     }
                 }
             }
         } else {
             let tag = el.tag_name();
             if tag == "P" || tag == "DIV" {
-                out.push(node);
+                let len = len_of(&el, &node);
+                out.push((node, len));
             }
         }
     }
@@ -2342,8 +2666,8 @@ fn dom_point_offset(page: &HtmlElement, node: &Node, offset: u32) -> Option<usiz
     let doc = dom::doc();
     let mut flat = 0usize;
     let mut total = 0usize;
-    for p in &paras {
-        let len = text_len_node(p);
+    for (p, len) in &paras {
+        let len = *len;
         let start = flat;
         total = start + len;
         flat += len + 1;
@@ -2509,16 +2833,15 @@ fn point_in_node(node: &Node, mut off: usize) -> (Node, u32) {
 fn locate_dom_point(page: &HtmlElement, flat: usize) -> (Node, u32) {
     let paras = paragraph_nodes(page);
     let mut remaining = flat;
-    for p in &paras {
-        let len = text_len_node(p);
+    for (p, len) in &paras {
+        let len = *len;
         if remaining <= len {
             return point_in_node(p, remaining);
         }
         remaining -= len + 1;
     }
-    if let Some(p) = paras.last() {
-        let len = text_len_node(p);
-        return point_in_node(p, len);
+    if let Some((p, len)) = paras.last() {
+        return point_in_node(p, *len);
     }
     (page.clone().into(), 0)
 }
@@ -2540,25 +2863,735 @@ fn restore_selection(start: usize, end: usize) {
 }
 
 /// Re-render the page from the model and restore the selection.
+static FAST_OPEN_VIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn mark_many_pages(page: &HtmlElement) {
+    // Nur unmittelbar beim Öffnen eines großen Dokuments außerhalb des
+    // Sichtbereichs nicht mitlayouten; danach wird die Seite wieder normal
+    // aufgebaut, damit Textsuche und Seitenmessungen den ganzen Inhalt sehen.
+    let many = FAST_OPEN_VIS.load(std::sync::atomic::Ordering::SeqCst)
+        && page.query_selector_all(".w-sheet").map(|l| l.length()).unwrap_or(0) > 4;
+    let cl = page.class_list();
+    let _ = if many { cl.add_1("w-many") } else { cl.remove_1("w-many") };
+}
+
 fn render_page(app: &mut App, sel: (usize, usize)) {
-    let html = page_inner_html_sel(&app.writer.doc, app.writer.img_sel);
+    let view_doc = tracked_view_doc(&app.writer.doc, &app.writer.track_view);
+    let html = pages_html_sel(&view_doc, true, app.writer.img_sel, &app.writer.track_view);
     if let Some(page) = dom::el_by_id::<HtmlElement>("w-page") {
         page.set_inner_html(&html);
+        mark_many_pages(&page);
     }
     app.writer.sel = (sel.0.min(app.writer.doc.total_chars()), sel.1.min(app.writer.doc.total_chars()));
     sync_comment_view(app);
     restore_selection(app.writer.sel.0, app.writer.sel.1);
     sync_toolbar(&app.writer);
     update_status(&app.writer);
+    refresh_spell_highlights(app);
 }
 
 pub fn autosave(app: &App) {
     dom::storage_set(STORE_WRITER, &app.writer.doc.to_json());
 }
 
+/// Genauere Menüband-Anpassung etwas später (einmalig 150 ms nach dem Öffnen).
+fn schedule_fit_ribbon_later() {
+    let cb = Closure::once_into_js(move || {
+        FAST_OPEN_VIS.store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(page) = dom::el_by_id::<HtmlElement>("w-page") {
+            let _ = page.class_list().remove_1("w-many");
+        }
+        crate::fit_ribbon();
+    });
+    let _ = dom::win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 500);
+}
+
+/// Bei sehr großen Dokumenten wird der lokale Entwurf während schnellen
+/// Tippens leicht verzögert gespeichert; kleine Dokumente bleiben sofort.
+fn schedule_autosave_large() {
+    let gen = AUTOSAVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let cb = Closure::once_into_js(move || {
+        if AUTOSAVE_GEN.load(Ordering::SeqCst) == gen {
+            crate::with_app(|app| autosave(app));
+        }
+    });
+    let _ = dom::win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 140);
+}
+
 // ---------------------------------------------------------------------------
 // Event handlers
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Rechtschreibprüfung (offline, eigene Wortliste + eigenes Wörterbuch)
+// ---------------------------------------------------------------------------
+
+fn save_dictionary(st: &WriterState) {
+    if let Ok(json) = serde_json::to_string(&st.spell_dict) {
+        dom::storage_set(STORE_DICTIONARY, &json);
+    }
+}
+
+fn set_spell_highlight_js(ranges: js_sys::Array) {
+    let f = js_sys::Function::new_with_args(
+        "ranges",
+        "if (window.CSS && CSS.highlights) { if (ranges.length) { CSS.highlights.set('wspell', new Highlight(...ranges)); } else { CSS.highlights.delete('wspell'); } }",
+    );
+    let _ = f.call1(&JsValue::NULL, &ranges);
+}
+
+fn clear_spell_highlights() {
+    set_spell_highlight_js(js_sys::Array::new());
+}
+
+/// Aktualisiert die roten Wellenlinien (CSS Custom Highlight API) und die
+/// Fehlerliste. Das DOM wird nicht verändert, deshalb bleibt der Schreibzeiger
+/// beim Tippen stehen und die Darstellung kostet keinen Neuaufbau der Seite.
+pub fn refresh_spell_highlights(app: &mut App) {
+    let t0 = dom::now_ms();
+    let spellcheck = app.writer.spellcheck;
+    let mut errs = spell::check_document(&app.writer.doc, &app.writer.spell_dict, &app.writer.spell_ignored_words);
+    if !app.writer.spell_ignored_at.is_empty() {
+        let ignored_at = &app.writer.spell_ignored_at;
+        errs.retain(|e| {
+            let wl = e.word.to_lowercase();
+            !ignored_at.iter().any(|(s, w)| *s == e.start && *w == wl)
+        });
+    }
+    app.writer.spell_errors = errs.clone();
+    let winv = JsValue::from(dom::win());
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSpellMs"), &JsValue::from_f64(dom::now_ms() - t0));
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSpellCoreMs"), &JsValue::from_f64(dom::now_ms() - t0));
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSpellErrors"), &JsValue::from_f64(errs.len() as f64));
+    let tmap = dom::now_ms();
+    if !spellcheck {
+        clear_spell_highlights();
+        return;
+    }
+    let Some(page) = dom::el_by_id::<HtmlElement>("w-page") else {
+        clear_spell_highlights();
+        return;
+    };
+    let d = dom::doc();
+    let mut ranges = js_sys::Array::new();
+    // Schneller Weg: jeden Fehler direkt über seinen Absatz (data-pi) finden.
+    // Das vermeidet das Durchsuchen aller Absätze samt Textlängenberechnung.
+    let mut fast_ok = true;
+    for err in &errs {
+        let (pi, _) = app.writer.doc.locate(err.start);
+        let base = app.writer.doc.para_range(pi).0;
+        let local_start = err.start.saturating_sub(base);
+        let local_end = err.end.saturating_sub(base);
+        let Some(pnode) = page.query_selector(&format!(".w-p[data-pi=\"{pi}\"]")).ok().flatten() else {
+            fast_ok = false;
+            break;
+        };
+        let node: &Node = pnode.unchecked_ref();
+        let (sn, so) = point_in_node(node, local_start);
+        let (en, eo) = point_in_node(node, local_end);
+        let Ok(r) = d.create_range() else { continue };
+        if r.set_start(&sn, so).is_ok() && r.set_end(&en, eo).is_ok() {
+            ranges.push(&JsValue::from(r));
+        }
+    }
+    if !fast_ok {
+        // Rückfallweg für Absätze ohne data-pi (z. B. Verzeichnis-Einträge).
+        ranges = js_sys::Array::new();
+        let paras = paragraph_nodes(&page);
+        let mut err_idx = 0usize;
+        let mut flat = 0usize;
+        for (pnode, len) in &paras {
+            let len = *len;
+            let p_end = flat + len;
+            while err_idx < errs.len() && errs[err_idx].end <= p_end {
+                let err = &errs[err_idx];
+                err_idx += 1;
+                if err.start < flat {
+                    continue;
+                }
+                let (sn, so) = point_in_node(pnode, err.start - flat);
+                let (en, eo) = point_in_node(pnode, err.end.saturating_sub(flat).min(len));
+                let Ok(r) = d.create_range() else { continue };
+                if r.set_start(&sn, so).is_ok() && r.set_end(&en, eo).is_ok() {
+                    ranges.push(&JsValue::from(r));
+                }
+            }
+            flat = p_end + 1;
+        }
+    }
+    set_spell_highlight_js(ranges);
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSpellMapMs"), &JsValue::from_f64(dom::now_ms() - tmap));
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSpellMs"), &JsValue::from_f64(dom::now_ms() - t0));
+}
+
+/// Prüft nach einer kurzen Schreibpause. Während schnellen Tippens läuft kein
+/// vollständiger Durchlauf; der Schreibzeiger wird nie angefasst.
+fn schedule_spell_refresh() {
+    let gen = SPELL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let cb = Closure::once_into_js(move || {
+        if SPELL_GEN.load(Ordering::SeqCst) == gen {
+            crate::with_app(|app| {
+                if app.view == View::Writer {
+                    refresh_spell_highlights(app);
+                    if app.writer.spell_open {
+                        render_spell_ui(app);
+                    }
+                }
+            });
+        }
+    });
+    let _ = dom::win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 180);
+}
+
+fn spell_flat_at_client(page: &HtmlElement, x: f64, y: f64) -> Option<usize> {
+    let f = js_sys::Function::new_with_args(
+        "x, y",
+        "var r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null; return r ? [r.startContainer, r.startOffset] : null;",
+    );
+    let res = f.call2(&JsValue::NULL, &JsValue::from_f64(x), &JsValue::from_f64(y)).ok()?;
+    let arr: js_sys::Array = res.dyn_into().ok()?;
+    let node: Node = arr.get(0).dyn_into().ok()?;
+    let off = arr.get(1).as_f64().unwrap_or(0.0) as u32;
+    if !page.contains(Some(&node)) || node_in_table(&node) || node_in_footnote(&node) {
+        return None;
+    }
+    dom_point_offset(page, &node, off)
+}
+
+fn spell_ctx_html(ctx: &SpellCtx) -> String {
+    let mut h = String::new();
+    h.push_str("<div class=\"ctx-title\">Rechtschreibung</div>");
+    if ctx.suggestions.is_empty() {
+        h.push_str("<div class=\"ctx-note\">Keine Vorschläge</div>");
+    } else {
+        for (i, s) in ctx.suggestions.iter().enumerate() {
+            h.push_str(&format!(
+                "<button class=\"ctx-item ctx-sug\" data-action=\"writer:spell:ctx:rep:{i}\"><span class=\"ctx-ic\">{}</span><span>{}</span></button>",
+                icon("check"),
+                dom::esc(s)
+            ));
+        }
+    }
+    h.push_str("<div class=\"ctx-sep\"></div>");
+    h.push_str(&format!(
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:all\"><span class=\"ctx-ic\">{}</span><span>Alle ersetzen</span></button>",
+        icon("redo")
+    ));
+    h.push_str(&format!(
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:add\"><span class=\"ctx-ic\">{}</span><span>Zum Wörterbuch hinzufügen</span></button>",
+        icon("save")
+    ));
+    h.push_str(&format!(
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:ignore\"><span class=\"ctx-ic\">{}</span><span>Ignorieren</span></button>",
+        icon("close")
+    ));
+    h
+}
+
+/// Rechtsklick auf ein markiertes Wort: liefert das fertige Kontextmenü.
+pub fn spell_context_menu(app: &mut App, x: f64, y: f64) -> Option<String> {
+    if app.writer.merge_view {
+        return None;
+    }
+    let page = dom::el_by_id::<HtmlElement>("w-page")?;
+    let flat = spell_flat_at_client(&page, x, y)?;
+    let st = &mut app.writer;
+    let err = st
+        .spell_errors
+        .iter()
+        .find(|e| flat >= e.start && flat < e.end)
+        .or_else(|| st.spell_errors.iter().find(|e| flat == e.end))
+        .cloned()?;
+    let sug = spell::suggestions(&err.word, &st.spell_dict, 3);
+    let ctx = SpellCtx { word: err.word, start: err.start, end: err.end, suggestions: sug };
+    let html = spell_ctx_html(&ctx);
+    st.spell_ctx = Some(ctx);
+    Some(html)
+}
+
+fn current_spell_error(st: &WriterState) -> Option<SpellError> {
+    if st.spell_errors.is_empty() {
+        return None;
+    }
+    let idx = st.spell_idx.min(st.spell_errors.len() - 1);
+    st.spell_errors.get(idx).cloned()
+}
+
+fn set_spell_input_for_current(st: &mut WriterState) {
+    st.spell_word_input = current_spell_error(st)
+        .and_then(|e| spell::suggestions(&e.word, &st.spell_dict, 3).into_iter().next())
+        .unwrap_or_default();
+}
+
+fn spell_step_after(app: &mut App, old_idx: usize) {
+    let st = &mut app.writer;
+    let len = st.spell_errors.len();
+    st.spell_idx = if len == 0 { 0 } else { old_idx.min(len - 1) };
+    set_spell_input_for_current(st);
+    render_spell_ui(app);
+}
+
+fn spell_dialog_html(st: &WriterState) -> String {
+    let len = st.spell_errors.len();
+    let idx = if len == 0 { 0 } else { st.spell_idx.min(len - 1) };
+    let cur = current_spell_error(st);
+    let count = if len == 0 { "Fehler 0 von 0".to_string() } else { format!("Fehler {} von {}", idx + 1, len) };
+    let lang_opts = ["Deutsch (Deutschland)", "Deutsch (Österreich)", "Deutsch (Schweiz)"]
+        .iter()
+        .map(|l| format!("<option value=\"{l}\"{}>{l}</option>", if *l == st.spell_lang { " selected" } else { "" }))
+        .collect::<String>();
+    let mut main = String::new();
+    if let Some(err) = &cur {
+        let sug = spell::suggestions(&err.word, &st.spell_dict, 3);
+        let sug_btns = if sug.is_empty() {
+            "<span class=\"w-sp-nosug\">Keine Vorschläge</span>".to_string()
+        } else {
+            sug.iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    format!(
+                        "<button class=\"w-sp-sug keep-focus\" data-action=\"writer:spell:sug:{i}\" title=\"Vorschlag in das Feld übernehmen\">{}</button>",
+                        dom::esc(s)
+                    )
+                })
+                .collect::<String>()
+        };
+        main.push_str(&format!(
+            r##"  <div class="w-sp-current"><span>Nicht im Wörterbuch:</span><input id="w-sp-word" class="w-sp-in w-sp-word" data-field="w-sp-word" type="text" value="{}" spellcheck="false" autocomplete="off" aria-label="Wort oder Ersatz"></div>
+  <div class="w-sp-sugs"><span class="w-sp-lbl">Vorschläge:</span>{}</div>
+  <div class="w-sp-actions">
+    <button class="btn primary keep-focus" data-action="writer:spell:change" title="Aktuelles Wort durch den Feldtext ersetzen">Ändern</button>
+    <button class="btn keep-focus" data-action="writer:spell:change-all" title="Alle Vorkommen dieses Wortes ersetzen">Ändern alle</button>
+    <button class="btn keep-focus" data-action="writer:spell:ignore" title="Dieses Vorkommen überspringen">Ignorieren</button>
+    <button class="btn keep-focus" data-action="writer:spell:ignore-all" title="Alle Vorkommen dieses Wortes überspringen">Ignorieren alle</button>
+    <button class="btn keep-focus" data-action="writer:spell:add" title="Dieses Wort in das eigene Wörterbuch aufnehmen">Hinzufügen</button>
+  </div>
+  <div class="w-sp-nav">
+    <button class="btn keep-focus" data-action="writer:spell:prev" title="Vorheriger Fehler">‹ Zurück</button>
+    <button class="btn keep-focus" data-action="writer:spell:next" title="Nächster Fehler">Weiter ›</button>
+  </div>"##,
+            dom::esc(&st.spell_word_input),
+            sug_btns
+        ));
+    } else {
+        main.push_str("<p id=\"w-sp-empty\" class=\"w-sp-empty\">Keine Rechtschreibfehler gefunden.</p>");
+    }
+    let mut dict = String::new();
+    if st.spell_dict.is_empty() {
+        dict.push_str("<span class=\"w-sp-dict-empty\">Noch keine eigenen Wörter. Mit „Hinzufügen“ wird das aktuelle Wort gespeichert.</span>");
+    } else {
+        for (i, w) in st.spell_dict.iter().enumerate() {
+            dict.push_str(&format!(
+                "<span class=\"w-sp-chip\" data-word=\"{}\">{}<button class=\"w-sp-chip-del keep-focus\" data-action=\"writer:spell:dict-del:{i}\" title=\"„{}“ aus dem Wörterbuch löschen\" aria-label=\"Wort löschen\">×</button></span>",
+                dom::esc(w),
+                dom::esc(w),
+                dom::esc(w)
+            ));
+        }
+    }
+    format!(
+        r##"<div class="modal-backdrop" data-action="writer:spell:close">
+  <div id="w-spell-dialog" class="modal w-sp-dialog" data-action="modal:noop" role="dialog" aria-label="Rechtschreibung prüfen">
+    <h3>Rechtschreibung prüfen</h3>
+    <div class="w-sp-head">
+      <span id="w-sp-count" class="w-sp-count">{count}</span>
+      <label class="w-sp-lang"><span>Eigene Sprache / Wörterbuchsprache</span><select id="w-sp-lang" class="w-sp-in" data-field="w-sp-lang">{lang_opts}</select></label>
+    </div>
+{main}
+    <div class="w-sp-dict">
+      <div class="w-sp-dict-head">Eigenes Wörterbuch ({n})</div>
+      <div class="w-sp-dict-list" id="w-sp-dict-list">{dict}</div>
+    </div>
+    <div class="w-sp-foot"><span class="w-sp-hint">Eigene Wörter liegen nur lokal im Browser (strudel.writer.dictionary).</span><button class="btn primary keep-focus" data-action="writer:spell:close">Schließen</button></div>
+  </div>
+</div>"##,
+        count = count,
+        lang_opts = lang_opts,
+        main = main,
+        n = st.spell_dict.len(),
+        dict = dict,
+    )
+}
+
+/// Zeichnet das Rechtschreibfenster in `#modal-root` (leert es, wenn zu).
+pub fn render_spell_ui(app: &App) {
+    if app.modal.is_some() {
+        return;
+    }
+    if app.writer.spell_open {
+        dom::set_html("modal-root", &spell_dialog_html(&app.writer));
+    } else {
+        dom::set_html("modal-root", "");
+    }
+}
+
+fn spell_open(app: &mut App) {
+    if app.writer.tab == "file" {
+        app.writer.tab = "review".to_string();
+    } else {
+        app.writer.tab = "review".to_string();
+    }
+    refresh_spell_highlights(app);
+    let st = &mut app.writer;
+    let errs = st.spell_errors.clone();
+    if errs.is_empty() {
+        st.spell_idx = 0;
+        st.spell_word_input.clear();
+    } else {
+        let pos = st.sel.0;
+        st.spell_idx = errs.iter().position(|e| e.start >= pos).unwrap_or(0);
+        set_spell_input_for_current(st);
+    }
+    st.spell_open = true;
+    render(app);
+    render_spell_ui(app);
+}
+
+fn spell_add_word(app: &mut App, word: &str) {
+    let w = word.trim();
+    if w.is_empty() {
+        return;
+    }
+    let lower = w.to_lowercase();
+    if app.writer.spell_dict.iter().any(|d| d.to_lowercase() == lower) {
+        return;
+    }
+    app.writer.spell_dict.push(w.to_string());
+    save_dictionary(&app.writer);
+    refresh_spell_highlights(app);
+    dom::toast(&format!("„{w}“ wurde zum Wörterbuch hinzugefügt."));
+}
+
+fn spell_replace_all_word(app: &mut App, old_word: &str, repl: &str) -> usize {
+    if repl.trim().is_empty() || repl.trim() == old_word {
+        return 0;
+    }
+    let ranges = spell::find_word_ranges(&app.writer.doc, old_word);
+    if ranges.is_empty() {
+        return 0;
+    }
+    push_undo(app);
+    let mut changed = false;
+    let mut n = 0usize;
+    for (s, e) in ranges.iter().rev() {
+        if app.writer.doc.replace_range(*s, *e, repl) {
+            changed = true;
+            n += 1;
+        }
+    }
+    if !changed {
+        app.writer.undo.pop();
+        return 0;
+    }
+    app.writer.doc.normalize();
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    app.writer.sel = (0, 0);
+    app.writer.pending = FormatPatch::default();
+    app.writer.pending_at = None;
+    render_page(app, (0, 0));
+    autosave(app);
+    n
+}
+
+fn spell_replace_one(app: &mut App, start: usize, end: usize, repl: &str, old_word: &str) -> bool {
+    let repl = repl.trim();
+    if repl.is_empty() || repl == old_word {
+        return false;
+    }
+    push_undo(app);
+    let changed = app.writer.doc.replace_range(start, end, repl);
+    if !changed {
+        app.writer.undo.pop();
+        return false;
+    }
+    app.writer.doc.normalize();
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    let pos = (start + repl.chars().count()).min(app.writer.doc.total_chars());
+    app.writer.sel = (pos, pos);
+    app.writer.pending = FormatPatch::default();
+    app.writer.pending_at = None;
+    render_page(app, (pos, pos));
+    autosave(app);
+    true
+}
+
+fn spell_ctx_action(app: &mut App, sub: &str) {
+    let Some(ctx) = app.writer.spell_ctx.clone() else { return };
+    if sub == "add" {
+        spell_add_word(app, &ctx.word);
+        if app.writer.spell_open {
+            spell_step_after(app, app.writer.spell_idx);
+        }
+        return;
+    }
+    if sub == "ignore" {
+        app.writer.spell_ignored_at.push((ctx.start, ctx.word.to_lowercase()));
+        refresh_spell_highlights(app);
+        if app.writer.spell_open {
+            spell_step_after(app, app.writer.spell_idx);
+        }
+        return;
+    }
+    let repl = match sub {
+        "all" => ctx.suggestions.first().cloned().unwrap_or_default(),
+        _ => {
+            let Some(rest) = sub.strip_prefix("rep:") else { return };
+            let Ok(i) = rest.parse::<usize>() else { return };
+            ctx.suggestions.get(i).cloned().unwrap_or_default()
+        }
+    };
+    if repl.is_empty() {
+        dom::toast("Kein Vorschlag vorhanden.");
+        return;
+    }
+    if sub == "all" {
+        let n = spell_replace_all_word(app, &ctx.word, &repl);
+        if n > 0 {
+            dom::toast(&format!("{n} Vorkommen von „{}“ durch „{repl}“ ersetzt – mit Strg+Z rückgängig zu machen.", ctx.word));
+        }
+        return;
+    }
+    if spell_replace_one(app, ctx.start, ctx.end, &repl, &ctx.word) {
+        dom::toast(&format!("„{}“ durch „{repl}“ ersetzt – mit Strg+Z rückgängig zu machen.", ctx.word));
+    }
+}
+
+fn spell_action(app: &mut App, sub: &str) {
+    if let Some(ctxsub) = sub.strip_prefix("ctx:") {
+        spell_ctx_action(app, ctxsub);
+        return;
+    }
+    match sub {
+        "close" => {
+            app.writer.spell_open = false;
+            render(app);
+            render_spell_ui(app);
+            dom::focus_id("w-page");
+        }
+        "prev" | "next" => {
+            let st = &mut app.writer;
+            let len = st.spell_errors.len();
+            if len > 0 {
+                if sub == "prev" {
+                    st.spell_idx = if st.spell_idx == 0 { len - 1 } else { st.spell_idx - 1 };
+                } else {
+                    st.spell_idx = (st.spell_idx + 1) % len;
+                }
+                set_spell_input_for_current(st);
+            }
+            render_spell_ui(app);
+        }
+        s if s.starts_with("sug:") => {
+            let i = s.trim_start_matches("sug:").parse::<usize>().unwrap_or(0);
+            let val = current_spell_error(&app.writer)
+                .and_then(|e| spell::suggestions(&e.word, &app.writer.spell_dict, 3).get(i).cloned());
+            if let Some(v) = val {
+                app.writer.spell_word_input = v;
+                render_spell_ui(app);
+            }
+        }
+        "change" => {
+            let Some(err) = current_spell_error(&app.writer) else { return };
+            let old_idx = app.writer.spell_idx;
+            let mut repl = dom::input_value("w-sp-word").trim().to_string();
+            if repl.is_empty() {
+                repl = spell::suggestions(&err.word, &app.writer.spell_dict, 3).into_iter().next().unwrap_or_default();
+            }
+            app.writer.spell_word_input = repl.clone();
+            if spell_replace_one(app, err.start, err.end, &repl, &err.word) {
+                dom::toast(&format!("„{}“ durch „{repl}“ ersetzt – mit Strg+Z rückgängig zu machen.", err.word));
+            }
+            spell_step_after(app, old_idx);
+        }
+        "change-all" => {
+            let Some(err) = current_spell_error(&app.writer) else { return };
+            let old_idx = app.writer.spell_idx;
+            let mut repl = dom::input_value("w-sp-word").trim().to_string();
+            if repl.is_empty() {
+                repl = spell::suggestions(&err.word, &app.writer.spell_dict, 3).into_iter().next().unwrap_or_default();
+            }
+            let n = spell_replace_all_word(app, &err.word, &repl);
+            if n > 0 {
+                dom::toast(&format!("{n} Vorkommen von „{}“ durch „{repl}“ ersetzt – mit Strg+Z rückgängig zu machen.", err.word));
+            }
+            spell_step_after(app, old_idx);
+        }
+        "ignore" => {
+            let Some(err) = current_spell_error(&app.writer) else { return };
+            let old_idx = app.writer.spell_idx;
+            app.writer.spell_ignored_at.push((err.start, err.word.to_lowercase()));
+            refresh_spell_highlights(app);
+            spell_step_after(app, old_idx);
+        }
+        "ignore-all" => {
+            let Some(err) = current_spell_error(&app.writer) else { return };
+            let old_idx = app.writer.spell_idx;
+            let lw = err.word.to_lowercase();
+            if !app.writer.spell_ignored_words.iter().any(|w| *w == lw) {
+                app.writer.spell_ignored_words.push(lw);
+            }
+            refresh_spell_highlights(app);
+            spell_step_after(app, old_idx);
+        }
+        "add" => {
+            let Some(err) = current_spell_error(&app.writer) else { return };
+            let old_idx = app.writer.spell_idx;
+            spell_add_word(app, &err.word);
+            spell_step_after(app, old_idx);
+        }
+        s if s.starts_with("dict-del:") => {
+            let i = s.trim_start_matches("dict-del:").parse::<usize>().unwrap_or(usize::MAX);
+            if i < app.writer.spell_dict.len() {
+                let w = app.writer.spell_dict.remove(i);
+                save_dictionary(&app.writer);
+                refresh_spell_highlights(app);
+                spell_step_after(app, app.writer.spell_idx);
+                dom::toast(&format!("„{w}“ aus dem Wörterbuch gelöscht."));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Nächstes Absatz-Element (`.w-p`) um einen DOM-Punkt, nur innerhalb der Seite.
+fn closest_para_element(node: &Node, page: &HtmlElement) -> Option<Element> {
+    let start: Option<Element> = match node.node_type() {
+        Node::TEXT_NODE => node.parent_element(),
+        Node::ELEMENT_NODE => node.dyn_ref::<Element>().cloned().or_else(|| node.parent_element()),
+        _ => None,
+    };
+    let mut cur = start;
+    while let Some(e) = cur {
+        if e.class_list().contains("w-p") {
+            let n: &Node = e.unchecked_ref();
+            if page.contains(Some(n)) {
+                return Some(e);
+            }
+            return None;
+        }
+        if e.id() == "w-page" {
+            return None;
+        }
+        cur = e.parent_element();
+    }
+    None
+}
+
+/// Schneller Abgleich für normales Tippen: nur der Absatz der Auswahl wird aus
+/// dem DOM gelesen und im Modell ersetzt. Kein Neuaufbau der Seite, keine
+/// Suche über alle Absätze. Enter/Löschen über Absatzgrenzen, Track Changes,
+/// schwebende Formate und Tabellen laufen weiter über den vollständigen Weg.
+fn try_fast_paragraph_input(app: &mut App, page: &HtmlElement) -> bool {
+    if app.writer.track_changes || !app.writer.pending.is_empty() {
+        return false;
+    }
+    let win = dom::win();
+    let Ok(Some(sel)) = win.get_selection() else { return false };
+    let (Some(anchor), Some(focus)) = (sel.anchor_node(), sel.focus_node()) else { return false };
+    let (Some(pa), Some(pf)) = (closest_para_element(&anchor, page), closest_para_element(&focus, page)) else { return false };
+    if !pa.is_same_node(Some(&pf)) || node_in_table(&anchor) || node_in_footnote(&anchor) {
+        return false;
+    }
+    let Some(pi) = pa.get_attribute("data-pi").and_then(|v| v.parse::<usize>().ok()) else { return false };
+    if pi >= app.writer.doc.paragraphs.len() {
+        return false;
+    }
+    let dom_paras = page.query_selector_all(".w-p").map(|l| l.length()).unwrap_or(0) as usize;
+    if dom_paras != app.writer.doc.paragraphs.len() {
+        return false;
+    }
+    // Nach Enter kann der Browser eine Absatzmarke samt altem data-pi
+    // dupliziert haben; dann ist der volle DOM-Abgleich mit Neuaufbau nötig.
+    let same_pi = page
+        .query_selector_all(&format!(".w-p[data-pi=\"{pi}\"]"))
+        .map(|l| l.length())
+        .unwrap_or(0);
+    if same_pi != 1 {
+        return false;
+    }
+    let t0 = dom::now_ms();
+    let newp = parse_paragraph(&pa, &app.writer.doc);
+    let pa_node: &Node = pa.unchecked_ref();
+    let mut a_off = 0usize;
+    let mut f_off = 0usize;
+    if !point_offset_rec(pa_node, &anchor, sel.anchor_offset(), &mut a_off)
+        || !point_offset_rec(pa_node, &focus, sel.focus_offset(), &mut f_off)
+    {
+        return false;
+    }
+    let oldp = &app.writer.doc.paragraphs[pi];
+    let old_len = oldp.text_len();
+    let old_words = oldp.text().split_whitespace().count();
+    let new_len = newp.text_len();
+    let new_words = newp.text().split_whitespace().count();
+    let base = app.writer.doc.para_range(pi).0;
+    // Seite des Absatzes direkt aus dem DOM (keine Seiteneinteilung über das ganze Dokument).
+    let mut page_no = 1usize;
+    let mut anc = pa.parent_element();
+    while let Some(e) = anc {
+        if e.class_list().contains("w-sheet") {
+            page_no = e.get_attribute("data-page").and_then(|v| v.parse().ok()).unwrap_or(1);
+            break;
+        }
+        if e.id() == "w-page" { break; }
+        anc = e.parent_element();
+    }
+    let st = &mut app.writer;
+    let had_selection = st.sel.0 != st.sel.1;
+    let flat_len = newp.text_len();
+    let _ = pa.set_attribute("data-len", &flat_len.to_string());
+    st.doc.paragraphs[pi] = newp;
+    let total = st.doc.total_chars();
+    if total == 0 {
+        // Leeres Dokument: alte Ignorier-Markierungen gelten nicht für neuen Text.
+        st.spell_ignored_words.clear();
+        st.spell_ignored_at.clear();
+    }
+    let lo = base + a_off.min(f_off);
+    let hi = base + a_off.max(f_off);
+    st.sel = (lo.min(total), hi.min(total));
+    st.spell_ctx = None;
+    st.saved_label = "Lokal gespeichert".to_string();
+    let big = st.doc.total_chars() > 50_000;
+    if big {
+        schedule_autosave_large();
+    } else {
+        autosave(app);
+    }
+    let winv = JsValue::from(dom::win());
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelFastParseMs"), &JsValue::from_f64(dom::now_ms() - t0));
+    let ts = dom::now_ms();
+    let st = &mut app.writer;
+    if st.stat_valid.get() {
+        let chars = st.stat_chars.get().saturating_add(new_len).saturating_sub(old_len);
+        let words = st.stat_words.get().saturating_add(new_words).saturating_sub(old_words);
+        st.stat_chars.set(chars);
+        st.stat_words.set(words);
+        let total_pages = st.stat_pages.get().max(page_no).max(1);
+        dom::set_text("sb-writer-left", &format!("Seite {page_no} von {total_pages} · {words} Wörter · {chars} Zeichen"));
+    } else {
+        update_status(&app.writer);
+    }
+    // Beim einfachen Weitertippen (Auswahl eingeklappt) bleibt das Format am
+    // Schreibzeiger unverändert; das Menüband muss nicht neu abgeglichen werden.
+    if had_selection || !app.writer.stat_valid.get() {
+        sync_toolbar(&app.writer);
+    }
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelFastStatusMs"), &JsValue::from_f64(dom::now_ms() - ts));
+    schedule_spell_refresh();
+    true
+}
+
+pub fn dom_paras_numbered(page: &HtmlElement) -> bool {
+    let Ok(list) = page.query_selector_all(".w-p") else { return false };
+    for i in 0..list.length() {
+        let Some(el) = list.item(i).and_then(|n| n.dyn_into::<Element>().ok()) else { return false };
+        if el.get_attribute("data-pi").and_then(|v| v.parse::<usize>().ok()) != Some(i as usize) {
+            return false;
+        }
+    }
+    true
+}
 
 pub fn on_page_input(app: &mut App) {
     // Fertig gestellte Seriendruck-Dokumente sind nur zur Ansicht (Schreibschutz).
@@ -2592,28 +3625,64 @@ pub fn on_page_input(app: &mut App) {
         autosave(app);
         return;
     }
-    let (mut paras, tables) = parse_page(&page, &app.writer.doc);
+    if try_fast_paragraph_input(app, &page) {
+        return;
+    }
+    let old_doc = app.writer.doc.clone();
+    let numbered = dom_paras_numbered(&page);
+    let (mut paras, tables) = parse_page(&page, &old_doc);
     if paras.is_empty() {
         paras.push(Paragraph::new());
     }
+    // Absatzmarken-Schnappschuss aus dem alten Dokument übernehmen (die DOM-
+    // Attribute tragen nur Art, Kennung, Autor und Datum).
+    for p in &mut paras {
+        if let Some(mr) = p.mark_rev.as_mut() {
+            if mr.old_paras.is_empty() {
+                if let Some(op) = old_doc.paragraphs.iter().find(|q| q.mark_rev.as_ref().map(|m| m.id == mr.id).unwrap_or(false)) {
+                    if let Some(om) = &op.mark_rev {
+                        mr.old_paras = om.old_paras.clone();
+                    }
+                }
+            }
+        }
+    }
     let before = app.writer.sel;
-    let after = page_selection(&page).unwrap_or(app.writer.sel);
+    let mut after = page_selection(&page).unwrap_or(app.writer.sel);
+    let track = app.writer.track_changes;
     let st = &mut app.writer;
     st.doc.paragraphs = paras;
     st.doc.tables = tables;
+    let mut need_render = !numbered;
+    if track && apply_track_changes_on_input(st, &old_doc, before, &mut after) {
+        need_render = true;
+    }
     // Die Vorlage hat sich geändert: fertige Seriendruck-Dokumente sind veraltet.
     if !st.merge_docs.is_empty() {
         st.merge_docs.clear();
         st.merge_names.clear();
         st.merge_idx = 0;
     }
-    let mut need_render = false;
     if !st.pending.is_empty() && before.0 == before.1 && after.0 == after.1 && after.0 > before.0 {
         let patch = st.pending.clone();
-        st.doc.apply_format(before.0, after.0, &patch);
+        if track {
+            let id = st.doc.rev_next;
+            let date = now_iso();
+            let author = track_author_of(st);
+            if st.doc.apply_format_tracked(before.0, after.0, &patch, &author, &date, id) {
+                st.doc.rev_next = id + 1;
+            }
+        } else {
+            st.doc.apply_format(before.0, after.0, &patch);
+        }
         need_render = true;
     }
     st.doc.normalize();
+    if st.doc.total_chars() == 0 {
+        // Leeres Dokument: alte Ignorier-Markierungen gelten nicht für neuen Text.
+        st.spell_ignored_words.clear();
+        st.spell_ignored_at.clear();
+    }
     // Typing can fill a page: rebuild the sheets when the page count changed
     // so a new page appears right while typing (like in Word).
     let dom_sheets = page.query_selector_all(".w-sheet").map(|l| l.length()).unwrap_or(1) as usize;
@@ -2626,13 +3695,248 @@ pub fn on_page_input(app: &mut App) {
         st.pending_at = Some(st.sel);
     }
     st.saved_label = "Lokal gespeichert".to_string();
-    autosave(app);
+    if st.doc.total_chars() > 50_000 && !need_render {
+        schedule_autosave_large();
+    } else {
+        autosave(app);
+    }
     if need_render {
         render_page(app, after);
     } else {
         update_status(&app.writer);
         sync_toolbar(&app.writer);
+        schedule_spell_refresh();
     }
+}
+
+fn track_author_of(st: &WriterState) -> String {
+    let a = st.track_author.trim();
+    if a.is_empty() { "StrudelOffice".to_string() } else { a.to_string() }
+}
+
+fn flat_rev_kinds(doc: &Document) -> Vec<Option<RevKind>> {
+    let mut out = Vec::new();
+    for (pi, p) in doc.paragraphs.iter().enumerate() {
+        for r in &p.runs {
+            let k = r.revision.as_ref().map(|v| v.kind);
+            for _ in 0..r.char_len() {
+                out.push(k);
+            }
+        }
+        if pi + 1 < doc.paragraphs.len() {
+            out.push(None);
+        }
+    }
+    out
+}
+
+fn adjacent_rev(doc: &Document, pos: usize, kind: RevKind, author: &str) -> Option<(u32, String)> {
+    let mut flat = 0usize;
+    for p in &doc.paragraphs {
+        for r in &p.runs {
+            let len = r.char_len();
+            if let Some(rv) = &r.revision {
+                if rv.kind == kind && rv.author == author && flat <= pos && pos <= flat + len {
+                    return Some((rv.id, rv.date.clone()));
+                }
+            }
+            flat += len;
+        }
+        flat += 1;
+    }
+    None
+}
+
+fn apply_track_changes_on_input(st: &mut WriterState, old_doc: &Document, before: (usize, usize), after: &mut (usize, usize)) -> bool {
+    // Enter: Browser legt einen neuen Absatz an. Die neue Absatzmarke wird
+    // erfasst; der alte Absatz bleibt als Schnappschuss für „Ablehnen“.
+    if st.doc.paragraphs.len() == old_doc.paragraphs.len() + 1 {
+        let mut split_at: Option<usize> = None;
+        for i in 0..old_doc.paragraphs.len() {
+            let combined = format!("{}{}", st.doc.paragraphs[i].text(), st.doc.paragraphs[i + 1].text());
+            let mut ok = true;
+            let mut ni = 0usize;
+            for oi in 0..old_doc.paragraphs.len() {
+                if oi == i {
+                    if combined != old_doc.paragraphs[oi].text() {
+                        ok = false;
+                        break;
+                    }
+                    ni += 2;
+                } else {
+                    if st.doc.paragraphs.get(ni).map(|p| p.text() == old_doc.paragraphs[oi].text()).unwrap_or(false) {
+                        ni += 1;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok && ni == st.doc.paragraphs.len() {
+                split_at = Some(i);
+                break;
+            }
+        }
+        if let Some(i) = split_at {
+            let id = st.doc.rev_next;
+            let date = now_iso();
+            let author = track_author_of(st);
+            let old_p = old_doc.paragraphs[i].clone();
+            if let Some(p2) = st.doc.paragraphs.get_mut(i + 1) {
+                p2.mark_rev = Some(MarkRev { kind: RevKind::Ins, id, author, date, old_paras: vec![old_p] });
+            }
+            st.doc.rev_next = id + 1;
+            st.doc.normalize();
+            return true;
+        }
+    }
+    // Absatz gelöscht (Rücktaste am Absatzanfang): der Browser führt zwei
+    // Absätze zusammen. Wir behalten den alten Absatzstand für „Ablehnen“ und
+    // markieren die gelöschte Absatzmarke mit ¶.
+    if st.doc.paragraphs.len() + 1 == old_doc.paragraphs.len() && old_doc.paragraphs.len() >= 2 {
+        let mut merge_at: Option<usize> = None;
+        for i in 0..old_doc.paragraphs.len() - 1 {
+            let combined = format!("{}{}", old_doc.paragraphs[i].text(), old_doc.paragraphs[i + 1].text());
+            let mut ok = st.doc.paragraphs.len() == old_doc.paragraphs.len() - 1;
+            if !ok { break; }
+            // Alle Absätze außer i/i+1 müssen in Text und Anzahl passen.
+            let mut ni = 0usize;
+            for oi in 0..old_doc.paragraphs.len() {
+                if oi == i {
+                    if st.doc.paragraphs.get(ni).map(|p| p.text() == combined).unwrap_or(false) {
+                        ni += 1;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                } else if oi == i + 1 {
+                    continue;
+                } else if st.doc.paragraphs.get(ni).map(|p| p.text() == old_doc.paragraphs[oi].text()).unwrap_or(false) {
+                    ni += 1;
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok && ni == st.doc.paragraphs.len() {
+                merge_at = Some(i);
+                break;
+            }
+        }
+        if let Some(i) = merge_at {
+            let id = st.doc.rev_next;
+            let date = now_iso();
+            let author = track_author_of(st);
+            let first = old_doc.paragraphs[i].clone();
+            let second = old_doc.paragraphs[i + 1].clone();
+            let mut merged = first.clone();
+            merged.runs.extend(second.runs.clone());
+            merged.mark_rev = Some(MarkRev {
+                kind: RevKind::Del,
+                id,
+                author,
+                date,
+                old_paras: vec![first, second],
+            });
+            merged.normalize();
+            let mut paras = old_doc.paragraphs.clone();
+            paras.splice(i..=i + 1, vec![merged]);
+            for (k, t) in old_doc.tables.iter().enumerate() {
+                // Tabellenpositionen nach dem Zusammenführen beibehalten.
+                let _ = (k, t);
+            }
+            st.doc.paragraphs = paras;
+            st.doc.rev_next = id + 1;
+            let total = st.doc.total_chars();
+            after.0 = after.0.min(total);
+            after.1 = after.1.min(total);
+            return true;
+        }
+    }
+    let old_text: String = old_doc.flat_text();
+    let new_text: String = st.doc.flat_text();
+    if old_text == new_text {
+        return false;
+    }
+    let old_chars: Vec<char> = old_text.chars().collect();
+    let new_chars: Vec<char> = new_text.chars().collect();
+    let (prefix, del_end, ins_end) = if before.0 < before.1 {
+        // Markierter Text wurde ersetzt oder gelöscht: die alte Auswahl ist
+        // genau der gelöschte Bereich, der neue Text steht an ihrer Stelle.
+        let bs = before.0.min(old_chars.len());
+        let be = before.1.min(old_chars.len());
+        let ie = after.0.max(bs).min(new_chars.len());
+        (bs, be, ie)
+    } else {
+        let mut prefix = 0usize;
+        while prefix < old_chars.len() && prefix < new_chars.len() && old_chars[prefix] == new_chars[prefix] {
+            prefix += 1;
+        }
+        let mut suffix = 0usize;
+        while suffix < old_chars.len().saturating_sub(prefix) && suffix < new_chars.len().saturating_sub(prefix)
+            && old_chars[old_chars.len() - 1 - suffix] == new_chars[new_chars.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
+        (prefix, old_chars.len().saturating_sub(suffix), new_chars.len().saturating_sub(suffix))
+    };
+    let del_text: String = old_chars[prefix..del_end].iter().collect();
+    let ins_text: String = new_chars[prefix..ins_end].iter().collect();
+    // Absatzmarken sind nicht Teil dieses Zuschnitts ("nur Text"): reine
+    // Zeilenumbruch-Änderungen werden nicht als Versionsmarkierung erfasst.
+    if del_text.chars().all(|c| c == '\n') && ins_text.chars().all(|c| c == '\n') {
+        return false;
+    }
+    // Bereits eingefügte Zeichen, die gelöscht wurden, werden entfernt (nicht als
+    // Löschung markiert): die Einfügung verschwindet einfach.
+    let old_kinds = flat_rev_kinds(old_doc);
+    let kept_del: String = (prefix..del_end)
+        .filter(|i| old_kinds.get(*i).copied().flatten() != Some(RevKind::Ins))
+        .map(|i| old_chars[i])
+        .collect();
+    let del_text = kept_del;
+    let author = track_author_of(st);
+    let ins_len = ins_text.chars().count();
+    let del_len = del_text.chars().count();
+    // Gelöschten Text zuerst wieder einfügen und als Löschung markieren.
+    if del_len > 0 {
+        st.doc.replace_range(prefix, prefix, &del_text);
+        let (id, date) = match adjacent_rev(&st.doc, prefix, RevKind::Del, &author)
+            .or_else(|| adjacent_rev(&st.doc, prefix + del_len, RevKind::Del, &author))
+        {
+            Some(v) => v,
+            None => {
+                let id = st.doc.rev_next;
+                st.doc.rev_next += 1;
+                (id, now_iso())
+            }
+        };
+        st.doc.apply_revision(prefix, prefix + del_len, RevKind::Del, &author, &date, id);
+    }
+    // Cursorposition anpassen: der wieder eingefügte gelöschte Text schiebt
+    // den Caret um `del_len` Zeichen nach hinten.
+    if del_len > 0 {
+        if after.0 >= prefix {
+            after.0 += del_len;
+        }
+        if after.1 >= prefix {
+            after.1 += del_len;
+        }
+    }
+    // Eingefügten Text markieren (bereits im Dokument vorhanden).
+    if ins_len > 0 {
+        let ins_start = prefix + del_len;
+        let (id, date) = match adjacent_rev(&st.doc, ins_start, RevKind::Ins, &author) {
+            Some(v) => v,
+            None => {
+                let id = st.doc.rev_next;
+                st.doc.rev_next += 1;
+                (id, now_iso())
+            }
+        };
+        st.doc.apply_revision(ins_start, ins_start + ins_len, RevKind::Ins, &author, &date, id);
+    }
+    true
 }
 
 pub fn on_selection_change(app: &mut App) {
@@ -2771,7 +4075,19 @@ pub fn apply_patch(app: &mut App, patch: FormatPatch) {
         return;
     }
     push_undo(app);
-    let changed = app.writer.doc.apply_format(s, e, &patch);
+    let track = app.writer.track_changes;
+    let changed = if track {
+        let id = app.writer.doc.rev_next;
+        let date = now_iso();
+        let author = track_author_of(&app.writer);
+        let ch = app.writer.doc.apply_format_tracked(s, e, &patch, &author, &date, id);
+        if ch {
+            app.writer.doc.rev_next = id + 1;
+        }
+        ch
+    } else {
+        app.writer.doc.apply_format(s, e, &patch)
+    };
     if changed {
         let st = &mut app.writer;
         st.pending = FormatPatch::default();
@@ -2779,6 +4095,8 @@ pub fn apply_patch(app: &mut App, patch: FormatPatch) {
         st.saved_label = "Ungespeicherte Änderung".to_string();
         render_page(app, (s, e));
         autosave(app);
+    } else {
+        app.writer.undo.pop();
     }
 }
 
@@ -2915,6 +4233,14 @@ fn page_setup_change(app: &mut App, field: &str, value: &str) {
 }
 
 pub fn on_change(app: &mut App, field: &str, value: &str) {
+    if field == "w-sp-word" {
+        app.writer.spell_word_input = value.to_string();
+        return;
+    }
+    if field == "w-sp-lang" {
+        app.writer.spell_lang = value.to_string();
+        return;
+    }
     if field.starts_with("w-ps-") {
         page_setup_change(app, field, value);
         return;
@@ -2936,6 +4262,9 @@ pub fn on_change(app: &mut App, field: &str, value: &str) {
         }
         "w-cmt-author" => {
             on_comment_input(app, "w-cmt-author", value);
+        }
+        "w-track-author" => {
+            on_comment_input(app, "w-track-author", value);
         }
         "w-color" => {
             let color = norm_hex(value, "#000000");
@@ -2996,10 +4325,25 @@ fn apply_align(app: &mut App, align: Align) {
         (s, e)
     };
     push_undo(app);
-    if app.writer.doc.set_alignment(s, e, align) {
+    let track = app.writer.track_changes;
+    let changed = if track {
+        let id = app.writer.doc.rev_next;
+        let date = now_iso();
+        let author = track_author_of(&app.writer);
+        let ch = app.writer.doc.set_alignment_tracked(s, e, align, &author, &date, id);
+        if ch {
+            app.writer.doc.rev_next = id + 1;
+        }
+        ch
+    } else {
+        app.writer.doc.set_alignment(s, e, align)
+    };
+    if changed {
         app.writer.saved_label = "Ungespeicherte Änderung".into();
         render_page(app, (s, e));
         autosave(app);
+    } else {
+        app.writer.undo.pop();
     }
 }
 
@@ -3050,13 +4394,34 @@ fn apply_style(app: &mut App, id: &str) {
         (s, e)
     };
     let collapsed_pi = if s == e { Some(app.writer.doc.locate(s).0) } else { None };
-    if collapsed_pi.map(|pi| app.writer.doc.paragraphs[pi].is_empty()).unwrap_or(false) && id != "normal" {
-        // Formatting an empty paragraph still tags its style (so it can be a heading
-        // for the table of contents), but there is no text to format.
+    let new_style = if id == "normal" { None } else { Some(id.to_string()) };
+    if app.writer.track_changes {
+        let was_empty = collapsed_pi.map(|pi| app.writer.doc.paragraphs[pi].is_empty()).unwrap_or(false);
+        push_undo(app);
+        let rid = app.writer.doc.rev_next;
+        let date = now_iso();
+        let author = track_author_of(&app.writer);
+        let style_changed = app.writer.doc.set_style_tracked(s, e, new_style.clone(), &author, &date, rid, collapsed_pi);
+        let fmt_changed = app.writer.doc.apply_format_tracked(s, e, &patch, &author, &date, rid);
+        let changed = style_changed || fmt_changed;
+        if was_empty && collapsed_pi.is_some() && !changed {
+            app.writer.undo.pop();
+            dom::toast("Der Absatz ist leer – bitte zuerst Text schreiben.");
+            return;
+        }
+        if changed {
+            app.writer.doc.rev_next = rid + 1;
+            app.writer.doc.normalize();
+            app.writer.saved_label = "Ungespeicherte Änderung".into();
+            render_page(app, (s, e));
+            autosave(app);
+        } else {
+            app.writer.undo.pop();
+        }
+        return;
     }
     let style_changed = {
         let doc = &mut app.writer.doc;
-        let new_style = if id == "normal" { None } else { Some(id.to_string()) };
         let mut changed = false;
         for i in 0..doc.paragraphs.len() {
             let (ps, pe) = doc.para_range(i);
@@ -3211,10 +4576,28 @@ pub fn on_imported(app: &mut App, name: &str, mut doc: Document, note: &str) {
     st.cmt_draft.clear();
     st.show_comments = true;
     st.show_markup = true;
+    st.spell_open = false;
+    st.spell_idx = 0;
+    st.spell_errors.clear();
+    st.spell_ignored_words.clear();
+    st.spell_ignored_at.clear();
+    st.spell_word_input.clear();
+    st.spell_ctx = None;
+    st.skip_restore_once = true;
     st.tab = "start".to_string();
     st.saved_label = "Lokal gespeichert".to_string();
-    autosave(app);
+    let big_doc = st.doc.total_chars() > 50_000;
+    let ts = dom::now_ms();
+    if big_doc {
+        schedule_autosave_large();
+    } else {
+        autosave(app);
+    }
+    let tr = dom::now_ms();
     render(app);
+    let winv = JsValue::from(dom::win());
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelSaveMs"), &JsValue::from_f64(tr - ts));
+    let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelRenderMs"), &JsValue::from_f64(dom::now_ms() - tr));
     dom::toast(&format!("„{name}“ importiert. {note}"));
 }
 
@@ -3242,9 +4625,22 @@ pub fn on_file_loaded(app: &mut App, name: &str, content: &str) {
             st.cmt_draft.clear();
             st.show_comments = true;
             st.show_markup = true;
+            st.spell_open = false;
+            st.spell_idx = 0;
+            st.spell_errors.clear();
+            st.spell_ignored_words.clear();
+            st.spell_ignored_at.clear();
+            st.spell_word_input.clear();
+            st.spell_ctx = None;
+            st.skip_restore_once = true;
             st.tab = "start".to_string();
             st.saved_label = "Lokal gespeichert".to_string();
-            autosave(app);
+            let big_doc = st.doc.total_chars() > 50_000;
+            if big_doc {
+                schedule_autosave_large();
+            } else {
+                autosave(app);
+            }
             render(app);
             dom::toast(&format!("„{name}“ wurde geöffnet."));
         }
@@ -3276,6 +4672,124 @@ fn time_string() -> String {
 // Actions
 // ---------------------------------------------------------------------------
 
+/// Dokument für die Anzeigeart: „original“ stellt die Absatzmarken von vor
+/// der Änderung wieder her, „final“ blendet nur die Marken aus.
+fn tracked_view_doc(doc: &Document, view: &str) -> Document {
+    let mut d = doc.clone();
+    if view == "original" {
+        let old = std::mem::take(&mut d.paragraphs);
+        let mut out: Vec<Paragraph> = Vec::with_capacity(old.len());
+        for mut p in old {
+            if let Some(mr) = p.mark_rev.take() {
+                match mr.kind {
+                    RevKind::Ins => {
+                        if let Some(prev) = out.last_mut() {
+                            prev.runs.append(&mut p.runs);
+                            prev.normalize();
+                        } else {
+                            out.push(p);
+                        }
+                        continue;
+                    }
+                    RevKind::Del => {
+                        if mr.old_paras.is_empty() {
+                            out.push(p);
+                        } else {
+                            out.extend(mr.old_paras);
+                        }
+                        continue;
+                    }
+                }
+            }
+            out.push(p);
+        }
+        d.paragraphs = out;
+    } else if view == "final" {
+        for p in &mut d.paragraphs {
+            p.mark_rev = None;
+        }
+    }
+    d
+}
+
+fn revision_ranges(st: &WriterState) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut flat = 0usize;
+    for p in &st.doc.paragraphs {
+        let ps = flat;
+        let pe = flat + p.text_len();
+        if p.format_rev.is_some() || p.mark_rev.is_some() {
+            out.push((ps, pe.max(ps + 1)));
+        }
+        for r in &p.runs {
+            let len = r.char_len();
+            if (r.revision.is_some() || r.format_rev.is_some()) && len > 0 {
+                out.push((flat, flat + len));
+            }
+            flat += len;
+        }
+        if p.format_rev.is_some() || p.mark_rev.is_some() {
+            // Schon oben eingetragen.
+        }
+        flat += 1;
+    }
+    out.sort_by_key(|r| r.0);
+    out.dedup();
+    out
+}
+
+fn track_jump(app: &mut App, forward: bool) {
+    let cur = app.writer.sel.0;
+    let ranges = revision_ranges(&app.writer);
+    if ranges.is_empty() {
+        dom::toast("Keine Änderung vorhanden.");
+        return;
+    }
+    let target = if forward {
+        ranges.iter().find(|(s, _)| *s > cur).or_else(|| ranges.first())
+    } else {
+        ranges.iter().rev().find(|(s, _)| *s < cur).or_else(|| ranges.last())
+    };
+    if let Some(&(s, e)) = target {
+        app.writer.sel = (s, e);
+        render_page(app, app.writer.sel);
+    }
+}
+
+fn track_next(app: &mut App) {
+    track_jump(app, true);
+}
+
+fn track_prev(app: &mut App) {
+    track_jump(app, false);
+}
+
+fn track_accept_one(app: &mut App) {
+    push_undo(app);
+    let off = app.writer.sel.0;
+    if app.writer.doc.accept_revision_at(off) {
+        app.writer.saved_label = "Ungespeicherte Änderung".into();
+        autosave(app);
+        render(app);
+        dom::toast("Änderung übernommen.");
+    } else {
+        dom::toast("Keine Änderung an dieser Stelle.");
+    }
+}
+
+fn track_reject_one(app: &mut App) {
+    push_undo(app);
+    let off = app.writer.sel.0;
+    if app.writer.doc.reject_revision_at(off) {
+        app.writer.saved_label = "Ungespeicherte Änderung".into();
+        autosave(app);
+        render(app);
+        dom::toast("Änderung abgelehnt.");
+    } else {
+        dom::toast("Keine Änderung an dieser Stelle.");
+    }
+}
+
 pub fn action(app: &mut App, rest: &str) {
     if let Some(tab) = rest.strip_prefix("tab:") {
         if (tab == "pic" && app.writer.img_sel.is_none()) || (tab == "table" && app.writer.tbl_sel.is_none()) {
@@ -3290,6 +4804,10 @@ pub fn action(app: &mut App, rest: &str) {
         app.writer.painter = None;
         app.writer.painter_at = None;
         render(app);
+        return;
+    }
+    if let Some(sub) = rest.strip_prefix("spell:") {
+        spell_action(app, sub);
         return;
     }
     if let Some(sub) = rest.strip_prefix("rc:") {
@@ -3347,6 +4865,42 @@ pub fn action(app: &mut App, rest: &str) {
             refresh_chrome(app);
             sync_comment_view(app);
         }
+        "track-toggle" => {
+            app.writer.track_changes = !app.writer.track_changes;
+            render(app);
+        }
+        "track-view:all" => {
+            app.writer.track_view = "all".to_string();
+            render(app);
+        }
+        "track-view:final" => {
+            app.writer.track_view = "final".to_string();
+            render(app);
+        }
+        "track-view:original" => {
+            app.writer.track_view = "original".to_string();
+            render(app);
+        }
+        "track-prev" => track_prev(app),
+        "track-next" => track_next(app),
+        "track-accept" => track_accept_one(app),
+        "track-reject" => track_reject_one(app),
+        "track-accept-all" => {
+            push_undo(app);
+            app.writer.doc.accept_all_revisions();
+            app.writer.saved_label = "Ungespeicherte Änderung".into();
+            autosave(app);
+            render(app);
+            dom::toast("Alle Änderungen übernommen.");
+        }
+        "track-reject-all" => {
+            push_undo(app);
+            app.writer.doc.reject_all_revisions();
+            app.writer.saved_label = "Ungespeicherte Änderung".into();
+            autosave(app);
+            render(app);
+            dom::toast("Alle Änderungen abgelehnt.");
+        }
         "undo" => undo(app),
         "redo" => redo(app),
         "find" => find_open(app),
@@ -3379,11 +4933,14 @@ pub fn action(app: &mut App, rest: &str) {
         }
         "spellcheck" => {
             app.writer.spellcheck = !app.writer.spellcheck;
-            if let Some(page) = dom::el_by_id::<HtmlElement>("w-page") {
-                let _ = page.set_attribute("spellcheck", if app.writer.spellcheck { "true" } else { "false" });
+            if app.writer.spellcheck {
+                refresh_spell_highlights(app);
+            } else {
+                clear_spell_highlights();
             }
             render(app);
         }
+        "spell-open" => spell_open(app),
         "zoom-in" => {
             app.writer.zoom = (app.writer.zoom + 0.1).min(2.0);
             render(app);
@@ -3712,6 +5269,36 @@ fn insert_page_break_action(app: &mut App) {
     dom::toast("Seitenumbruch eingefügt – der folgende Absatz beginnt auf einer neuen Seite.");
 }
 
+fn insert_paragraph_action(app: &mut App) {
+    if app.writer.merge_view {
+        return;
+    }
+    let (_, e) = app.writer.sel;
+    let total = app.writer.doc.total_chars();
+    let off = e.min(total);
+    push_undo(app);
+    let old_doc = app.writer.doc.clone();
+    let (pi, _) = old_doc.locate(off);
+    let old_p = old_doc.paragraphs.get(pi).cloned().unwrap_or_default();
+    app.writer.doc.insert_paragraph_break(off);
+    if app.writer.track_changes {
+        let id = app.writer.doc.rev_next;
+        let date = now_iso();
+        let author = track_author_of(&app.writer);
+        if let Some(p2) = app.writer.doc.paragraphs.get_mut(pi + 1) {
+            p2.mark_rev = Some(MarkRev { kind: RevKind::Ins, id, author, date, old_paras: vec![old_p] });
+        }
+        app.writer.doc.rev_next = id + 1;
+    }
+    app.writer.doc.normalize();
+    app.writer.pending = FormatPatch::default();
+    app.writer.pending_at = None;
+    app.writer.saved_label = "Ungespeicherte Änderung".into();
+    let caret = app.writer.doc.para_range((pi + 1).min(app.writer.doc.paragraphs.len().saturating_sub(1))).0;
+    render_page(app, (caret, caret));
+    autosave(app);
+}
+
 fn insert_table_action(app: &mut App, rows: usize, cols: usize) {
     let (s, _) = app.writer.sel;
     push_undo(app);
@@ -4037,7 +5624,7 @@ pub fn on_keydown(app: &mut App, ev: &web_sys::KeyboardEvent) -> bool {
             }
             "enter" if app.writer.tab != "file" && !ev.shift_key() && !ev.alt_key() => {
                 ev.prevent_default();
-                insert_page_break_action(app);
+                insert_paragraph_action(app);
                 return true;
             }
             _ => {}
@@ -4210,12 +5797,13 @@ pub fn main_html(app: &App) -> String {
     let merge_n = st.merge_docs.len();
     let viewing_merge = st.merge_view && merge_n > 0;
     let midx = st.merge_idx.min(merge_n.saturating_sub(1));
-    let view_doc = if viewing_merge { &st.merge_docs[midx] } else { &st.doc };
+    let tracked_doc = if viewing_merge { None } else { Some(tracked_view_doc(&st.doc, &st.track_view)) };
+    let view_doc = if viewing_merge { &st.merge_docs[midx] } else { tracked_doc.as_ref().unwrap() };
     let merge_bar = if viewing_merge {
         let name = st.merge_names.get(midx).cloned().unwrap_or_default();
         let who = if name.is_empty() { String::new() } else { format!(" · {}", dom::esc(&name)) };
         format!(
-            "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}<span class=\"w-merge-who\">{}</span></span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
+            "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}{}</span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
             midx + 1,
             merge_n,
             who,
@@ -4290,8 +5878,8 @@ pub fn main_html(app: &App) -> String {
         comments = comments,
         painting = if st.painter.is_some() && !viewing_merge { " painting" } else { "" },
         ed = if viewing_merge { "false" } else { "true" },
-        spell = if st.spellcheck { "true" } else { "false" },
-        inner = page_inner_html_sel(view_doc, if viewing_merge { None } else { st.img_sel }),
+        spell = "false",
+        inner = pages_html_sel(view_doc, true, if viewing_merge { None } else { st.img_sel }, &st.track_view),
         status = status_html(),
     )
 }
@@ -4336,7 +5924,6 @@ fn refresh_chrome(app: &mut App) {
     };
     if let Some(r) = dom::qs(".ribbon") {
         r.set_inner_html(&format!("{tabs}{body}"));
-        crate::i18n::localize_element(&r);
     }
     crate::fit_ribbon();
     sync_toolbar(&app.writer);

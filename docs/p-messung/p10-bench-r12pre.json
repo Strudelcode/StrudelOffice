@@ -1,0 +1,72 @@
+{
+ "stage": "r12pre",
+ "base": "https://strudeloffice-2lqdr6-preview.freebuff.site/?v=p10r12pre",
+ "tippen_normal": {
+  "n": 64,
+  "median_ms": 0.4,
+  "p95_ms": 1.6,
+  "max_ms": 22,
+  "zeichen": 64,
+  "errors": []
+ },
+ "docx20k": {
+  "oeffnen_ms": 448.4,
+  "spell_ms": 101.09999999962747,
+  "markiert": 10,
+  "zeichen": 204623,
+  "tippen": {
+   "n": 45,
+   "median_ms": 1.5,
+   "p95_ms": 3,
+   "max_ms": 5.1,
+   "zeichen": 45
+  },
+  "nachpruefung_ms": 27.59999999962747,
+  "fehler_danach": 11,
+  "errors": []
+ },
+ "xlsx_gross": {
+  "oeffnen_ms": 1083.1,
+  "info": {
+   "view": "view-calc",
+   "cells": 299,
+   "a1": "Zeile",
+   "toast": "„p10-gross.xlsx“ importiert. Übernommen: Blätter, Werte, Zahlen-, Datums- und Uhrzeitformate, Formeln (auch Blattbezüge und gängige Funktionen), Rahmen, Farben (auch Designfarben), Schrift, Spaltenbreiten, Zeilenhöhen, verbundene Zellen, Diagramme (Säulen), bedingte Formatierungen (Zellwert-, Text- und Farbskala-Regeln), Formen und Zeichnungen. Zirkelbezüge zeigen #ZKREIS! mit Hinweis."
+  },
+  "errors": []
+ },
+ "pptx_gross": {
+  "oeffnen_ms": 172.5,
+  "info": {
+   "view": "view-slides",
+   "thumbs": 120,
+   "toast": "„p10-gross.pptx“ importiert. Übernommen: Folien, Textrahmen, Bilder, einfache Formen, Notizen, Farben (auch Designfarben), Übergänge (Überblenden, Schieben, Aufdecken, Auflösen) und Animationen mit Auslöser je Objekt."
+  },
+  "errors": []
+ },
+ "calc200k": {
+  "oeffnen_ms": 2135.0,
+  "recalc_bildschirm_ms": -1,
+  "scroll": {
+   "fps": 58.35456562833894,
+   "frames": 72,
+   "steps": 60,
+   "duration_ms": 1216.7000000000003,
+   "frame_p95_ms": 16.800000000000182,
+   "frame_max_ms": 33.30000000000018,
+   "builds": 52,
+   "build_median_ms": 0.09999999962747097,
+   "build_p95_ms": 0.19999999925494194,
+   "build_max_ms": 1,
+   "scrollTop": 7200,
+   "cells": 299,
+   "visText": ""
+  },
+  "cells_dom": 299,
+  "errors": []
+ },
+ "checks": {
+  "ok": 0,
+  "fails": 0
+ }
+}

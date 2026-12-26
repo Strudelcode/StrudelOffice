@@ -1,0 +1,320 @@
+{
+ "start": {
+  "default_autor": "StrudelOffice"
+ },
+ "pdf": {
+  "datei": "downloads/p4/p4-writer.pdf",
+  "bytes": 6859,
+  "seiten": 1,
+  "text": "Eins ZweiPlus Drei",
+  "preview": "Dokument1 – Druckvorschau 1 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument Drucken / Als PDF speichern Schließen Eins ZweiPlus Drei Tipp: Wählen Sie im Druckdialog als Ziel „Als PDF speichern“, um eine PDF-Datei zu erzeugen. Esc schließt die Vorschau.",
+  "preview_marks": 0
+ },
+ "anzeige": {
+  "1280": {
+   "buttons": 16,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  },
+  "800": {
+   "buttons": 9,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  },
+  "480": {
+   "buttons": 5,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  }
+ },
+ "docx": {
+  "datei": "downloads/p4/p4-writer.docx",
+  "bytes": 14455,
+  "name": "Dokument1.docx",
+  "errors": []
+ },
+ "docx_xml": {
+  "ins": [
+   {
+    "id": "7",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:17:22.559Z",
+    "text": "ZweiPlus"
+   }
+  ],
+  "del": [
+   {
+    "id": "6",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:17:22.559Z",
+    "text": "Zwei"
+   }
+  ],
+  "para_kids": [
+   [
+    "r",
+    "del",
+    "ins",
+    "r"
+   ]
+  ]
+ },
+ "python_docx": {
+  "absaetze": [
+   "Eins  Drei"
+  ],
+  "teile": [
+   "/word/document.xml"
+  ]
+ },
+ "fremd_datei": {
+  "xml_ins": true,
+  "xml_del": true,
+  "delText": true
+ },
+ "fremd_import": {
+  "text": "Fremder neu alt Text bleibt.",
+  "revs": [
+   {
+    "text": "neu ",
+    "kind": "ins",
+    "id": 10,
+    "author": "Erika Fremd",
+    "date": "2026-12-26T10:00:00Z"
+   },
+   {
+    "text": "alt ",
+    "kind": "del",
+    "id": 11,
+    "author": "Erika Fremd",
+    "date": "2026-12-26T10:01:00Z"
+   }
+  ],
+  "dom": [
+   {
+    "cls": "w-ins",
+    "t": "neu ",
+    "author": "Erika Fremd"
+   },
+   {
+    "cls": "w-del",
+    "t": "alt ",
+    "author": "Erika Fremd"
+   }
+  ]
+ },
+ "rundlauf": {
+  "text": "Eins ZweiZweiPlus Drei",
+  "revs": [
+   {
+    "text": "Zwei",
+    "kind": "del",
+    "id": 6,
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:17:22.559Z"
+   },
+   {
+    "text": "ZweiPlus",
+    "kind": "ins",
+    "id": 7,
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:17:22.559Z"
+   }
+  ]
+ },
+ "results": [
+  {
+   "name": "P4 Standard-Autor für Änderungen ist StrudelOffice",
+   "ok": true,
+   "detail": "StrudelOffice"
+  },
+  {
+   "name": "P4 Schalter „Änderungen verfolgen“ zeigt sichtbaren An-Zustand",
+   "ok": true,
+   "detail": "rbtn keep-focus active"
+  },
+  {
+   "name": "P4 Tippen: „Hallo Welt“ als ein Einfüge-Block mit Autor Anna Prüfer",
+   "ok": true,
+   "detail": "[{'text': 'Hallo Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+  },
+  {
+   "name": "P4 Einfügung unterstrichen und mit Autor im Rand/Attribut",
+   "ok": true,
+   "detail": "[{'t': 'Hallo Welt', 'deco': 'underline', 'author': 'Anna Prüfer'}]"
+  },
+  {
+   "name": "P4 Einfügen mitten im Satz („schöne “) landet an der richtigen Stelle",
+   "ok": true,
+   "detail": "[{'text': 'Hallo schöne Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+  },
+  {
+   "name": "P4 Löschen von eingefügtem Text entfernt die Einfügung (keine Löschmarke)",
+   "ok": true,
+   "detail": "[{'text': 'Hallo schöne ', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+  },
+  {
+   "name": "P4 Ganzer Satz am Ende wird als Einfügung erfasst",
+   "ok": true,
+   "detail": "['Hallo schöne  Das ist ein ganzer Satz.', [{'text': 'Hallo schöne  Das ist ein ganzer Satz.', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]]"
+  },
+  {
+   "name": "P4 „Alle übernehmen“: Endtext bleibt, keine Markierungen mehr",
+   "ok": true,
+   "detail": "['Hallo schöne  Das ist ein ganzer Satz.', []]"
+  },
+  {
+   "name": "P4 Zweiter Durchgang: nach „Alle übernehmen“ wird erneut getippt und erfasst",
+   "ok": true,
+   "detail": "[{'text': ' Neu', 'kind': 'ins', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:16.064Z'}]"
+  },
+  {
+   "name": "P4 „Alle ablehnen“: eingefügter Text verschwindet, Endtext wie vorher",
+   "ok": true,
+   "detail": "['Hallo schöne  Das ist ein ganzer Satz.', []]"
+  },
+  {
+   "name": "P4 Rückgängig/Wiederholen für „Alle ablehnen“",
+   "ok": true,
+   "detail": "['Hallo schöne  Das ist ein ganzer Satz. Neu', 'Hallo schöne  Das ist ein ganzer Satz.']"
+  },
+  {
+   "name": "P4 Zwei Absätze angelegt",
+   "ok": true,
+   "detail": "[{'runs': [{'text': 'Erster Absatz'}]}, {'runs': [{'text': 'Zweiter Absatz'}]}]"
+  },
+  {
+   "name": "P4 Einfügen an Absatzgrenzen (Ende Absatz 1, Anfang Absatz 2) erfasst",
+   "ok": true,
+   "detail": "[['Erster Absatz Ende', 'Anfang Zweiter Absatz'], [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:19.766Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 4, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:20.026Z'}]]"
+  },
+  {
+   "name": "P4 Ausschneiden/Einfügen erfasst Textänderungen ohne Verlust",
+   "ok": true,
+   "detail": "['Erster Absatz Ende\\nZweiter Absatz', 'Erster Absatz Ende\\nAnfang Zweiter Absatz', [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:19.766Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:20.824Z'}]]"
+  },
+  {
+   "name": "P4 Ersetzen: Löschung „Zwei“ + Einfügung „ZweiPlus“ mit Autor und Datum",
+   "ok": true,
+   "detail": "[{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]"
+  },
+  {
+   "name": "P4 Anzeige: Einfügung unterstrichen, Löschung durchgestrichen",
+   "ok": true,
+   "detail": "[{'cls': 'w-del', 't': 'Zwei', 'deco': 'line-through'}, {'cls': 'w-ins', 't': 'ZweiPlus', 'deco': 'underline'}]"
+  },
+  {
+   "name": "P4 Anzeigearten: Alle = beide, Ohne Markierungen = Endtext, Original = Stand vor den Änderungen",
+   "ok": true,
+   "detail": "['Eins ZweiZweiPlus Drei', 'Eins ZweiPlus Drei', 'Eins Zwei Drei', ['none'], ['none']]"
+  },
+  {
+   "name": "P4 „Nächste Änderung“ und „Vorherige Änderung“ springen zu den Markierungen",
+   "ok": true,
+   "detail": "['Zwei', 'ZweiPlus']"
+  },
+  {
+   "name": "P4 „Übernehmen“ einzeln: Löschung „Zwei“ weg, Einfügung bleibt; Undo stellt beides her",
+   "ok": true,
+   "detail": "['Eins ZweiPlus Drei', [{'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}], ('Eins ZweiZweiPlus Drei', 2), [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]]"
+  },
+  {
+   "name": "P4 „Ablehnen“ einzeln (Löschung, dann Einfügung) ergibt „Eins Zwei Drei“; Undo stellt Markierungen her",
+   "ok": true,
+   "detail": "['Eins ZweiZweiPlus Drei', 'Eins Zwei Drei', [], ('Eins ZweiZweiPlus Drei', 2)]"
+  },
+  {
+   "name": "P4 Druck/PDF: Endstand „Eins ZweiPlus Drei“ ohne Markierungen",
+   "ok": true,
+   "detail": "{'datei': 'downloads/p4/p4-writer.pdf', 'bytes': 6859, 'seiten': 1, 'text': 'Eins ZweiPlus Drei', 'preview': 'Dokument1 – Druckvorschau 1 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument Drucken / Als PDF speichern Schließen Eins ZweiPlus Drei Tipp: Wählen Sie im Druckdialog als Ziel „Als PDF speichern“, um eine PDF-Datei zu erzeugen. Esc schließt die Vorschau.', 'preview_marks': 0}"
+  },
+  {
+   "name": "P4 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 16, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P4 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 9, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P4 Anzeige 480px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 5, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P4 .docx speichern ohne JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[14455, []]"
+  },
+  {
+   "name": "P4 docx: echte w:ins und w:del mit w:delText, Autor und Datum",
+   "ok": true,
+   "detail": "{'ins': [{'id': '7', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z', 'text': 'ZweiPlus'}], 'del': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z', 'text': 'Zwei'}], 'para_kids': [['r', 'del', 'ins', 'r']]}"
+  },
+  {
+   "name": "P4 docx: Markierungen stehen an der richtigen Stelle (del „Zwei“ vor ins „ZweiPlus“)",
+   "ok": true,
+   "detail": "[['r', 'del', 'ins', 'r']]"
+  },
+  {
+   "name": "P4 docx: python-docx öffnet die Datei gültig (Absatz vorhanden, document.xml-Teil)",
+   "ok": true,
+   "detail": "{'absaetze': ['Eins  Drei'], 'teile': ['/word/document.xml']}"
+  },
+  {
+   "name": "P4 Fremddatei mit python-docx erzeugt (w:ins, w:del, w:delText)",
+   "ok": true,
+   "detail": "{'xml_ins': True, 'xml_del': True, 'delText': True}"
+  },
+  {
+   "name": "P4 Fremdimport: w:ins/w:del gelesen, richtig angezeigt (Autor Erika Fremd, „neu “ unterstrichen, „alt “ durchgestrichen)",
+   "ok": true,
+   "detail": "['Fremder neu alt Text bleibt.', [{'text': 'neu ', 'kind': 'ins', 'id': 10, 'author': 'Erika Fremd', 'date': '2026-12-26T10:00:00Z'}, {'text': 'alt ', 'kind': 'del', 'id': 11, 'author': 'Erika Fremd', 'date': '2026-12-26T10:01:00Z'}], [{'cls': 'w-ins', 't': 'neu ', 'author': 'Erika Fremd'}, {'cls': 'w-del', 't': 'alt ', 'author': 'Erika Fremd'}]]"
+  },
+  {
+   "name": "P4 Fremdimport: Anzeigearten stimmen (Endtext / Original)",
+   "ok": true,
+   "detail": "['Fremder neu Text bleibt.', 'Fremder alt Text bleibt.']"
+  },
+  {
+   "name": "P4 Fremdimport: Ablehnen ergibt Originaltext, Übernehmen ergibt Endtext (Undo dazwischen)",
+   "ok": true,
+   "detail": "['Fremder alt Text bleibt.', ('Fremder neu alt Text bleibt.', 2), ('Fremder neu Text bleibt.', 0)]"
+  },
+  {
+   "name": "P4 Fremdimport: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P4 Rundlauf: frisches Profil zeigt Markierungen und Autoren",
+   "ok": true,
+   "detail": "['Eins ZweiZweiPlus Drei', [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]]"
+  },
+  {
+   "name": "P4 Rundlauf: nach „Alle übernehmen“ Endtext ohne Markierungen",
+   "ok": true,
+   "detail": "['Eins ZweiPlus Drei', []]"
+  },
+  {
+   "name": "P4 Rundlauf: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P4 Rundlauf: erneut gespeicherte Datei in frischem Profil hat den Endtext",
+   "ok": true,
+   "detail": "['Eins ZweiPlus Drei', 0]"
+  },
+  {
+   "name": "P4 Rundlauf: keine JS-/Konsolenfehler (Endtext)",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}

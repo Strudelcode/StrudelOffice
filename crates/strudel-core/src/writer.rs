@@ -210,6 +210,14 @@ pub struct Run {
     /// Punkt-Anker an der Cursorstelle.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<u32>,
+    /// Versionsmarkierung (Änderungen verfolgen): eingefügter oder gelöschter
+    /// Text mit Autor und Zeitpunkt. `None` = unveränderter Text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
+    /// Formatänderung (Änderungen verfolgen): neue Formatierung steht im Lauf,
+    /// `old` enthält die früheren Werte der geänderten Eigenschaften.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_rev: Option<FormatRev>,
 }
 
 impl Run {
@@ -265,6 +273,8 @@ impl Run {
             && self.image == other.image
             && self.footnote == other.footnote
             && self.comments == other.comments
+            && self.revision == other.revision
+            && self.format_rev == other.format_rev
     }
 
     pub fn apply(&mut self, patch: &FormatPatch) {
@@ -297,15 +307,23 @@ impl Run {
 
 /// A formatting change. `None` leaves a property untouched; for the optional
 /// properties `Some(None)` resets to the document default.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FormatPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Option<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight: Option<Option<String>>,
 }
 
@@ -387,6 +405,12 @@ pub struct Paragraph {
     /// Verzeichnis-Eintrag: Seitenzahl der Überschrift (1-basiert).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toc_page: Option<u32>,
+    /// Absatzformat-Änderung (Ausrichtung, Formatvorlage) mit alten Werten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_rev: Option<ParaFormatRev>,
+    /// Versionsmarkierung der Absatzmarke (Einfügen/Löschen mit ¶).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark_rev: Option<MarkRev>,
 }
 
 fn is_default_align(a: &Align) -> bool {
@@ -489,10 +513,155 @@ impl Paragraph {
         self.normalize();
         changed
     }
+
+    /// Wie `apply_range`, legt aber für geänderte Läufe eine Format-Revision an.
+    fn apply_range_tracked(&mut self, start: usize, end: usize, patch: &FormatPatch, rev: &FormatRev) -> bool {
+        if start >= end {
+            return false;
+        }
+        let mut out: Vec<Run> = Vec::with_capacity(self.runs.len() + 2);
+        let mut pos = 0usize;
+        let mut changed = false;
+        for run in self.runs.drain(..) {
+            let len = run.char_len();
+            let rs = pos;
+            let re = pos + len;
+            pos = re;
+            if len == 0 {
+                if run.image.is_some() {
+                    out.push(run);
+                }
+                continue;
+            }
+            if re <= start || rs >= end {
+                out.push(run);
+                continue;
+            }
+            let mid_start = start.max(rs);
+            let mid_end = end.min(re);
+            if rs < mid_start {
+                let mut pre = run.clone();
+                pre.text = chars_slice(&run.text, 0, mid_start - rs);
+                out.push(pre);
+            }
+            let mut mid = run.clone();
+            mid.text = chars_slice(&run.text, mid_start - rs, mid_end - rs);
+            let before = mid.clone();
+            let old = old_patch_for(patch, &before);
+            mid.apply(patch);
+            if mid != before {
+                changed = true;
+                match mid.format_rev.as_mut() {
+                    Some(fr) => {
+                        fr.old.merge(&old);
+                    }
+                    None => {
+                        mid.format_rev = Some(FormatRev { id: rev.id, author: rev.author.clone(), date: rev.date.clone(), old });
+                    }
+                }
+            }
+            out.push(mid);
+            if mid_end < re {
+                let mut post = run;
+                post.text = chars_slice(&post.text, mid_end - rs, len);
+                out.push(post);
+            }
+        }
+        self.runs = out;
+        self.normalize();
+        changed
+    }
+
+    /// Setzt eine Versionsmarkierung auf den Zeichenbereich `[start, end)`.
+    pub fn apply_revision_range(&mut self, start: usize, end: usize, rev: Revision) {
+        if start >= end {
+            return;
+        }
+        let mut out: Vec<Run> = Vec::with_capacity(self.runs.len() + 2);
+        let mut pos = 0usize;
+        for run in self.runs.drain(..) {
+            let len = run.char_len();
+            let rs = pos;
+            let re = pos + len;
+            pos = re;
+            if len == 0 {
+                out.push(run);
+                continue;
+            }
+            if re <= start || rs >= end {
+                out.push(run);
+                continue;
+            }
+            let mid_start = start.max(rs);
+            let mid_end = end.min(re);
+            if rs < mid_start {
+                let mut pre = run.clone();
+                pre.text = chars_slice(&run.text, 0, mid_start - rs);
+                out.push(pre);
+            }
+            let mut mid = run.clone();
+            mid.text = chars_slice(&run.text, mid_start - rs, mid_end - rs);
+            mid.revision = Some(rev.clone());
+            out.push(mid);
+            if mid_end < re {
+                let mut post = run;
+                post.text = chars_slice(&post.text, mid_end - rs, len);
+                out.push(post);
+            }
+        }
+        self.runs = out;
+        self.normalize();
+    }
 }
 
 pub fn chars_slice(text: &str, start: usize, end: usize) -> String {
     text.chars().skip(start).take(end.saturating_sub(start)).collect()
+}
+
+/// Alte Werte der Eigenschaften, die `patch` an `run` tatsächlich ändert.
+fn old_patch_for(patch: &FormatPatch, run: &Run) -> FormatPatch {
+    let mut old = FormatPatch::default();
+    if let Some(v) = patch.bold {
+        if v != run.bold {
+            old.bold = Some(run.bold);
+        }
+    }
+    if let Some(v) = patch.italic {
+        if v != run.italic {
+            old.italic = Some(run.italic);
+        }
+    }
+    if let Some(v) = patch.underline {
+        if v != run.underline {
+            old.underline = Some(run.underline);
+        }
+    }
+    if let Some(v) = patch.strike {
+        if v != run.strike {
+            old.strike = Some(run.strike);
+        }
+    }
+    if let Some(v) = &patch.color {
+        if v != &run.color {
+            old.color = Some(run.color.clone());
+        }
+    }
+    if let Some(v) = &patch.font {
+        if v != &run.font {
+            old.font = Some(run.font.clone());
+        }
+    }
+    if let Some(v) = patch.size {
+        if v != run.size {
+            old.size = Some(run.size);
+        }
+    }
+    if let Some(v) = &patch.highlight {
+        if v != &run.highlight {
+            old.highlight = Some(run.highlight.clone());
+        }
+    }
+    old
 }
 
 /// Teilt die Runs eines Absatzes am Zeichenoffset `at` in (vorne, hinten).
@@ -574,21 +743,20 @@ pub fn replace_merge_fields(text: &str, r: &Recipient) -> String {
 
 /// Zwei Beispielzeilen für die Empfängerliste beim ersten Öffnen.
 pub fn recipient_samples() -> Vec<Recipient> {
-    let t = crate::i18n::t;
     vec![
         Recipient {
-            name: t("Erika Mustermann"),
-            street: t("Hauptstraße 1"),
-            plz: t("10115"),
-            city: t("Berlin"),
-            salutation: t("Frau"),
+            name: "Erika Mustermann".into(),
+            street: "Hauptstraße 1".into(),
+            plz: "10115".into(),
+            city: "Berlin".into(),
+            salutation: "Frau".into(),
         },
         Recipient {
-            name: t("Max Beispiel"),
-            street: t("Am Anger 7"),
-            plz: t("20095"),
-            city: t("Hamburg"),
-            salutation: t("Herr"),
+            name: "Max Beispiel".into(),
+            street: "Am Anger 7".into(),
+            plz: "20095".into(),
+            city: "Hamburg".into(),
+            salutation: "Herr".into(),
         },
     ]
 }
@@ -640,6 +808,9 @@ pub struct Document {
     /// Kommentare (Randnotizen); Antworten sind eigene Einträge mit `parent`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
+    /// Nächste Kennung für Versionsmarkierungen (Änderungen verfolgen).
+    #[serde(default = "one_u32")]
+    pub rev_next: u32,
 }
 
 /// Eine Fußnote mit stabilem Schlüssel und editierbarem Text.
@@ -669,10 +840,197 @@ pub struct Comment {
     pub parent: Option<u32>,
 }
 
+/// Art einer Versionsmarkierung (Änderungen verfolgen).
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RevKind {
+    #[default]
+    Ins,
+    Del,
+}
+
+/// Eine Versionsmarkierung mit Art, Kennung, Autor und Zeitpunkt.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct Revision {
+    #[serde(default)]
+    pub kind: RevKind,
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+}
+
+/// Änderung der Zeichenformatierung: der Lauf trägt die neue Formatierung,
+/// `old` die alten Werte der geänderten Eigenschaften.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct FormatRev {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    #[serde(default)]
+    pub old: FormatPatch,
+}
+
+/// Alte Absatzformatierung einer Änderung (Ausrichtung, Formatvorlage).
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct ParaFormatPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<Option<String>>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct ParaFormatRev {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    #[serde(default)]
+    pub old: ParaFormatPatch,
+}
+
+/// Versionsmarkierung einer Absatzmarke. `old_paras` hält den Absatzstand vor
+/// der Änderung, damit Ablehnen die Absätze wieder herstellen kann.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct MarkRev {
+    #[serde(default)]
+    pub kind: RevKind,
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub old_paras: Vec<Paragraph>,
+}
+
+fn fmt_pt(v: f32) -> String {
+    if (v - v.round()).abs() < 0.05 {
+        format!("{:.0}", v)
+    } else {
+        format!("{:.1}", v).replace('.', ",")
+    }
+}
+
+/// Beschriftung einer Zeichenformat-Änderung für den Rand (z. B. „fett geändert“).
+pub fn format_rev_labels(run: &Run, default_font: &str, default_size: f32) -> Vec<String> {
+    let Some(fr) = &run.format_rev else { return Vec::new() };
+    let mut out = Vec::new();
+    let old = &fr.old;
+    if let Some(ob) = old.bold {
+        if ob != run.bold {
+            out.push(if run.bold { "fett geändert".to_string() } else { "fett entfernt".to_string() });
+        }
+    }
+    if let Some(oi) = old.italic {
+        if oi != run.italic {
+            out.push(if run.italic { "kursiv geändert".to_string() } else { "kursiv entfernt".to_string() });
+        }
+    }
+    if let Some(ou) = old.underline {
+        if ou != run.underline {
+            out.push(if run.underline { "unterstrichen geändert".to_string() } else { "Unterstreichung entfernt".to_string() });
+        }
+    }
+    if let Some(os) = old.strike {
+        if os != run.strike {
+            out.push(if run.strike { "durchgestrichen geändert".to_string() } else { "Durchstreichung entfernt".to_string() });
+        }
+    }
+    if let Some(oc) = &old.color {
+        if oc != &run.color {
+            let c = run.color.clone().unwrap_or_else(|| DEFAULT_COLOR.to_string());
+            out.push(format!("Schriftfarbe {c}"));
+        }
+    }
+    if let Some(of) = &old.font {
+        if of != &run.font {
+            let f = run.font.clone().unwrap_or_else(|| default_font.to_string());
+            out.push(format!("Schriftart {f}"));
+        }
+    }
+    if let Some(os) = old.size {
+        if os != run.size {
+            let s = run.size.unwrap_or(default_size);
+            out.push(format!("Schriftgröße {}", fmt_pt(s)));
+        }
+    }
+    if let Some(oh) = &old.highlight {
+        if oh != &run.highlight {
+            out.push("Markierung geändert".to_string());
+        }
+    }
+    out
+}
+
+pub fn para_format_labels(p: &Paragraph) -> Vec<String> {
+    let Some(fr) = &p.format_rev else { return Vec::new() };
+    let mut out = Vec::new();
+    if let Some(oa) = fr.old.align {
+        if oa != p.align {
+            let a = match p.align {
+                Align::Left => "linksbündig",
+                Align::Center => "zentriert",
+                Align::Right => "rechtsbündig",
+                Align::Justify => "Blocksatz",
+            };
+            out.push(format!("Ausrichtung {a}"));
+        }
+    }
+    if let Some(os) = &fr.old.style {
+        if os != &p.style {
+            let label = p.style.as_deref().and_then(|id| style_preset(id)).map(|s| s.label.to_string()).unwrap_or_else(|| "Normal".to_string());
+            out.push(format!("Formatvorlage {label}"));
+        }
+    }
+    out
+}
+
+impl Run {
+    /// Lauf mit der alten Formatierung (Anzeigeart „Original“).
+    pub fn with_old_format(&self) -> Run {
+        let mut r = self.clone();
+        if let Some(fr) = r.format_rev.clone() {
+            r.apply(&fr.old);
+        }
+        r.format_rev = None;
+        r
+    }
+}
+
+impl Paragraph {
+    /// Absatz mit alter Formatierung (Anzeigeart „Original“).
+    pub fn with_old_format(&self) -> Paragraph {
+        let mut p = self.clone();
+        if let Some(fr) = p.format_rev.clone() {
+            if let Some(a) = fr.old.align {
+                p.align = a;
+            }
+            if let Some(s) = &fr.old.style {
+                p.style = s.clone();
+            }
+        }
+        p.format_rev = None;
+        p
+    }
+}
+
 fn is_one_u8(v: &u8) -> bool {
     *v == 1
 }
 fn one_u8() -> u8 {
+    1
+}
+fn one_u32() -> u32 {
     1
 }
 
@@ -977,7 +1335,7 @@ impl Default for Document {
         Self {
             format: writer_format_id(),
             version: WRITER_VERSION,
-            title: crate::i18n::t("Dokument1"),
+            title: "Dokument1".to_string(),
             page: PageSetup::a4(),
             font_family: default_font(),
             font_size: default_size(),
@@ -992,6 +1350,7 @@ impl Default for Document {
             export_notes: Vec::new(),
             footnotes: Vec::new(),
             comments: Vec::new(),
+            rev_next: 1,
         }
     }
 }
@@ -1221,6 +1580,88 @@ impl Document {
         }
         if changed {
             self.normalize();
+        }
+        changed
+    }
+
+    /// Wie `apply_format`, zeichnet die Änderung aber als Format-Revision auf.
+    pub fn apply_format_tracked(&mut self, start: usize, end: usize, patch: &FormatPatch, author: &str, date: &str, id: u32) -> bool {
+        let (start, end) = (start.min(end), start.max(end));
+        if start == end || patch.is_empty() {
+            return false;
+        }
+        let rev = FormatRev { id, author: author.to_string(), date: date.to_string(), old: FormatPatch::default() };
+        let mut changed = false;
+        for i in 0..self.paragraphs.len() {
+            let (ps, pe) = self.para_range(i);
+            let ovs = start.max(ps);
+            let ove = end.min(pe);
+            if ovs < ove {
+                changed |= self.paragraphs[i].apply_range_tracked(ovs - ps, ove - ps, patch, &rev);
+            }
+        }
+        if changed {
+            self.normalize();
+        }
+        changed
+    }
+
+    /// Wie `set_alignment`, zeichnet die Änderung aber als Absatzformat-Revision auf.
+    pub fn set_alignment_tracked(&mut self, start: usize, end: usize, align: Align, author: &str, date: &str, id: u32) -> bool {
+        let mut changed = false;
+        for i in self.paragraphs_in_range(start, end) {
+            if self.paragraphs[i].align != align {
+                let old = self.paragraphs[i].align;
+                self.paragraphs[i].align = align;
+                let rev = ParaFormatRev {
+                    id,
+                    author: author.to_string(),
+                    date: date.to_string(),
+                    old: ParaFormatPatch { align: Some(old), style: None },
+                };
+                match self.paragraphs[i].format_rev.as_mut() {
+                    Some(fr) => {
+                        if fr.old.align.is_none() {
+                            fr.old.align = Some(old);
+                        }
+                    }
+                    None => self.paragraphs[i].format_rev = Some(rev),
+                }
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Setzt die Formatvorlage der Absätze im Bereich und zeichnet sie auf.
+    pub fn set_style_tracked(&mut self, start: usize, end: usize, style: Option<String>, author: &str, date: &str, id: u32, collapsed: Option<usize>) -> bool {
+        let mut changed = false;
+        for i in 0..self.paragraphs.len() {
+            let (ps, pe) = self.para_range(i);
+            let touched = match collapsed {
+                Some(pi) => pi == i,
+                None => pe > start && ps < end,
+            };
+            if !touched || self.paragraphs[i].style == style {
+                continue;
+            }
+            let old = self.paragraphs[i].style.clone();
+            self.paragraphs[i].style = style.clone();
+            let rev = ParaFormatRev {
+                id,
+                author: author.to_string(),
+                date: date.to_string(),
+                old: ParaFormatPatch { align: None, style: Some(old.clone()) },
+            };
+            match self.paragraphs[i].format_rev.as_mut() {
+                Some(fr) => {
+                    if fr.old.style.is_none() {
+                        fr.old.style = Some(old);
+                    }
+                }
+                None => self.paragraphs[i].format_rev = Some(rev),
+            }
+            changed = true;
         }
         changed
     }
@@ -1509,14 +1950,17 @@ impl Document {
     }
 
     /// Insert a paragraph break at a flat offset (used by tests and simple edits).
+    /// Die Formatierung der Teile bleibt erhalten; der zweite Absatz erbt die
+    /// Absatz-Eigenschaften, aber keine Versionsmarkierung der Absatzmarke.
     pub fn insert_paragraph_break(&mut self, offset: usize) -> bool {
         let (pi, off) = self.locate(offset.min(self.total_chars()));
-        let p = &mut self.paragraphs[pi];
-        let before = chars_slice(&p.text(), 0, off);
-        let after = chars_slice(&p.text(), off, p.text_len());
-        let style_at = p.runs.iter().find(|r| r.char_len() > 0).cloned();
-        let mut first = Paragraph { runs: vec![Run { text: before, ..style_at.clone().unwrap_or_default() }], align: p.align, list: p.list, indent: p.indent, style: p.style.clone(), ..Default::default() };
-        let mut second = Paragraph { runs: vec![Run { text: after, ..style_at.unwrap_or_default() }], align: p.align, list: p.list, indent: p.indent, style: p.style.clone(), ..Default::default() };
+        let p = self.paragraphs[pi].clone();
+        let (before, after) = split_runs_at(&p.runs, off);
+        let mut first = p.clone();
+        first.runs = before;
+        let mut second = p.clone();
+        second.runs = after;
+        second.mark_rev = None;
         first.normalize();
         second.normalize();
         for t in &mut self.tables {
@@ -2009,13 +2453,13 @@ impl Document {
         let entries = self.toc_entries();
         let mut new_paras: Vec<Paragraph> = Vec::new();
         new_paras.push(Paragraph {
-            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain(&crate::i18n::t("Inhaltsverzeichnis")) }],
+            runs: vec![Run { bold: true, size: Some(14.0), ..Run::plain("Inhaltsverzeichnis") }],
             style: Some(TOC_STYLE.to_string()),
             ..Default::default()
         });
         if entries.is_empty() {
             new_paras.push(Paragraph {
-                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain(&crate::i18n::t("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.")) }],
+                runs: vec![Run { italic: true, color: Some("#595959".to_string()), ..Run::plain("Keine Überschriften gefunden. Wählen Sie für Überschriften die Formatvorlage „Titel“ oder „Überschrift 1“ bis „Überschrift 3“.") }],
                 style: Some(TOC_STYLE.to_string()),
                 ..Default::default()
             });
@@ -2276,6 +2720,231 @@ impl Document {
         true
     }
 
+    /// Nimmt die Versionsmarkierung an, die den Offset `offset` berührt (oder die
+    /// nächste danach). Gilt für Text-, Format- und Absatzmarken-Änderungen.
+    pub fn accept_revision_at(&mut self, offset: usize) -> bool {
+        self.apply_one_revision(offset, true)
+    }
+    /// Lehnt die Versionsmarkierung ab, die den Offset `offset` berührt (oder die
+    /// nächste danach). Gibt true zurück, wenn etwas geändert wurde.
+    pub fn reject_revision_at(&mut self, offset: usize) -> bool {
+        self.apply_one_revision(offset, false)
+    }
+
+    fn change_candidates(&self) -> Vec<(usize, usize, u32)> {
+        let mut out = Vec::new();
+        for (pi, p) in self.paragraphs.iter().enumerate() {
+            let (ps, pe) = self.para_range(pi);
+            if let Some(fr) = &p.format_rev {
+                out.push((ps, pe.max(ps + 1), fr.id));
+            }
+            if let Some(mr) = &p.mark_rev {
+                let at = pe;
+                out.push((at, at + 1, mr.id));
+            }
+            let mut pos = ps;
+            for r in &p.runs {
+                let len = r.char_len();
+                if let Some(rv) = &r.revision {
+                    out.push((pos, pos + len.max(1), rv.id));
+                }
+                if let Some(fr) = &r.format_rev {
+                    out.push((pos, pos + len.max(1), fr.id));
+                }
+                pos += len;
+            }
+        }
+        out.sort_by_key(|c| c.0);
+        out
+    }
+
+    fn apply_one_revision(&mut self, offset: usize, accept: bool) -> bool {
+        let cands = self.change_candidates();
+        let target = cands
+            .iter()
+            .find(|(s, e, _)| *s <= offset && offset < *e)
+            .or_else(|| cands.iter().find(|(s, _, _)| *s >= offset))
+            .or_else(|| cands.first())
+            .map(|(_, _, id)| *id);
+        let Some(id) = target else { return false };
+        let mut changed = false;
+        for p in &mut self.paragraphs {
+            for r in &mut p.runs {
+                if r.revision.as_ref().map(|rv| rv.id == id).unwrap_or(false) {
+                    changed = true;
+                    if r.revision.as_ref().map(|rv| rv.kind == RevKind::Ins).unwrap_or(false) {
+                        if accept {
+                            r.revision = None;
+                        } else {
+                            r.text.clear();
+                        }
+                    } else if accept {
+                        r.text.clear();
+                    } else {
+                        r.revision = None;
+                    }
+                }
+                if r.format_rev.as_ref().map(|fr| fr.id == id).unwrap_or(false) {
+                    changed = true;
+                    if accept {
+                        r.format_rev = None;
+                    } else {
+                        let old = r.format_rev.as_ref().map(|fr| fr.old.clone()).unwrap_or_default();
+                        r.apply(&old);
+                        r.format_rev = None;
+                    }
+                }
+            }
+            if p.format_rev.as_ref().map(|fr| fr.id == id).unwrap_or(false) {
+                changed = true;
+                if accept {
+                    p.format_rev = None;
+                } else {
+                    let old = p.format_rev.as_ref().map(|fr| fr.old.clone()).unwrap_or_default();
+                    if let Some(a) = old.align {
+                        p.align = a;
+                    }
+                    if let Some(s) = &old.style {
+                        p.style = s.clone();
+                    }
+                    p.format_rev = None;
+                }
+            }
+            p.normalize();
+        }
+        if let Some(mi) = self.paragraphs.iter().position(|p| p.mark_rev.as_ref().map(|m| m.id == id).unwrap_or(false)) {
+            changed = true;
+            let mr = self.paragraphs[mi].mark_rev.clone().unwrap_or_default();
+            if accept {
+                self.paragraphs[mi].mark_rev = None;
+            } else {
+                match mr.kind {
+                    RevKind::Ins => {
+                        // Absatzmarke ablehnen: Absätze mit ihrem aktuellen Inhalt
+                        // zusammenführen; spätere Text- und Formatänderungen bleiben
+                        // als eigene Markierungen erhalten.
+                        self.paragraphs[mi].mark_rev = None;
+                        if mi > 0 {
+                            let runs = std::mem::take(&mut self.paragraphs[mi].runs);
+                            self.paragraphs[mi - 1].runs.extend(runs);
+                            self.paragraphs[mi - 1].normalize();
+                            self.paragraphs.remove(mi);
+                        }
+                    }
+                    RevKind::Del => {
+                        if mr.old_paras.is_empty() {
+                            self.paragraphs[mi].mark_rev = None;
+                        } else {
+                            self.paragraphs.splice(mi..=mi, mr.old_paras);
+                        }
+                    }
+                }
+            }
+        }
+        self.normalize();
+        changed
+    }
+
+    pub fn accept_all_revisions(&mut self) {
+        for p in &mut self.paragraphs {
+            p.mark_rev = None;
+            p.format_rev = None;
+            p.runs.retain(|r| r.revision.as_ref().map(|rv| rv.kind != RevKind::Del).unwrap_or(true));
+            for r in &mut p.runs {
+                if r.revision.as_ref().map(|rv| rv.kind == RevKind::Ins).unwrap_or(false) {
+                    r.revision = None;
+                }
+                r.format_rev = None;
+            }
+            p.normalize();
+        }
+        self.normalize();
+    }
+
+    /// Setzt eine Versionsmarkierung auf den flachen Bereich `[start, end)`.
+    pub fn apply_revision(&mut self, start: usize, end: usize, kind: RevKind, author: &str, date: &str, id: u32) {
+        let (start, end) = (start.min(end), start.max(end));
+        if start == end {
+            return;
+        }
+        let total = self.total_chars();
+        let start = start.min(total);
+        let end = end.min(total);
+        if start >= end {
+            return;
+        }
+        let rev = Revision { kind, id, author: author.to_string(), date: date.to_string() };
+        for i in 0..self.paragraphs.len() {
+            let (ps, pe) = self.para_range(i);
+            let ovs = start.max(ps);
+            let ove = end.min(pe);
+            if ovs < ove {
+                self.paragraphs[i].apply_revision_range(ovs - ps, ove - ps, rev.clone());
+            }
+        }
+        self.normalize();
+    }
+
+    /// Lehnt alle Versionsmarkierungen ab: eingefügter Text verschwindet,
+    /// gelöschter Text bleibt, Formatierungen und Absätze werden zurückgesetzt.
+    pub fn reject_all_revisions(&mut self) {
+        let mut work: std::collections::VecDeque<Paragraph> = self.paragraphs.drain(..).collect();
+        let mut out: Vec<Paragraph> = Vec::with_capacity(work.len());
+        while let Some(mut p) = work.pop_front() {
+            let mut merge_after = false;
+            if let Some(mr) = p.mark_rev.take() {
+                match mr.kind {
+                    RevKind::Ins => {
+                        // Absatzmarke ablehnen: aktuellen Absatz verarbeiten und
+                        // danach mit dem vorigen zusammenführen (kein alter Schnappschuss).
+                        merge_after = true;
+                    }
+                    RevKind::Del => {
+                        if mr.old_paras.is_empty() {
+                            work.push_front(p);
+                        } else {
+                            for q in mr.old_paras.into_iter().rev() {
+                                work.push_front(q);
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+            p.runs.retain(|r| r.revision.as_ref().map(|rv| rv.kind != RevKind::Ins).unwrap_or(true));
+            for r in &mut p.runs {
+                if r.revision.as_ref().map(|rv| rv.kind == RevKind::Del).unwrap_or(false) {
+                    r.revision = None;
+                }
+                if let Some(fr) = r.format_rev.as_ref() {
+                    let oldp = fr.old.clone();
+                    r.apply(&oldp);
+                    r.format_rev = None;
+                }
+            }
+            if let Some(fr) = p.format_rev.as_ref() {
+                if let Some(a) = fr.old.align {
+                    p.align = a;
+                }
+                if let Some(s) = &fr.old.style {
+                    p.style = s.clone();
+                }
+                p.format_rev = None;
+            }
+            p.normalize();
+            if merge_after {
+                if let Some(prev) = out.last_mut() {
+                    prev.runs.extend(std::mem::take(&mut p.runs));
+                    prev.normalize();
+                    continue;
+                }
+            }
+            out.push(p);
+        }
+        self.paragraphs = out;
+        self.normalize();
+    }
+
     /// Seriendruck: liefert eine Kopie des Dokuments, in der die Platzhalter
     /// «Anrede», «Name», «Straße», «PLZ» und «Ort» durch die Werte des Empfängers
     /// ersetzt sind (Absätze, Tabellenzellen, Kopf- und Fußzeile). Leere Felder
@@ -2326,26 +2995,6 @@ impl Document {
             doc.paragraphs.push(Paragraph::new());
         }
         doc.normalize();
-        for p in &mut doc.paragraphs {
-            crate::safety::clean_color(&mut p.border);
-            for r in &mut p.runs {
-                crate::safety::clean_color(&mut r.color);
-                crate::safety::clean_color(&mut r.highlight);
-                crate::safety::clean_image(&mut r.image);
-            }
-        }
-        for tb in &mut doc.textboxes {
-            crate::safety::clean_color(&mut tb.border);
-            crate::safety::clean_color(&mut tb.fill);
-        }
-        for sh in &mut doc.shapes {
-            if !sh.fill.trim().is_empty() {
-                crate::safety::clean_color_or(&mut sh.fill, "");
-            }
-            if !sh.line.trim().is_empty() {
-                crate::safety::clean_color_or(&mut sh.line, "#2b579a");
-            }
-        }
         Ok(doc)
     }
 }
@@ -3087,5 +3736,140 @@ mod ext_tests {
         assert_eq!(back.comment_number(c2), Some(2));
         assert!(back.remove_comment(c3));
         assert!(!back.remove_comment(999));
+    }
+
+    #[test]
+    fn revisions_insert_delete_accept_reject_all() {
+        let mut doc = Document::with_text("T", &["Hallo Welt"]);
+        // Einfügung " schöne" nach "Hallo" (Offset 5).
+        doc.replace_range(5, 5, " schöne");
+        doc.apply_revision(5, 12, RevKind::Ins, "Anna", "2026-12-26T09:00:00Z", 1);
+        // Löschung "Welt" (jetzt Offset 13..17).
+        doc.replace_range(13, 17, "");
+        doc.apply_revision(13, 13, RevKind::Del, "Anna", "2026-12-26T09:00:01Z", 2);
+        // Gelöschten Text wieder einfügen und markieren.
+        doc.replace_range(13, 13, "Welt");
+        doc.apply_revision(13, 17, RevKind::Del, "Anna", "2026-12-26T09:00:01Z", 2);
+        assert_eq!(doc.flat_text(), "Hallo schöne Welt");
+        assert!(doc.paragraphs[0].runs.iter().any(|r| r.revision.as_ref().map(|v| v.kind) == Some(RevKind::Ins)));
+        assert!(doc.paragraphs[0].runs.iter().any(|r| r.revision.as_ref().map(|v| v.kind) == Some(RevKind::Del)));
+        let mut acc = doc.clone();
+        acc.accept_all_revisions();
+        assert_eq!(acc.flat_text(), "Hallo schöne " .to_string() + "");
+        let mut rej = doc.clone();
+        rej.reject_all_revisions();
+        assert_eq!(rej.flat_text(), "Hallo Welt");
+    }
+
+    #[test]
+    fn revisions_accept_and_reject_one_by_one() {
+        let mut doc = Document::with_text("T", &["Eins Zwei"]);
+        doc.replace_range(4, 4, "X");
+        doc.apply_revision(4, 5, RevKind::Ins, "Bert", "2026-12-26T09:10:00Z", 1);
+        doc.apply_revision(6, 10, RevKind::Del, "Bert", "2026-12-26T09:10:01Z", 2);
+        assert_eq!(doc.flat_text(), "EinsX Zwei");
+        let mut acc = doc.clone();
+        assert!(acc.accept_revision_at(4));
+        assert_eq!(acc.flat_text(), "EinsX Zwei");
+        assert!(acc.accept_revision_at(6));
+        assert_eq!(acc.flat_text(), "EinsX ".to_string() + "");
+        let mut rej = doc.clone();
+        assert!(rej.reject_revision_at(6));
+        assert_eq!(rej.flat_text(), "EinsX Zwei");
+        assert!(rej.reject_revision_at(4));
+        assert_eq!(rej.flat_text(), "Eins Zwei");
+        // Idempotenz / keine Markierung mehr.
+        assert!(!acc.accept_revision_at(0));
+    }
+
+    #[test]
+    fn revisions_format_change_accept_reject_single_and_all() {
+        let mut doc = Document::with_text("T", &["Hallo Welt"]);
+        assert!(doc.apply_format_tracked(0, 5, &FormatPatch { bold: Some(true), size: Some(Some(14.5)), color: Some(Some("#c00000".into())), ..Default::default() }, "Anna", "2026-12-26T10:00:00Z", 1));
+        let run = &doc.paragraphs[0].runs[0];
+        assert!(run.bold);
+        assert_eq!(run.size, Some(14.5));
+        assert_eq!(run.color.as_deref(), Some("#c00000"));
+        let fr = run.format_rev.as_ref().expect("Format-Revision fehlt");
+        assert_eq!(fr.id, 1);
+        assert_eq!(fr.old.bold, Some(false));
+        assert_eq!(fr.old.size, Some(None));
+        let labels = format_rev_labels(run, &doc.font_family, doc.font_size);
+        assert!(labels.iter().any(|l| l == "fett geändert"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Schriftgröße 14,5"), "{labels:?}");
+        let mut acc = doc.clone();
+        acc.accept_all_revisions();
+        assert!(acc.paragraphs[0].runs[0].bold);
+        assert!(acc.paragraphs[0].runs.iter().all(|r| r.format_rev.is_none()));
+        let mut rej = doc.clone();
+        rej.reject_all_revisions();
+        assert!(!rej.paragraphs[0].runs[0].bold);
+        assert_eq!(rej.paragraphs[0].runs[0].size, None);
+        assert!(rej.paragraphs[0].runs.iter().all(|r| r.format_rev.is_none()));
+        let mut one = doc.clone();
+        assert!(one.reject_revision_at(0));
+        assert!(!one.paragraphs[0].runs[0].bold);
+        let mut one2 = doc.clone();
+        assert!(one2.accept_revision_at(0));
+        assert!(one2.paragraphs[0].runs[0].bold);
+        assert!(one2.paragraphs[0].runs.iter().all(|r| r.format_rev.is_none()));
+    }
+
+    #[test]
+    fn revisions_paragraph_format_alignment_style_and_marks() {
+        // Absatzformat (Ausrichtung und Formatvorlage) einzeln und alle.
+        let mut doc = Document::with_text("T", &["Titeltext"]);
+        assert!(doc.set_alignment_tracked(0, 8, Align::Center, "Bert", "2026-12-26T10:01:00Z", 1));
+        assert!(doc.set_style_tracked(0, 8, Some("h1".to_string()), "Bert", "2026-12-26T10:01:01Z", 1, None));
+        assert_eq!(doc.paragraphs[0].align, Align::Center);
+        assert_eq!(doc.paragraphs[0].style.as_deref(), Some("h1"));
+        let labels = para_format_labels(&doc.paragraphs[0]);
+        assert!(labels.iter().any(|l| l == "Ausrichtung zentriert"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Formatvorlage Überschrift 1"), "{labels:?}");
+        let mut rej = doc.clone();
+        rej.reject_all_revisions();
+        assert_eq!(rej.paragraphs[0].align, Align::Left);
+        assert_eq!(rej.paragraphs[0].style, None);
+        let mut acc = doc.clone();
+        acc.accept_all_revisions();
+        assert_eq!(acc.paragraphs[0].align, Align::Center);
+        assert_eq!(acc.paragraphs[0].style.as_deref(), Some("h1"));
+
+        // Enter: Absatzmarke eingefügt, ablehnen führt die Absätze wieder zusammen.
+        let mut enter = Document::with_text("T", &["Eins Zwei"]);
+        let old_p = enter.paragraphs[0].clone();
+        assert!(enter.insert_paragraph_break(4));
+        enter.paragraphs[1].mark_rev = Some(MarkRev { kind: RevKind::Ins, id: 7, author: "Bert".into(), date: "2026-12-26T10:02:00Z".into(), old_paras: vec![old_p] });
+        assert_eq!(enter.paragraphs.len(), 2);
+        assert_eq!(enter.flat_text(), "Eins\n Zwei");
+        let mut enter_rej = enter.clone();
+        assert!(enter_rej.reject_revision_at(6));
+        assert_eq!(enter_rej.paragraphs.len(), 1);
+        assert_eq!(enter_rej.flat_text(), "Eins Zwei");
+        assert!(enter_rej.paragraphs[0].mark_rev.is_none());
+        let mut enter_acc = enter.clone();
+        assert!(enter_acc.accept_revision_at(6));
+        assert_eq!(enter_acc.paragraphs.len(), 2);
+        assert!(enter_acc.paragraphs.iter().all(|p| p.mark_rev.is_none()));
+
+        // Absatz löschen: Absatzmarke gelöscht, ablehnen stellt beide Absätze her.
+        let mut del = Document::with_text("T", &["Eins ", "Zwei"]);
+        let first = del.paragraphs[0].clone();
+        let second = del.paragraphs[1].clone();
+        let mut merged = first.clone();
+        merged.runs.extend(second.runs.clone());
+        merged.mark_rev = Some(MarkRev { kind: RevKind::Del, id: 8, author: "Bert".into(), date: "2026-12-26T10:03:00Z".into(), old_paras: vec![first, second] });
+        merged.normalize();
+        del.paragraphs = vec![merged];
+        assert_eq!(del.flat_text(), "Eins Zwei");
+        let mut del_rej = del.clone();
+        assert!(del_rej.reject_revision_at(0));
+        assert_eq!(del_rej.paragraphs.len(), 2);
+        assert_eq!(del_rej.flat_text(), "Eins \nZwei");
+        let mut del_acc = del.clone();
+        assert!(del_acc.accept_revision_at(0));
+        assert_eq!(del_acc.paragraphs.len(), 1);
+        assert_eq!(del_acc.flat_text(), "Eins Zwei");
+        assert!(del_acc.paragraphs[0].mark_rev.is_none());
     }
 }

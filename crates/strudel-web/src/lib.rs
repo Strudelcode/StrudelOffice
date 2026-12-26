@@ -3,8 +3,8 @@
 
 mod calc_ui;
 mod dom;
-mod i18n;
 mod icons;
+mod i18n;
 mod print_ui;
 mod slides_ui;
 mod writer_ui;
@@ -47,16 +47,6 @@ pub struct App {
     pub calc: calc_ui::CalcState,
     pub slides: slides_ui::SlidesState,
     pub modal: Option<Modal>,
-    /// Active interface language.
-    pub lang: i18n::Language,
-    /// First launch: ask for the language before anything else.
-    pub first_run: bool,
-    /// Language selected in the first-launch chooser (not yet saved).
-    pub chooser: Option<i18n::Language>,
-    /// Language detected from the browser, marked in the chooser.
-    pub chooser_auto: Option<i18n::Language>,
-    /// Settings dialog open (language section).
-    pub settings_open: bool,
 }
 
 thread_local! {
@@ -87,6 +77,10 @@ pub fn start() -> Result<(), JsValue> {
     let app = App::new();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     install_listeners();
+    // Diagnosefunktion für die P10-Messung (alle Formeln einmal durchrechnen).
+    let bench_cb = wasm_bindgen::closure::Closure::wrap(Box::new(|| calc_ui::bench_recalc_all()) as Box<dyn FnMut() -> JsValue>);
+    let _ = js_sys::Reflect::set(&JsValue::from(dom::win()), &JsValue::from_str("__strudelCalcRecalcAll"), bench_cb.as_ref().unchecked_ref());
+    bench_cb.forget();
     with_app(|app| app.render());
     let _ = t0;
     // Milliseconds from the start of page navigation until the first screen
@@ -100,26 +94,7 @@ pub fn start() -> Result<(), JsValue> {
 
 impl App {
     fn new() -> Self {
-        let (lang, first_run, detected) = i18n::boot();
-        Self {
-            view: View::Home,
-            writer: writer_ui::WriterState::load(),
-            calc: calc_ui::CalcState::load(),
-            slides: slides_ui::SlidesState::load(),
-            modal: None,
-            lang,
-            first_run,
-            chooser: if first_run { Some(lang) } else { None },
-            chooser_auto: detected,
-            settings_open: false,
-        }
-    }
-
-    /// Switch the interface language, remember it and redraw the view.
-    pub fn set_language(&mut self, lang: i18n::Language) {
-        self.lang = lang;
-        i18n::activate(lang);
-        self.render();
+        Self { view: View::Home, writer: writer_ui::WriterState::load(), calc: calc_ui::CalcState::load(), slides: slides_ui::SlidesState::load(), modal: None }
     }
 
     pub fn render(&mut self) {
@@ -134,7 +109,7 @@ impl App {
 
     fn render_home(&mut self) {
         dom::root().set_class_name("view-home");
-        dom::set_root_html(&home_html());
+        dom::root().set_inner_html(&home_html());
         home_perf();
     }
 
@@ -151,7 +126,6 @@ impl App {
         }
         self.flush_drafts();
         self.modal = None;
-        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -163,9 +137,15 @@ impl App {
     }
 
     fn open_view(&mut self, view: View) {
+        self.prepare_view(view);
+        self.render();
+    }
+
+    /// Ansicht und Dialogzustände umstellen, ohne schon zu zeichnen. Beim
+    /// Öffnen einer Datei zeichnet danach direkt der Importvorgang.
+    fn prepare_view(&mut self, view: View) {
         self.flush_drafts();
         self.modal = None;
-        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -173,7 +153,6 @@ impl App {
         self.slides.master_open = false;
         self.slides.master_live = false;
         self.view = view;
-        self.render();
     }
 
     fn confirm_modal(&mut self) {
@@ -218,61 +197,6 @@ impl App {
     }
 
     pub fn dispatch(&mut self, action: &str) {
-        // Language controls work from every view and dialog.
-        if let Some(code) = action.strip_prefix("lang:set:") {
-            if let Some(lang) = i18n::Language::from_tag(code) {
-                self.set_language(lang);
-            }
-            return;
-        }
-        if let Some(code) = action.strip_prefix("lang:choose:") {
-            if self.first_run {
-                if let Some(lang) = i18n::Language::from_tag(code) {
-                    self.chooser = Some(lang);
-                    render_modal(self);
-                }
-            }
-            return;
-        }
-        match action {
-            "lang:menu" => {
-                toggle_lang_menu();
-                return;
-            }
-            "lang:confirm" => {
-                if self.first_run {
-                    let lang = self.chooser.unwrap_or(self.lang);
-                    self.lang = lang;
-                    self.first_run = false;
-                    self.chooser = None;
-                    i18n::activate(lang);
-                    // Sample documents were seeded during boot, before the chosen
-                    // language was known. Load them again so untouched samples
-                    // (and sample recipients) are created in the chosen language;
-                    // existing drafts are loaded unchanged.
-                    self.writer = writer_ui::WriterState::load();
-                    self.calc = calc_ui::CalcState::load();
-                    self.slides = slides_ui::SlidesState::load();
-                    self.render();
-                }
-                return;
-            }
-            "settings:open" => {
-                self.modal = None;
-                self.settings_open = true;
-                render_modal(self);
-                return;
-            }
-            "settings:close" => {
-                self.settings_open = false;
-                render_modal(self);
-                return;
-            }
-            _ => {}
-        }
-        if self.first_run {
-            return;
-        }
         match action {
             "modal:noop" | "" => return,
             "ribbon:more" => {
@@ -402,6 +326,7 @@ impl App {
     /// Rust. The program is chosen from the content, so opening works from
     /// the start screen and from any of the three programs.
     fn on_file_bytes(&mut self, name: &str, bytes: &[u8]) {
+        let t_bytes = dom::now_ms();
         let first = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0xEF | 0xBB | 0xBF));
         if let (Some(i), Ok(text)) = (first, std::str::from_utf8(bytes)) {
             if bytes[i] == b'{' {
@@ -409,7 +334,10 @@ impl App {
                 return;
             }
         }
-        match strudel_core::import_office(bytes, name) {
+        let t_imp = dom::now_ms();
+        let imported_res = strudel_core::import_office(bytes, name);
+        let _ = js_sys::Reflect::set(&JsValue::from(dom::win()), &JsValue::from_str("__strudelImportMs"), &JsValue::from_f64(dom::now_ms() - t_imp));
+        match imported_res {
             Ok(imported) => {
                 let target = match imported.kind() {
                     strudel_core::FileKind::Writer => View::Writer,
@@ -417,13 +345,24 @@ impl App {
                     strudel_core::FileKind::Slides => View::Slides,
                 };
                 if self.view != target {
-                    self.open_view(target);
+                    self.prepare_view(target);
                 }
                 let mut note = imported.note().to_string();
-                let hints: Vec<String> = match imported.kind() {
-                    strudel_core::FileKind::Writer => strudel_core::docx::import_hints(bytes),
-                    strudel_core::FileKind::Calc => strudel_core::xlsx::import_hints(bytes),
-                    strudel_core::FileKind::Slides => strudel_core::pptx::import_hints(bytes),
+                let hints: Vec<String> = match &imported {
+                    strudel_core::Imported::Writer(_) => strudel_core::docx::import_hints(bytes),
+                    strudel_core::Imported::Calc(wb) => {
+                        // Die Hinweise stehen schon im importierten Workbook; kein zweiter Import.
+                        let mut out: Vec<String> = Vec::new();
+                        for sh in &wb.sheets {
+                            for n in &sh.unsupported {
+                                if !out.contains(n) {
+                                    out.push(n.clone());
+                                }
+                            }
+                        }
+                        out
+                    }
+                    strudel_core::Imported::Slides(_) => strudel_core::pptx::import_hints(bytes),
                 };
                 if !hints.is_empty() {
                     note.push_str(" Nicht übernommen: ");
@@ -436,6 +375,9 @@ impl App {
                     strudel_core::Imported::Calc(wb) => calc_ui::on_imported(self, name, wb, note),
                     strudel_core::Imported::Slides(pres) => slides_ui::on_imported(self, name, pres, note),
                 }
+                let winv0 = JsValue::from(dom::win());
+                let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelOnBytesMs"), &JsValue::from_f64(dom::now_ms() - t_bytes));
+                let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelReadyAt"), &JsValue::from_f64(dom::now_ms()));
             }
             Err(reason) => {
                 error_modal(
@@ -458,7 +400,7 @@ impl App {
                 };
                 let switched = self.view != target;
                 if switched {
-                    self.open_view(target);
+                    self.prepare_view(target);
                 }
                 match kind {
                     strudel_core::FileKind::Writer => writer_ui::on_file_loaded(self, name, content),
@@ -498,7 +440,7 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
     let title_html = if title.is_empty() {
         String::new()
     } else {
-        format!("<div class=\"tb-title\" data-action=\"app:rename\" data-i18n=\"off\" title=\"Klicken, um den Namen zu ändern\">{}</div>", dom::esc(title))
+        format!("<div class=\"tb-title\" data-action=\"app:rename\" title=\"Klicken, um den Namen zu ändern\">{}</div>", dom::esc(title))
     };
     let saved_html = if saved.is_empty() {
         String::new()
@@ -523,31 +465,6 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
             print = icons::icon("print"),
         )
     };
-    let cur = i18n::current();
-    let mut lang_items = String::new();
-    for lang in i18n::Language::ALL {
-        let active = lang == cur;
-        lang_items.push_str(&format!(
-            "<button class=\"lang-item{}\" data-action=\"lang:set:{}\" role=\"menuitemradio\" aria-checked=\"{}\"><span class=\"lang-check\">{}</span><span class=\"lang-native\">{}</span><span class=\"lang-code\">{}</span></button>",
-            if active { " active" } else { "" },
-            lang.code(),
-            if active { "true" } else { "false" },
-            if active { icons::icon("check") } else { "" },
-            lang.native_name(),
-            lang.abbr(),
-        ));
-    }
-    let lang_html = format!(
-        r##"<div class="tb-lang">
-    <button class="tb-langbtn keep-focus" data-action="lang:menu" title="Sprache: {} – Sprache wechseln" aria-label="Sprache wechseln (aktuell: {})" aria-haspopup="true" aria-expanded="false">{globe}<span class="tb-lang-code">{}</span></button>
-    <div class="lang-menu" id="lang-menu" role="menu" aria-label="Sprache" hidden>{items}</div>
-  </div>"##,
-        cur.native_name(),
-        cur.abbr(),
-        cur.abbr(),
-        globe = icons::icon("globe"),
-        items = lang_items,
-    );
     format!(
         r##"<header class="titlebar tb-{kind}">
   {launcher}
@@ -557,7 +474,6 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
   {saved_html}
   {quick_html}
   <div class="tb-spacer"></div>
-  {lang_html}
   <div class="tb-winbtns" role="group" aria-label="Fensterknöpfe (Attrappe)">
     <button class="tb-winbtn" data-action="win:min" title="Minimieren (Attrappe – Ihr Browser verwaltet das Fenster)" aria-label="Minimieren (Attrappe)"><span class="tb-wglyph min"></span></button>
     <button class="tb-winbtn" data-action="win:max" title="Maximieren (Attrappe – Ihr Browser verwaltet das Fenster)" aria-label="Maximieren (Attrappe)"><span class="tb-wglyph max"></span></button>
@@ -569,7 +485,6 @@ pub fn topbar_html(app_name: &str, title: &str, saved: &str, kind: &str) -> Stri
         title_html = title_html,
         saved_html = saved_html,
         quick_html = quick_html,
-        lang_html = lang_html,
         kind = kind,
     )
 }
@@ -603,12 +518,11 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
     <div class="bs-item" data-action="{kind}:save-as">{download}<span>Speichern unter</span></div>
     <div class="bs-item" data-action="file:print">{print}<span>Drucken</span></div>
     <div class="bs-item" data-action="file:pdf">{pdf}<span>Exportieren</span></div>
-    <div class="bs-item" data-action="settings:open">{gear}<span>Einstellungen</span></div>
     <div class="bs-item" data-action="nav:home">{close}<span>Schließen</span></div>
   </nav>
   <section class="bs-main">
     <div class="bs-kind">{kind_label}</div>
-    <h1 class="bs-h1" data-i18n="off">{title}</h1>
+    <h1 class="bs-h1">{title}</h1>
     <p class="bs-sub">{info}</p>
     <div class="bs-actions">
       <button class="bs-action" data-action="{kind}:new"><span class="bs-ic">{new}</span><span><b>Neu</b><small>Leer beginnen – der bisherige Inhalt wird ersetzt</small></span></button>
@@ -617,7 +531,6 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
       <button class="bs-action" data-action="{kind}:save-as"><span class="bs-ic">{download}</span><span><b>Speichern unter</b><small>{save_as_small}</small></span></button>
       <button class="bs-action" data-action="file:print"><span class="bs-ic">{print}</span><span><b>Drucken</b><small>Seitenvorschau öffnen und drucken (Strg+P)</small></span></button>
       <button class="bs-action" data-action="file:pdf"><span class="bs-ic">{pdf}</span><span><b>Exportieren</b><small>Als PDF speichern – über den Druckdialog</small></span></button>
-      <button class="bs-action" data-action="settings:open"><span class="bs-ic">{gear}</span><span><b>Einstellungen</b><small>Sprache der Oberfläche wählen</small></span></button>
       <button class="bs-action" data-action="nav:home"><span class="bs-ic">{close}</span><span><b>Schließen</b><small>Zurück zur Startseite von StrudelOffice</small></span></button>
     </div>
     <p class="bs-note">Automatische Speicherung: Jede Änderung liegt zusätzlich im lokalen Speicher Ihres Browsers. Beim nächsten Öffnen machen Sie genau dort weiter.</p>
@@ -632,7 +545,6 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
         download = icons::icon("download"),
         print = icons::icon("print"),
         pdf = icons::icon("pdf"),
-        gear = icons::icon("settings"),
         close = icons::icon("close"),
         kind = kind,
         save_small = save_small,
@@ -684,128 +596,24 @@ pub fn open_file_dialog(app: &mut App) {
     });
 }
 
-/// First-launch chooser: shown until the user picks a language. The texts are
-/// rendered in the highlighted language so the choice is visible at once.
-fn chooser_html(selected: i18n::Language, detected: Option<i18n::Language>) -> String {
-    let tr = |text: &str| i18n::tr_in(selected, text);
-    let mut options = String::new();
-    for lang in i18n::Language::ALL {
-        let active = lang == selected;
-        let badge = if Some(lang) == detected {
-            format!("<span class=\"lang-badge\">{}</span>", tr("Vom Browser erkannt"))
-        } else {
-            String::new()
-        };
-        let check = if active { icons::icon("check") } else { "" };
-        options.push_str(&format!(
-            "<button class=\"lang-opt{}\" data-action=\"lang:choose:{}\" aria-pressed=\"{}\"><span class=\"lang-opt-mark\">{}</span><span class=\"lang-opt-text\"><span class=\"lang-opt-name\">{}</span><span class=\"lang-opt-code\">{}</span></span>{}</button>",
-            if active { " active" } else { "" },
-            lang.code(),
-            if active { "true" } else { "false" },
-            check,
-            lang.native_name(),
-            lang.abbr(),
-            badge,
-        ));
-    }
-    format!(
-        r##"<div class="lang-chooser-backdrop">
-  <div class="lang-chooser" id="lang-chooser" role="dialog" aria-modal="true" aria-labelledby="lang-chooser-title">
-    <div class="lang-chooser-brand"><img src="assets/logo.svg" alt=""><span>Strudel<b>Office</b></span></div>
-    <h2 id="lang-chooser-title">{title}</h2>
-    <p class="lang-chooser-text">{text}</p>
-    <div class="lang-opts" role="group" aria-label="{label}">{options}</div>
-    <div class="lang-chooser-actions"><button class="btn primary" data-action="lang:confirm">{confirm}</button></div>
-  </div>
-</div>"##,
-        title = dom::esc(&tr("Sprache wählen")),
-        text = dom::esc(&tr("Wählen Sie die Sprache für StrudelOffice. Sie können sie später jederzeit in den Einstellungen ändern.")),
-        label = dom::esc(&tr("Sprache")),
-        options = options,
-        confirm = dom::esc(&tr("Weiter")),
-    )
-}
-
-/// Settings dialog (language section). Rendered in German and localized by
-/// `dom::set_html`, like every other dialog.
-fn settings_html() -> String {
-    let cur = i18n::current();
-    let mut choices = String::new();
-    for lang in i18n::Language::ALL {
-        let active = lang == cur;
-        choices.push_str(&format!(
-            "<button class=\"lang-choice{}\" data-action=\"lang:set:{}\" role=\"radio\" aria-checked=\"{}\"><span class=\"lang-choice-radio\" aria-hidden=\"true\">{}</span><span class=\"lang-choice-name\">{}</span><span class=\"lang-choice-code\">{}</span></button>",
-            if active { " active" } else { "" },
-            lang.code(),
-            if active { "true" } else { "false" },
-            if active { icons::icon("check") } else { "" },
-            lang.native_name(),
-            lang.abbr(),
-        ));
-    }
-    format!(
-        r##"<div class="modal-backdrop" data-action="settings:close">
-  <div class="modal settings-dialog" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-action="modal:noop">
-    <h3 id="settings-title">Einstellungen</h3>
-    <div class="settings-section">
-      <div class="settings-label">Sprache</div>
-      <p class="settings-hint">Wählen Sie die Sprache der Oberfläche. Die Änderung gilt sofort und wird auf diesem Gerät gespeichert.</p>
-      <div class="lang-choices" role="radiogroup" aria-label="Sprache">{choices}</div>
-    </div>
-    <div class="modal-actions"><button class="btn primary" data-action="settings:close">Fertig</button></div>
-  </div>
-</div>"##,
-        choices = choices,
-    )
-}
-
-fn toggle_lang_menu() {
-    let Some(menu) = dom::el_by_id::<HtmlElement>("lang-menu") else { return };
-    let open = menu.has_attribute("hidden");
-    if open {
-        let _ = menu.remove_attribute("hidden");
-    } else {
-        let _ = menu.set_attribute("hidden", "");
-    }
-    if let Some(btn) = dom::qs(".tb-langbtn") {
-        let _ = btn.set_attribute("aria-expanded", if open { "true" } else { "false" });
-    }
-}
-
-fn hide_lang_menu() {
-    if let Some(menu) = dom::el_by_id::<HtmlElement>("lang-menu") {
-        if !menu.has_attribute("hidden") {
-            let _ = menu.set_attribute("hidden", "");
-        }
-    }
-    if let Some(btn) = dom::qs(".tb-langbtn") {
-        let _ = btn.set_attribute("aria-expanded", "false");
-    }
-}
-
 fn render_modal(app: &App) {
-    // First launch: language chooser takes precedence over everything else.
-    if app.first_run {
-        if let Some(root) = dom::el_by_id::<HtmlElement>("modal-root") {
-            root.set_inner_html(&chooser_html(app.chooser.unwrap_or(app.lang), app.chooser_auto));
-        }
-        return;
-    }
-    // Settings dialog: language is chosen here at any time.
-    if app.settings_open && app.modal.is_none() {
-        dom::set_html("modal-root", &settings_html());
-        return;
-    }
     // Die Dialoge „Bedingte Formatierung“ und „Text in Spalten“ (Calc) leben
     // ebenfalls in #modal-root und müssen ein vollständiges Neuzeichnen überstehen.
-    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open) {
+    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open || app.calc.dv_open) {
         if app.calc.cf_open {
             crate::calc_ui::render_cf_ui(app);
+        } else if app.calc.dv_open {
+            crate::calc_ui::render_dv_ui(app);
         } else if app.calc.pivot_open {
             crate::calc_ui::render_pivot_ui(app);
         } else {
             crate::calc_ui::render_tc_ui(app);
         }
+        return;
+    }
+    // Rechtschreibfenster (Writer, Register „Überprüfen“) lebt ebenfalls in #modal-root.
+    if app.modal.is_none() && app.view == View::Writer && app.writer.spell_open {
+        crate::writer_ui::render_spell_ui(app);
         return;
     }
     // Dialoge „Empfängerliste“ und „Platzhalter einfügen“ (Writer, Register „Sendungen“) leben ebenfalls in #modal-root.
@@ -906,7 +714,7 @@ fn draft_info(kind: &str) -> Option<(String, String)> {
 fn app_card(kind: &str, name: &str, tag: &str, desc: &str, icon_svg: &str, preview: &str) -> String {
     let draft_html = match draft_info(kind) {
         Some((title, detail)) => format!(
-            "<div class=\"ac-draft\"><span class=\"ac-draft-dot\"></span><span class=\"ac-draft-text\"><b data-i18n=\"off\">{}</b> · {}</span></div>",
+            "<div class=\"ac-draft\"><span class=\"ac-draft-dot\"></span><span class=\"ac-draft-text\"><b>{}</b> · {}</span></div>",
             dom::esc(&title),
             dom::esc(&detail)
         ),
@@ -1003,7 +811,6 @@ fn home_html() -> String {
   <header class="home-header">
     <div class="home-brand"><img src="assets/logo.svg" alt="StrudelOffice Logo"><span class="home-wordmark">Strudel<b>Office</b></span></div>
     <div class="home-badge">Rust · WebAssembly · Version {version}</div>
-    <button class="home-settings" data-action="settings:open" title="Einstellungen öffnen: Sprache und mehr">{gear}<span>Einstellungen</span></button>
   </header>
   <main class="home-main">
     <section class="home-hero">
@@ -1038,7 +845,6 @@ fn home_html() -> String {
         ic_save = icons::icon("save"),
         ic_grid = icons::icon("grid"),
         ic_logo = icons::icon("page"),
-        gear = icons::icon("settings"),
     )
 }
 
@@ -1100,9 +906,8 @@ fn home_perf() {
             let used = js_get(&mem, "usedJSHeapSize").as_f64().unwrap_or(0.0);
             let limit = js_get(&mem, "jsHeapSizeLimit").as_f64().unwrap_or(0.0);
             if used > 0.0 {
-                let of_word = crate::i18n::tr("von");
                 heap_line = format!(
-                    "<div class=\"perf-row\"><span>JS-Speicher (Heap)</span><b>{} {of_word} {}</b></div>",
+                    "<div class=\"perf-row\"><span>JS-Speicher (Heap)</span><b>{} von {}</b></div>",
                     dom::format_bytes(used),
                     dom::format_bytes(limit)
                 );
@@ -1198,6 +1003,27 @@ fn panel_groups(panel: &Element) -> Vec<Element> {
 /// Adapt the ribbon to the window width. Step by step: icon-only buttons
 /// (fit-1), fewer selects and hints (fit-2), tight spacing (fit-3). When the
 /// panel still does not fit, the right-most groups move into the "…" menu.
+/// Schnelle Näherung für das Menüband anhand der Fensterbreite, damit es beim
+/// Öffnen großer Dateien sofort passt. Die genaue Messung folgt kurz danach.
+pub fn apply_quick_fit() {
+    let Some(ribbon) = dom::qs(".ribbon") else { return };
+    let w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0);
+    let cl = ribbon.class_list();
+    for c in ["fit-1", "fit-2", "fit-3", "fit-overflow"] {
+        let _ = cl.remove_1(c);
+    }
+    if w < 1500.0 {
+        let _ = cl.add_1("fit-1");
+    }
+    if w < 900.0 {
+        let _ = cl.add_1("fit-2");
+    }
+    if w < 620.0 {
+        let _ = cl.add_1("fit-3");
+        let _ = cl.add_1("fit-overflow");
+    }
+}
+
 pub fn fit_ribbon() {
     let Some(ribbon) = dom::qs(".ribbon") else { return };
     hide_ribbon_more();
@@ -1260,7 +1086,6 @@ pub fn fit_ribbon() {
     holder.set_inner_html(
         "<div class=\"rgroup-body\"><button class=\"rbtn keep-focus\" data-action=\"ribbon:more\" title=\"Weitere Gruppen anzeigen\"><span class=\"glyph more-ic\">…</span><span class=\"lbl\">Mehr</span></button></div><div class=\"rgroup-label\">Mehr</div>",
     );
-    crate::i18n::localize_element(&holder);
     let _ = panel.append_child(&holder);
     // Move groups from the right into the menu until the ribbon fits.
     loop {
@@ -1502,6 +1327,23 @@ fn handle_context_menu(ev: &MouseEvent) {
     }
     ev.prevent_default();
     with_app(|app| {
+        // Writer: Rechtsklick auf ein markiertes Wort zeigt die Rechtschreibvorschläge.
+        if app.view == View::Writer {
+            if let Some(html) = writer_ui::spell_context_menu(app, ev.client_x() as f64, ev.client_y() as f64) {
+                if let Some(menu) = dom::el_by_id::<HtmlElement>("ctx-menu") {
+                    menu.set_inner_html(&html);
+                    let _ = menu.remove_attribute("hidden");
+                    let win_w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
+                    let win_h = dom::win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+                    let mw = menu.offset_width() as f64;
+                    let mh = menu.offset_height() as f64;
+                    let x = (ev.client_x() as f64).min(win_w - mw - 6.0).max(4.0);
+                    let y = (ev.client_y() as f64).min(win_h - mh - 6.0).max(4.0);
+                    let _ = menu.set_attribute("style", &format!("left:{x:.0}px;top:{y:.0}px"));
+                }
+                return;
+            }
+        }
         let mut items: Vec<(&'static str, &'static str, &'static str)> = Vec::new();
         if app.view == View::Calc {
             // Rechtsklick auf ein Blattregister: eigenes Menü für Blätter.
@@ -1509,6 +1351,12 @@ fn handle_context_menu(ev: &MouseEvent) {
                 let idx = tab.get_attribute("data-sheet").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
                 calc_ui::sheet_ctx_activate(app, idx);
                 items = calc_ui::sheet_context_items(app);
+            } else if let Some(rh) = target.closest(".calc-rowhead").ok().flatten() {
+                let r = rh.get_attribute("data-row").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+                items = calc_ui::row_header_context(app, r);
+            } else if let Some(ch) = target.closest(".calc-colhead").ok().flatten() {
+                let c = ch.get_attribute("data-col").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+                items = calc_ui::col_header_context(app, c);
             } else {
                 calc_ui::ctx_select(app, &target);
                 items = context_items(app);
@@ -1524,7 +1372,6 @@ fn handle_context_menu(ev: &MouseEvent) {
         }
         let Some(menu) = dom::el_by_id::<HtmlElement>("ctx-menu") else { return };
         menu.set_inner_html(&ctx_menu_html(&items));
-        crate::i18n::localize_element(&menu);
         let _ = menu.remove_attribute("hidden");
         let win_w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
         let win_h = dom::win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
@@ -1562,7 +1409,6 @@ fn install_listeners() {
         let Some(target) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
         let Some(el) = target.closest("[data-action]").ok().flatten() else {
             hide_ctx_menu();
-            hide_lang_menu();
             hide_ribbon_more();
             with_app(|app| {
                 if app.view == View::Writer {
@@ -1573,9 +1419,6 @@ fn install_listeners() {
         };
         let action = el.get_attribute("data-action").unwrap_or_default();
         hide_ctx_menu();
-        if action != "lang:menu" {
-            hide_lang_menu();
-        }
         if action != "ribbon:more" {
             hide_ribbon_more();
         }
@@ -1692,10 +1535,12 @@ fn install_listeners() {
         with_app(|app| {
             if app.view == View::Writer && id == "w-page" {
                 writer_ui::on_page_input(app);
+            } else if app.view == View::Writer && field == "w-sp-word" {
+                writer_ui::on_change(app, &field, &value);
             } else if app.view == View::Writer && field.starts_with("w-rc-") {
                 // Empfängerliste: jede Eingabe sofort im Browser speichern (kein Neuzeichnen).
                 writer_ui::on_change(app, &field, &value);
-            } else if app.view == View::Writer && matches!(field.as_str(), "w-cmt-draft" | "w-cmt-reply" | "w-cmt-author") {
+            } else if app.view == View::Writer && matches!(field.as_str(), "w-cmt-draft" | "w-cmt-reply" | "w-cmt-author" | "w-track-author") {
                 // Kommentar-Entwurf und Autor: live merken, ohne neu zu zeichnen.
                 writer_ui::on_comment_input(app, &field, &value);
             } else if app.view == View::Calc && id == "calc-editor" {
@@ -1797,33 +1642,6 @@ fn install_listeners() {
         if ev.key() == "Escape" && dom::qs("#ribbon-more:not([hidden])").is_some() {
             ev.prevent_default();
             hide_ribbon_more();
-            return;
-        }
-        if ev.key() == "Escape" && dom::qs("#lang-menu:not([hidden])").is_some() {
-            ev.prevent_default();
-            hide_lang_menu();
-            return;
-        }
-        // First-launch language chooser: Enter confirms, Esc does nothing (a
-        // choice is required), every other shortcut is ignored behind it.
-        if dom::qs("#lang-chooser").is_some() {
-            if ev.key() == "Enter" {
-                ev.prevent_default();
-                with_app(|app| app.dispatch("lang:confirm"));
-            } else if ev.key() == "Escape" {
-                ev.prevent_default();
-            }
-            return;
-        }
-        // Settings dialog: Esc closes it.
-        if dom::qs("#settings-dialog").is_some() {
-            if ev.key() == "Escape" {
-                ev.prevent_default();
-                with_app(|app| {
-                    app.settings_open = false;
-                    render_modal(app);
-                });
-            }
             return;
         }
         // Suchen-und-Ersetzen-Leiste (Writer): Enter sucht weiter, Umschalt+Enter rückwärts, Esc schließt.

@@ -1,0 +1,43 @@
+PASS P9 Tippen: Wellenlinie erscheint schon nach der Schreibpause (falschh)
+PASS P9 Tippen: Weitertippen ohne Cursor-Sprung, Text vollständig
+PASS P9 Tippen: beide falschen Wörter markiert, richtige Wörter nicht
+PASS P9 Keine Fehlmarken: Datum, Zahl, Abkürzung, Eigennamen, Umlaute, ß, Kompositum
+PASS P9 Fehlerdokument: 4 Fehler markiert (falschh x2, Berln, Fluxelwutz)
+PASS P9 Schalter: Wellenlinien aus -> 0, wieder an -> 4
+PASS P9 Rechtsklick: 3 Vorschläge, ähnlichster zuerst (falsch, falsche, falschen)
+PASS P9 Rechtsklick: Menü enthält Alle ersetzen, Zum Wörterbuch hinzufügen, Ignorieren
+PASS P9 Vorschlag anklicken: erstes falschh -> falsch, zweites bleibt markiert
+PASS P9 Rückgängig: Ersetzen zurückgenommen, 4 Fehler wieder markiert
+PASS P9 Alle ersetzen: beide falschh -> falsch
+PASS P9 Rückgängig: Alle ersetzen zurückgenommen
+PASS P9 Wörterbuch hinzufügen: Fluxelwutz gespeichert und nicht mehr markiert
+PASS P9 Ignorieren (Rechtsklick): Berln nicht mehr markiert, Text bleibt
+PASS P9 Fenster-Vorbereitung: 5 Fehler (falschh x2, Berln, Quuxel x2)
+PASS P9 Rechtschreibfenster: öffnet aus Register Überprüfen mit Fehler 1 von 5
+PASS P9 Rechtschreibfenster: Schaltflächen Ändern, Ändern alle, Ignorieren, Ignorieren alle, Hinzufügen
+PASS P9 Rechtschreibfenster: Weiter/Zurück zählt Fehler 2 von 5 und zurück 1 von 5
+PASS P9 Rechtschreibfenster: Feld für eigene Sprache (Wörterbuchsprache) wirkt
+PASS P9 Fenster Ändern: erstes falschh -> falsch, Fehler 1 von 4
+PASS P9 Fenster Ändern alle: restliches falschh -> falsch, Fehler 1 von 3
+PASS P9 Fenster Ignorieren: Berln übersprungen, Fehler 1 von 2, nur Quuxel markiert
+PASS P9 Fenster Hinzufügen: Quuxel im Wörterbuch, beide Vorkommen weg, Fehler 0 von 0
+PASS P9 Wörterbuch anzeigen: eigene Wörter Fluxelwutz und Quuxel im Fenster
+PASS P9 Wörterbuch löschen: Fluxelwutz entfernt, Quuxel bleibt
+PASS P9 Fenster Schließen: Dialog weg
+PASS P9 Neuladen: Wörterbuch (Quuxel) bleibt erhalten
+PASS P9 Neuladen: Text bleibt, Quuxel nicht markiert, Berln wieder markiert
+PASS P9 Datei öffnen: falschh und Berln markiert, Datum/Name/Straße/Haustür nicht
+PASS P9 Anzeige 480px: kein Überlauf, Seite sichtbar, Markierungen bleiben
+PASS P9 Anzeige 800px: kein Überlauf, Seite sichtbar, Markierungen bleiben
+PASS P9 Anzeige 1280px: kein Überlauf, Seite sichtbar, Markierungen bleiben
+PASS P9 Druck: Vorschau zeigt Text ohne wavy/wspell und ohne Highlight-Bereiche im Druck
+PASS P9 PDF: Text der Fehler steht im PDF, keine Markierungs-Klassen
+PASS P9 Datei: Fenster beginnt bei Fehler 1 von 2
+PASS P9 Datei ändern: falschh -> falsch, Berln -> Berlin, keine Fehler mehr
+PASS P9 DOCX: korrigierter Text, keine Wellenlinien-/Highlight-Auszeichnung in document.xml
+PASS P9 DOCX wieder öffnen: Text korrigiert, 0 Fehler, Wörterbuch bleibt
+PASS P9 Wörterbuch nach Datei-Rundlauf: Quuxel sichtbar und löschbar
+PASS P9 Writer: keine JS-/Konsolenfehler im ganzen Lauf
+PASS P9 XLSX: Datei mit Textfehlern geöffnet, keine Rechtschreibmarken in Calc, Werte stimmen
+PASS P9 XLSX Rundlauf: gespeichert und wieder gelesen, Text und Formel unverändert
+== P9 Writer: 42 ok, 0 fails

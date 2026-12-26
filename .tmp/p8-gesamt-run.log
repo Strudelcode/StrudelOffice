@@ -1,0 +1,47 @@
+PASS W Schreiben: 4 Absätze, 2 Überschriften, Seitenumbruch -> 2 Seiten
+PASS W Satzspiegel: Dialog öffnet, ein Dialog ganz im Fenster, Felder da
+PASS W Satzspiegel: Wert übernommen, Dialog geschlossen
+PASS W Fußnoten: 2 Fußnoten fortlaufend, auf Seite 1 und 2 verteilt
+PASS W Inhaltsverzeichnis: 2 Einträge mit Seitenzahl, Füllpunkten und Link
+PASS W Kommentare: Kommentar auf markiertem Text angelegt (Autor StrudelOffice, Text)
+PASS W Änderungen verfolgen: Schalter aktiv, Einfügung markiert und mit Autor Anna Prüfer
+PASS W Änderungen verfolgen: Alle übernehmen -> Markierung weg, Text bleibt
+PASS W PDF-Druck: Vorschau, Druckaufruf 1x, PDF enthält Überschriften, Fußnoten, TOC und Tracking-Text
+PASS W Anzeige 480px: kein Überlauf, Hauptbereich sichtbar
+PASS W Anzeige 800px: kein Überlauf, Hauptbereich sichtbar
+PASS W Anzeige 1280px: kein Überlauf, Hauptbereich sichtbar
+PASS W Serienbrief: 3 Empfänger, fertig gestellt -> Empfänger 1 von 3 mit Erika Mustermann, Platzhalter ersetzt
+PASS W Serienbrief Druck: Vorschau mit 3 Empfängerdokumenten, je eigener Kopf
+PASS W Serienbrief Druck: Druckaufruf genau 1x
+PASS W Serienbrief: Zurück zur Vorlage mit Platzhaltern
+PASS W keine JS-/Konsolenfehler (Haupt- und Serienbrieflauf)
+== Gesamtprobe P8 Writer: 17 ok, 0 fails
+PASS C Formeln und Bereiche: D2 =C2*2 -> 20, D3 =SUMME(C2:C6) -> 58
+PASS C Diagramm: 1 Diagramm aus A1:C6, Titel und Linienart wirken
+PASS C Pivot: Kopfzeile erkannt, Blatt Pivot mit Gesamt 58
+PASS C Zeile einfügen + Pivot: Jan rutscht nach Zeile 3, Pivot rechnet selbst neu (Gesamt 58, kein Stale-Hinweis)
+PASS C Spalte einfügen + Undo: Monat/Jan wandern nach B, Formel E3 bleibt 20; Undo stellt Spalte A wieder her (eingefügte Zeile bleibt)
+PASS C Zeile einfügen Undo: Quelle und Pivot zurück, Jan wieder in Zeile 2
+PASS C Datenüberprüfung: Regel E2:E6 Auswahlliste, Liste öffnet mit Offen/In Arbeit/Fertig
+PASS C Druck: Calc-Vorschau, Druckaufruf 1x, PDF mit Tabelleninhalt
+PASS C Anzeige 480px: kein Überlauf, Hauptbereich sichtbar
+PASS C Anzeige 800px: kein Überlauf, Hauptbereich sichtbar
+PASS C Anzeige 1280px: kein Überlauf, Hauptbereich sichtbar
+PASS C keine JS-/Konsolenfehler
+== Gesamtprobe P8 Calc: 12 ok, 0 fails
+PASS S Anlegen: 3 Folien mit Titeln und Notizen
+PASS S Master: Dialog, Hintergrund #eef2ff und Schriften Georgia/Verdana wirken sofort
+PASS S Übergänge: „Schieben von links“ gesetzt und aktiv
+PASS S Animations-Zeitachse: Bereich sichtbar, 1 Animation mit Effekt, Dauer und Balken
+PASS S Handzettel: 3 Folien, Vorschau mit Foliennummern und Handzettel-Fuß
+PASS S Notizen: 3 Hochformat-Seiten mit allen Notiztexten
+PASS S Druckvorschau: geschlossen
+PASS S Präsentation: F5 startet bei Folie 1 mit Übergangsklasse, Pfeil blättert zu Folie 2, Esc beendet
+PASS S PPTX-Export: Datei mit 3 Folien, Text und Übergang vorhanden
+PASS S PPTX-Rundlauf: frisch geöffnet 3 Folien, Master (Hintergrund/Fonts), Übergang und Notiz wieder da
+PASS S Anzeige 480px: kein Überlauf, Hauptbereich sichtbar
+PASS S Anzeige 800px: kein Überlauf, Hauptbereich sichtbar
+PASS S Anzeige 1280px: kein Überlauf, Hauptbereich sichtbar
+PASS S keine JS-/Konsolenfehler (Hauptlauf und Rundlauf)
+== Gesamtprobe P8 Slides: 14 ok, 0 fails
+GESAMTPROBE P8 FERTIG

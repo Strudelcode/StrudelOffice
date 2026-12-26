@@ -1,0 +1,18 @@
+PASS P8 Diagramm: aus A1:C6 erzeugt, 0-basierter Bereich 0..5 / 0..2, Position unter den Daten
+PASS P8 Diagramm nach Zeileneinfügen: Position +24 px (Anker wandert mit), Datenbereich A1:C7
+PASS P8 Diagramm: Löschen der Ankerzeile 8 entfernt das Diagramm restlos
+PASS P8 Form: Rechteck eingefügt
+PASS P8 Form mitverschoben: Zeile 1 eingefügt -> y +24 px, x unverändert
+PASS P8 Form: Löschen der Ankerzeile 13 entfernt die Form restlos
+PASS P8 Spalte einfügen: Form und Diagramm wandern in x um +96 px, Chart-Bereich +1 Spalte
+PASS P8 keine JS-/Konsolenfehler (Formen/Diagramme)
+PASS P8 Pivot Ausgangslage: Blatt Pivot, Gesamt 58
+PASS P8 Pivot nach Zeileneinfügen: Quelle A1:C7, selbst neu gerechnet, Gesamt weiter 58, kein Stale-Hinweis
+PASS P8 Pivot nach Quelländerung: Quelle wieder A1:C6, Jan/A 40, Spalte A 63, Gesamt 88, automatisch ohne Knopfdruck
+PASS P8 Pivot: Toast nach der Quelländerung ohne Stale-Warnung
+PASS P8 keine JS-/Konsolenfehler (Pivot klein)
+PASS P8 große Pivot-Quelle angelegt: Bereich A1:C6002, Gesamt 58
+PASS P8 Pivot veraltet: Flag gesetzt, Hinweis exakt „Pivot veraltet, bitte aktualisieren“ sichtbar, alte Werte bleiben stehen
+PASS P8 Pivot aktualisieren: Hinweis weg, Flag gelöscht, Gesamt 58
+PASS P8 keine JS-/Konsolenfehler (Pivot groß)
+== P8 Calc: 17 ok, 0 fails

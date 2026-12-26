@@ -1,0 +1,6 @@
+PASS P9 Tempo: Tippen im normalen Dokument flüssig (max. Eingabelatenz < 60 ms)
+PASS P9 Tempo: 20.000-Wörter-DOCX geladen, 10 Fehler markiert
+PASS P9 Tempo: Tippen im 20.000-Wörter-Dokument bleibt bedienbar (Median < 100 ms, max. < 150 ms)
+PASS P9 Tempo: Nachprüfung nach Tipppause erkennt den neuen Fehler (11 von 20.000 Wörtern) und bleibt unter 150 ms
+PASS P9 Tempo: keine JS-/Konsolenfehler
+== P9 Tempo: 5 ok, 0 fails

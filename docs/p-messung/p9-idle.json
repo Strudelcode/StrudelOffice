@@ -1,0 +1,60 @@
+{
+ "meta": {
+  "wasm_vorher_p8": 1834987,
+  "wasm_nachher_p9": 2199260,
+  "js_vorher_p8": 51434,
+  "js_nachher_p9": 52537,
+  "css_vorher_p8": 100903,
+  "css_nachher_p9": 104494
+ },
+ "laeufe": [
+  {
+   "view": "writer",
+   "mode": "ohne Datei",
+   "secs": 30.0,
+   "heap0_mb": 2.9,
+   "heap1_mb": 2.55,
+   "heap2_mb": 2.55,
+   "heap0": 3038564,
+   "heap1": 2674520,
+   "heap2": 2674520,
+   "task": 0.060602,
+   "task2": 0.009235999999999994,
+   "script": 0.0,
+   "layout": 0,
+   "recalc": 0.000339,
+   "nodes": 1074,
+   "errors": [],
+   "file": 0,
+   "cpu_pct": 0.2,
+   "cpu_pct2": 0.09
+  },
+  {
+   "view": "writer",
+   "mode": "mit Fehlerdatei (.docx) und offenem Rechtschreibfenster",
+   "secs": 30.0,
+   "heap0_mb": 3.68,
+   "heap1_mb": 2.72,
+   "heap2_mb": 2.72,
+   "heap0": 3858952,
+   "heap1": 2848476,
+   "heap2": 2848476,
+   "task": 0.06741499999999999,
+   "task2": 0.011511000000000007,
+   "script": 0.0,
+   "layout": 0,
+   "recalc": 0.0,
+   "nodes": 983,
+   "errors": [],
+   "file": 36669,
+   "cpu_pct": 0.22,
+   "cpu_pct2": 0.12,
+   "fehler": "Fehler 1 von 2",
+   "highlights": 2
+  }
+ ],
+ "checks": {
+  "ok": 3,
+  "fails": 0
+ }
+}

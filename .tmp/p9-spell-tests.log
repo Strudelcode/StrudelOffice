@@ -1,0 +1,107 @@
+   Compiling strudel-core v0.1.0 (/workspace/chats/414930c9ff5ca99841ee0a9c/crates/strudel-core)
+warning: use of deprecated method `quick_xml::events::attributes::Attribute::<'a>::unescape_value`: use `Self::normalized_value()`
+   --> crates/strudel-core/src/ooxml.rs:254:27
+    |
+254 |         let val = match a.unescape_value() {
+    |                           ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: variable does not need to be mutable
+   --> crates/strudel-core/src/ooxml.rs:845:23
+    |
+845 |     let (mut hue, mut sat) = if (max - min).abs() < 1e-9 {
+    |                   ----^^^
+    |                   |
+    |                   help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `gi`
+    --> crates/strudel-core/src/pptx.rs:1052:14
+     |
+1052 |         for (gi, a) in g.iter().enumerate() {
+     |              ^^ help: if this is intentional, prefix it with an underscore: `_gi`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `f`
+    --> crates/strudel-core/src/pptx.rs:1075:22
+     |
+1075 |                 Some(f) => format!(
+     |                      ^ help: if this is intentional, prefix it with an underscore: `_f`
+
+warning: value assigned to `used` is never read
+    --> crates/strudel-core/src/writer.rs:2197:17
+     |
+2197 |                 used = 0.0;
+     |                 ^^^^^^^^^^ this value is reassigned later and never used
+...
+2202 |                 used = h2 + self.tables_height_after(i);
+     |                 --------------------------------------- `used` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> crates/strudel-core/src/writer.rs:3608:17
+     |
+3608 |         let mut doc = Document::default();
+     |             ----^^^
+     |             |
+     |             help: remove this `mut`
+
+warning: type `Expr` is more private than the item `parse_formula`
+    --> crates/strudel-core/src/calc.rs:2671:1
+     |
+2671 | pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse_formula` is reachable at visibility `pub`
+     |
+note: but type `Expr` is only usable at visibility `pub(self)`
+    --> crates/strudel-core/src/calc.rs:2413:1
+     |
+2413 | enum Expr {
+     | ^^^^^^^^^
+     = note: `#[warn(private_interfaces)]` on by default
+
+warning: method `merge` is never used
+    --> crates/strudel-core/src/calc.rs:4473:8
+     |
+4463 | impl PivotAcc {
+     | ------------- method in this implementation
+...
+4473 |     fn merge(&mut self, o: &PivotAcc) {
+     |        ^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `pivot_range_ref` is never used
+    --> crates/strudel-core/src/calc.rs:4493:4
+     |
+4493 | fn pivot_range_ref(sheet: &str, r0: u32, c0: u32, r1: u32, c1: u32) -> String {
+     |    ^^^^^^^^^^^^^^^
+
+warning: variable `cTn` should have a snake case name
+   --> crates/strudel-core/src/pptx.rs:473:22
+    |
+473 | fn map_timing_effect(cTn: &XEl, filters: &[String]) -> Option<&'static str> {
+    |                      ^^^ help: convert the identifier to snake case: `c_tn`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: `strudel-core` (lib test) generated 10 warnings (run `cargo fix --lib -p strudel-core --tests` to apply 4 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.54s
+     Running unittests src/lib.rs (target/debug/build/strudel-core/873e3057f60c1542/out/strudel_core-873e3057f60c1542)
+
+running 9 tests
+test spell::tests::capitalisation_and_sentence_start ... ok
+test spell::tests::compound_rule_accepts_known_and_new_compounds ... ok
+test spell::tests::document_offsets_match_flat_text ... ok
+test spell::tests::correct_words_are_accepted ... ok
+test spell::tests::numbers_dates_abbreviations_and_names_are_not_marked ... ok
+test spell::tests::own_dictionary_words_are_used ... ok
+test spell::tests::umlauts_and_sharp_s ... ok
+test spell::tests::wrong_words_are_marked ... ok
+test spell::tests::suggestion_order_is_by_similarity ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 135 filtered out; finished in 0.95s
+

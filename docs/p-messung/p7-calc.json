@@ -1,0 +1,440 @@
+{
+ "xlsx": {
+  "datei": "downloads/p7/p7-calc.xlsx",
+  "bytes": 13560,
+  "vorgabe": "Arbeitsmappe1.xlsx",
+  "parts": [
+   "[Content_Types].xml",
+   "_rels/.rels",
+   "docProps/core.xml",
+   "docProps/app.xml",
+   "xl/workbook.xml",
+   "xl/_rels/workbook.xml.rels",
+   "xl/worksheets/sheet1.xml",
+   "xl/worksheets/sheet2.xml",
+   "xl/styles.xml",
+   "xl/sharedStrings.xml",
+   "xl/theme/theme1.xml"
+  ],
+  "formulas": {
+   "C3": "B3*2",
+   "D3": "B3*3",
+   "C4": "SUMME(B3:B4)",
+   "D4": "B4+1",
+   "C5": "B5*2",
+   "D5": "B5+1",
+   "B6": "SUMME(B3:B5)",
+   "C6": "B3+B4+B5",
+   "D6": "B6*1"
+  },
+  "dataValidations_xml": "<ns0:dataValidations xmlns:ns0=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"3\"><ns0:dataValidation type=\"list\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" sqref=\"A3:A5\"><ns0:formula1>F3:F5</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"0\" showInputMessage=\"0\" sqref=\"J3:J3\"><ns0:formula1>\"X,Y\"</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"information\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Hinweis\" sqref=\"K3:K3\"><ns0:formula1>\"A,B\"</ns0:formula1></ns0:dataValidation></ns0:dataValidations>"
+ },
+ "openpyxl": {
+  "A3:A5": {
+   "type": "list",
+   "formula1": "F3:F5",
+   "showErrorMessage": true,
+   "errorStyle": "stop"
+  },
+  "J3": {
+   "type": "list",
+   "formula1": "\"X,Y\"",
+   "showErrorMessage": false,
+   "errorStyle": "stop"
+  },
+  "K3": {
+   "type": "list",
+   "formula1": "\"A,B\"",
+   "showErrorMessage": true,
+   "errorStyle": "information"
+  }
+ },
+ "anzeige": {
+  "480": {
+   "buttons": 16,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "p7_buttons_direct": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "p7_buttons_in_mehr": [
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "800": {
+   "buttons": 28,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "p7_buttons_direct": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "p7_buttons_in_mehr": []
+  },
+  "1280": {
+   "buttons": 37,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "p7_buttons_direct": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "p7_buttons_in_mehr": []
+  }
+ },
+ "errors_main": [],
+ "rundlauf": {
+  "datei": "downloads/p7/p7-calc.xlsx",
+  "errors": []
+ },
+ "results": [
+  {
+   "name": "P7 Ausgangslage: Formeln liefern 20/30/60/60/60/60",
+   "ok": true,
+   "detail": "['20', '30', '60', '60', '60', '60']"
+  },
+  {
+   "name": "P7 Ausgangslage: Datenbalken an C2:C4",
+   "ok": true,
+   "detail": "[True, True, True]"
+  },
+  {
+   "name": "P7 Ausgangslage: Regeln Datenbalken C2:C4 und Formel D2:D4 (=B2>15) gespeichert",
+   "ok": true,
+   "detail": "[{'range': [2, 3, 4, 3], 'op': 'dataBar', 'colors': ['#638ec6']}, {'range': [2, 4, 4, 4], 'op': 'expression', 'formulas': ['B2>15'], 'fill': '#ffe699', 'color': '#9c0006'}]"
+  },
+  {
+   "name": "P7 P6-Kleinigkeit: J2 mit Fehlerhinweis aus nimmt „Z“ ohne Meldung an",
+   "ok": true,
+   "detail": "Z"
+  },
+  {
+   "name": "P7 P6-Kleinigkeit: K2 Information zeigt Hinweis",
+   "ok": true,
+   "detail": "Hinweis\n\nDer Wert „Q“ ist für diese Zelle nicht erlaubt.\n\nOK"
+  },
+  {
+   "name": "P7 P6-Kleinigkeit: K2 nimmt ungültiges „Q“ an",
+   "ok": true,
+   "detail": "Q"
+  },
+  {
+   "name": "P7 P6-Kleinigkeit: Regeln prüfen meldet verletzte Zelle",
+   "ok": true,
+   "detail": "1 Zelle(n) verstoßen gegen eine Regel und sind rot markiert."
+  },
+  {
+   "name": "P7 P6-Kleinigkeit: K2 (Information, Fehlerhinweis an) markiert, J2 (Fehlerhinweis aus) NICHT markiert",
+   "ok": true,
+   "detail": "['2:11']"
+  },
+  {
+   "name": "P7 Pivot angelegt: Blätter Tabelle1/Pivot, Quelle Tabelle1!A1:F5",
+   "ok": true,
+   "detail": "[{'active': 'Pivot', 'sheets': ['Tabelle1', 'Pivot']}, {'source_sheet': 'Tabelle1', 'r0': 1, 'c0': 1, 'r1': 5, 'c1': 6, 'row_field': 'Name', 'col_field': 'Wert', 'val_field': 'Liste', 'agg': 'sum'}]"
+  },
+  {
+   "name": "P7 Start-Register: vier Knöpfe Zeilen/Spalten einfügen/löschen vorhanden",
+   "ok": true,
+   "detail": "['calc:insert:row|Zeilen einfügen', 'calc:delete:row|Zeilen löschen', 'calc:insert:col|Spalten einfügen', 'calc:delete:col|Spalten löschen']"
+  },
+  {
+   "name": "P7 Einfügen über Knopf: Toast „1 Zeile eingefügt.“",
+   "ok": true,
+   "detail": "1 Zeile eingefügt."
+  },
+  {
+   "name": "P7 Einfügen: neue Zeile 2 leer, alte Daten ab Zeile 3",
+   "ok": true,
+   "detail": "['', 'Apfel', '10', 'Gesamt']"
+  },
+  {
+   "name": "P7 Einfügen: Formeln wandern mit (C3=20, C4=30, C5=60, B6=60, C6=60, D6=60)",
+   "ok": true,
+   "detail": "['20', '30', '60', '60', '60', '60']"
+  },
+  {
+   "name": "P7 Einfügen: Formeltexte angepasst (C3=B3*2, C4=SUMME(B3:B4), B6=SUMME(B3:B5), C6=B3+B4+B5, D6=B6*1, D3=B3*3)",
+   "ok": true,
+   "detail": "['=B3*2', '=SUMME(B3:B4)', '=SUMME(B3:B5)', '=B3+B4+B5', '=B6*1', '=B3*3']"
+  },
+  {
+   "name": "P7 Einfügen: Datenbalken wandern an C3:C5, C2 leer",
+   "ok": true,
+   "detail": "{2: False, 3: True, 4: True, 5: True}"
+  },
+  {
+   "name": "P7 Einfügen: bedingte Formatierung Bereich/Formel mitgeführt (Datenbalken C3:C5, Formel D3:D5 =B3>15)",
+   "ok": true,
+   "detail": "[{'range': [3, 3, 5, 3], 'op': 'dataBar', 'colors': ['#638ec6']}, {'range': [3, 4, 5, 4], 'op': 'expression', 'formulas': ['B3>15'], 'fill': '#ffe699', 'color': '#9c0006'}]"
+  },
+  {
+   "name": "P7 Einfügen: Datenüberprüfung A3:A5 mit Bereichsquelle F3:F5",
+   "ok": true,
+   "detail": "[{'range': [3, 1, 5, 1], 'kind': 'list', 'operator': 'between', 'formula1': 'F3:F5', 'error_style': 'stop'}, {'range': [3, 10, 3, 10], 'kind': 'list', 'operator': 'between', 'formula1': 'X;Y', 'show_error': False, 'error_style': 'stop'}, {'range': [3, 11, 3, 11], 'kind': 'list', 'operator': 'between', 'formula1': 'A;B', 'error_title': 'Hinweis', 'error_style': 'information'}]"
+  },
+  {
+   "name": "P7 Einfügen: Pivot-Quelle auf A1:F6 erweitert",
+   "ok": true,
+   "detail": "{'source_sheet': 'Tabelle1', 'r0': 1, 'c0': 1, 'r1': 6, 'c1': 6, 'row_field': 'Name', 'col_field': 'Wert', 'val_field': 'Liste', 'agg': 'sum'}"
+  },
+  {
+   "name": "P7 Einfügen: Datenüberprüfungs-Dialog zeigt A3:A5 und Quelle F3:F5",
+   "ok": true,
+   "detail": "['A3:A5', 'F3:F5']"
+  },
+  {
+   "name": "P7 Einfügen: Auswahlliste an A3 zeigt verschobene Quelle (Apfel/Birne/Kirsche)",
+   "ok": true,
+   "detail": "['Apfel', 'Birne', 'Kirsche']"
+  },
+  {
+   "name": "P7 Einfügen: Regel A3:A5 lehnt „Quitte“ weiterhin ab",
+   "ok": true,
+   "detail": "Ungültige Eingabe\n\nDer Wert „Quitte“ ist für diese Zelle nicht erlaubt.\n\nOK"
+  },
+  {
+   "name": "P7 xlsx: nur Zellen verschoben (Formeln C3=B3*2, C4=SUMME(B3:B4), B6=SUMME(B3:B5), D3=B3*3)",
+   "ok": true,
+   "detail": "{'C3': 'B3*2', 'D3': 'B3*3', 'C4': 'SUMME(B3:B4)', 'D4': 'B4+1', 'C5': 'B5*2', 'D5': 'B5+1', 'B6': 'SUMME(B3:B5)', 'C6': 'B3+B4+B5', 'D6': 'B6*1'}"
+  },
+  {
+   "name": "P7 XML: dataValidation-Bereiche verschoben (A3:A5, J3, K3)",
+   "ok": true,
+   "detail": "['A3:A5', 'J3:J3', 'K3:K3']"
+  },
+  {
+   "name": "P7 XML: Listenquelle F3:F5 nach Verschieben",
+   "ok": true,
+   "detail": "['F3:F5', '\"X,Y\"', '\"A,B\"']"
+  },
+  {
+   "name": "P7 openpyxl: Formeln im verschobenen Blatt",
+   "ok": true,
+   "detail": "['=B3*2', '=SUMME(B3:B4)', '=SUMME(B3:B5)']"
+  },
+  {
+   "name": "P7 openpyxl: dataValidation A3:A5 mit Quelle F3:F5 und J3 ohne Fehlerhinweis",
+   "ok": true,
+   "detail": "{'A3:A5': {'type': 'list', 'formula1': 'F3:F5', 'showErrorMessage': True, 'errorStyle': 'stop'}, 'J3': {'type': 'list', 'formula1': '\"X,Y\"', 'showErrorMessage': False, 'errorStyle': 'stop'}, 'K3': {'type': 'list', 'formula1': '\"A,B\"', 'showErrorMessage': True, 'errorStyle': 'information'}}"
+  },
+  {
+   "name": "P7 Kontextmenü Kopfleiste: Spalten einfügen/löschen vorhanden",
+   "ok": true,
+   "detail": "['Spalten einfügen', 'Spalten löschen', 'Spaltenbreite …']"
+  },
+  {
+   "name": "P7 Löschen über Kontextmenü: Toast Spalte gelöscht",
+   "ok": true,
+   "detail": "1 Spalte gelöscht. Pivot veraltet, bitte aktualisieren."
+  },
+  {
+   "name": "P7 Spalte B gelöscht: Formeln zeigen #BEZUG!",
+   "ok": true,
+   "detail": "['#BEZUG!', '#BEZUG!', '#BEZUG!', '#BEZUG!', '#BEZUG!']"
+  },
+  {
+   "name": "P7 Spalte B gelöscht: übrige Zellen bleiben (A3=Apfel, A4=Birne, D3/E3 leer, E3? F->E)",
+   "ok": true,
+   "detail": "['Apfel', 'Birne', 'Apfel']"
+  },
+  {
+   "name": "P7 Spalte B gelöscht: Formeltext B3 = #BEZUG!*2",
+   "ok": true,
+   "detail": "=#BEZUG!*2"
+  },
+  {
+   "name": "P7 Spalte gelöscht: Datenbalken-Regel auf B3:B5, Formelregel auf C3:C5 mit #BEZUG!>15",
+   "ok": true,
+   "detail": "[{'range': [3, 2, 5, 2], 'op': 'dataBar', 'colors': ['#638ec6']}, {'range': [3, 3, 5, 3], 'op': 'expression', 'formulas': ['#BEZUG!>15'], 'fill': '#ffe699', 'color': '#9c0006'}]"
+  },
+  {
+   "name": "P7 Spalte gelöscht: Datenüberprüfung A3:A5 Quelle E3:E5, Pivot-Quelle A1:E6",
+   "ok": true,
+   "detail": "[[{'range': [3, 1, 5, 1], 'kind': 'list', 'operator': 'between', 'formula1': 'E3:E5', 'error_style': 'stop'}], {'source_sheet': 'Tabelle1', 'r0': 1, 'c0': 1, 'r1': 6, 'c1': 5, 'row_field': 'Name', 'col_field': 'Wert', 'val_field': 'Liste', 'agg': 'sum'}]"
+  },
+  {
+   "name": "P7 Undo: Spalte ist zurück, C3=20, B6=60, D3=30, Formel C3 =B3*2",
+   "ok": true,
+   "detail": "['20', '60', '30', '=B3*2']"
+  },
+  {
+   "name": "P7 Undo: Datenbalken C3:C5, bedingte Formatierung/Formel, Datenüberprüfung, Pivot wiederhergestellt",
+   "ok": true,
+   "detail": "[[{'range': [3, 3, 5, 3], 'op': 'dataBar', 'colors': ['#638ec6']}, {'range': [3, 4, 5, 4], 'op': 'expression', 'formulas': ['B3>15'], 'fill': '#ffe699', 'color': '#9c0006'}], {'range': [3, 1, 5, 1], 'kind': 'list', 'operator': 'between', 'formula1': 'F3:F5', 'error_style': 'stop'}, {'source_sheet': 'Tabelle1', 'r0': 1, 'c0': 1, 'r1': 6, 'c1': 6, 'row_field': 'Name', 'col_field': 'Wert', 'val_field"
+  },
+  {
+   "name": "P7 Redo: Spalte wieder gelöscht, B3=#BEZUG!",
+   "ok": true,
+   "detail": "['#BEZUG!', '#BEZUG!']"
+  },
+  {
+   "name": "P7 Undo nach Redo: Spalte wieder da, C3=20",
+   "ok": true,
+   "detail": "['20', '10']"
+  },
+  {
+   "name": "P7 nach Struktur: Kopieren/Einfügen funktioniert (A3 -> A8)",
+   "ok": true,
+   "detail": "['Apfel', '1 Zelle(n) eingefügt.']"
+  },
+  {
+   "name": "P7 nach Struktur: Ausschneiden/Einfügen verschiebt A8 -> A9",
+   "ok": true,
+   "detail": "['', 'Apfel']"
+  },
+  {
+   "name": "P7 nach Struktur: Füllen A11 -> A12/A13",
+   "ok": true,
+   "detail": "['5', '5', True, True]"
+  },
+  {
+   "name": "P7 nach Struktur: Autofilter aktiv, Kopfknöpfe und Werte der Spalte A vorhanden",
+   "ok": true,
+   "detail": "[11, ['5', '', 'Apfel', 'Birne', 'Gesamt', 'Kirsche']]"
+  },
+  {
+   "name": "P7 Autofilter: nur Apfel-Zeile bleibt sichtbar (Zeile 3), Birne/Kirsche/Gesamt ausgeblendet",
+   "ok": true,
+   "detail": "{'r2': False, 'r3': True, 'r4': False, 'r5': False, 'r6': False}"
+  },
+  {
+   "name": "P7 Autofilter bleibt nach Einfügen aktiv und filtert die verschobene Apfel-Zeile (Zeile 4)",
+   "ok": true,
+   "detail": "[True, {'r3': False, 'r4': True, 'r5': False}]"
+  },
+  {
+   "name": "P7 Autofilter entfernt und Einfügen zurückgenommen: Zeile 3 Apfel und Zeile 4 Birne wieder sichtbar",
+   "ok": true,
+   "detail": "['Apfel', '', 'Birne']"
+  },
+  {
+   "name": "P7 nach Struktur: Text in Spalten teilt H20 an Komma in H20/I20",
+   "ok": true,
+   "detail": "['eins', 'zwei', 'Spalte H aufgeteilt: 1 Zeile(n) in 2 Spalten (Spalte H bis I). Strg+Z macht es rückgängig.']"
+  },
+  {
+   "name": "P7 Kontextmenü Kopfleiste: Zeilen einfügen/löschen vorhanden",
+   "ok": true,
+   "detail": "['Zeilen einfügen', 'Zeilen löschen', 'Zeilenhöhe …']"
+  },
+  {
+   "name": "P7 Kontextmenü Zeile einfügen: neue Zeile 3 leer, Apfel nach Zeile 4, C4=20 (=B4*2)",
+   "ok": true,
+   "detail": "['', 'Apfel', '20', '=B4*2']"
+  },
+  {
+   "name": "P7 Undo nach Kontextmenü-Zeile: Apfel wieder in Zeile 3",
+   "ok": true,
+   "detail": "['Apfel', '']"
+  },
+  {
+   "name": "P7 Kontextmenü Zeile löschen: Apfel-Zeile weg, Birne rutscht in Zeile 3",
+   "ok": true,
+   "detail": "['1 Zeile gelöscht.', 'Birne']"
+  },
+  {
+   "name": "P7 Undo nach Zeile löschen: Apfel wieder in Zeile 3",
+   "ok": true,
+   "detail": "['Apfel', 'Birne']"
+  },
+  {
+   "name": "P7 Knopf Zeilen löschen: Apfel-Zeile entfernt, Birne in Zeile 3",
+   "ok": true,
+   "detail": "['1 Zeile gelöscht.', 'Birne']"
+  },
+  {
+   "name": "P7 Undo nach Knopf Zeilen löschen: Apfel wieder da",
+   "ok": true,
+   "detail": "Apfel"
+  },
+  {
+   "name": "P7 Mehrfachauswahl Zeilen: 3 markierte Zeilen -> 3 Zeilen eingefügt, Apfel in Zeile 6, C6=20",
+   "ok": true,
+   "detail": "['3 Zeilen eingefügt.', 'Apfel', '20', '=B6*2']"
+  },
+  {
+   "name": "P7 Undo nach 3 Zeilen: Apfel wieder in Zeile 3",
+   "ok": true,
+   "detail": "['Apfel', 'Kirsche']"
+  },
+  {
+   "name": "P7 Mehrfachauswahl Spalten: 2 markierte Spalten -> 2 Spalten eingefügt, alter Wert 10 in D3, Formel D3? =D3*2 in E3=20",
+   "ok": true,
+   "detail": "['2 Spalten eingefügt.', '10', '20', '=D3*2']"
+  },
+  {
+   "name": "P7 Knopf Spalten löschen: Spalte B weg, B3=#BEZUG!",
+   "ok": true,
+   "detail": "['1 Spalte gelöscht. Pivot veraltet, bitte aktualisieren.', '#BEZUG!', 'Apfel']"
+  },
+  {
+   "name": "P7 Undo nach Knopf Spalten löschen: Spalte B zurück, C3=20",
+   "ok": true,
+   "detail": "['10', '20']"
+  },
+  {
+   "name": "P7 Anzeige 480px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)",
+   "ok": true,
+   "detail": "{'buttons': 16, 'overlap': [], 'overflow': False, 'calc_fits': True, 'p7_buttons_direct': [False, False, False, False], 'p7_buttons_in_mehr': [True, True, True, True]}"
+  },
+  {
+   "name": "P7 Anzeige 800px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)",
+   "ok": true,
+   "detail": "{'buttons': 28, 'overlap': [], 'overflow': False, 'calc_fits': True, 'p7_buttons_direct': [True, True, True, True], 'p7_buttons_in_mehr': []}"
+  },
+  {
+   "name": "P7 Anzeige 1280px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)",
+   "ok": true,
+   "detail": "{'buttons': 37, 'overlap': [], 'overflow': False, 'calc_fits': True, 'p7_buttons_direct': [True, True, True, True], 'p7_buttons_in_mehr': []}"
+  },
+  {
+   "name": "P7 keine JS-/Konsolenfehler (Hauptlauf)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P7 Rundlauf: Datei geöffnet, Blätter Tabelle1/Pivot",
+   "ok": true,
+   "detail": "{'active': 'Tabelle1', 'sheets': ['Tabelle1', 'Pivot']}"
+  },
+  {
+   "name": "P7 Rundlauf: Werte/Formeln nach dem Öffnen (C3=20, C4=30, B6=60, C6=60, D6=60)",
+   "ok": true,
+   "detail": "['20', '30', '60', '60', '60']"
+  },
+  {
+   "name": "P7 Rundlauf: Formeltexte C3=B3*2, B6=SUMME(B3:B5), D3=B3*3",
+   "ok": true,
+   "detail": "['=B3*2', '=SUMME(B3:B5)', '=B3*3']"
+  },
+  {
+   "name": "P7 Rundlauf: dataValidation A3:A5 mit Quelle F3:F5 wieder da",
+   "ok": true,
+   "detail": "['A3:A5', 'F3:F5']"
+  },
+  {
+   "name": "P7 Rundlauf: Auswahlliste der verschobenen Quelle funktioniert",
+   "ok": true,
+   "detail": "['Apfel', 'Birne', 'Kirsche']"
+  },
+  {
+   "name": "P7 Rundlauf: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}

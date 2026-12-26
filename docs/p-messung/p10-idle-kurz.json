@@ -1,0 +1,41 @@
+{
+ "laeufe": {
+  "writer": {
+   "start_mb": 2.53,
+   "nach_20s_mb": 2.54,
+   "nach_30s_mb": 2.52,
+   "nach_40s_mb": 2.52,
+   "start": 2657476,
+   "nach_30s": 2641504,
+   "nach_40s": 2641504,
+   "errors": [],
+   "wachstum_40s_prozent": -0.6
+  },
+  "calc": {
+   "start_mb": 2.45,
+   "nach_20s_mb": 2.45,
+   "nach_30s_mb": 2.44,
+   "nach_40s_mb": 2.44,
+   "start": 2570456,
+   "nach_30s": 2556040,
+   "nach_40s": 2556040,
+   "errors": [],
+   "wachstum_40s_prozent": -0.56
+  },
+  "slides": {
+   "start_mb": 3.06,
+   "nach_20s_mb": 3.06,
+   "nach_30s_mb": 2.42,
+   "nach_40s_mb": 2.42,
+   "start": 3212100,
+   "nach_30s": 2541332,
+   "nach_40s": 2541332,
+   "errors": [],
+   "wachstum_40s_prozent": -20.88
+  }
+ },
+ "checks": {
+  "ok": 3,
+  "fails": 0
+ }
+}

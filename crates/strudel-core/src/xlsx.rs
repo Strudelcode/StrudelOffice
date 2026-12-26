@@ -431,7 +431,394 @@ fn inline_text(is: &XEl) -> String {
     s
 }
 
+fn fast_local<'a>(raw: &'a str) -> &'a str {
+    match raw.find(':') {
+        Some(p) => &raw[p + 1..],
+        None => raw,
+    }
+}
+
+fn with_attr<R>(e: &quick_xml::events::BytesStart, key: &str, f: impl FnOnce(&str) -> R) -> Option<R> {
+    for a in e.attributes().flatten() {
+        if fast_local(a.key.as_ref()) == key {
+            return Some(f(a.value.as_ref()));
+        }
+    }
+    None
+}
+
+fn attr_t(e: &quick_xml::events::BytesStart) -> &'static str {
+    let k = with_attr(e, "t", |v| match v {
+        "s" => 1u8,
+        "inlineStr" => 2,
+        "str" => 3,
+        "b" => 4,
+        "e" => 5,
+        _ => 0,
+    })
+    .unwrap_or(0);
+    match k {
+        1 => "s",
+        2 => "inlineStr",
+        3 => "str",
+        4 => "b",
+        5 => "e",
+        _ => "n",
+    }
+}
+
+fn attr_code(e: &quick_xml::events::BytesStart, key: &str) -> Option<u32> {
+    with_attr(e, key, |v| v.parse::<u32>().ok()).flatten()
+}
+
+const T_OTHER: u8 = 0;
+const T_SHEETDATA: u8 = 1;
+const T_ROW: u8 = 2;
+const T_CELL: u8 = 3;
+const T_V: u8 = 4;
+const T_F: u8 = 5;
+const T_IS: u8 = 6;
+const T_T: u8 = 7;
+
+fn tag_code(name: &str) -> u8 {
+    match name {
+        "sheetData" => T_SHEETDATA,
+        "row" => T_ROW,
+        "c" => T_CELL,
+        "v" => T_V,
+        "f" => T_F,
+        "is" => T_IS,
+        "t" => T_T,
+        _ => T_OTHER,
+    }
+}
+
+fn fast_ref_char(name: &str) -> Option<char> {
+    let num = name.strip_prefix('#')?;
+    let code = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        num.parse::<u32>().ok()?
+    };
+    char::from_u32(code)
+}
+
+/// Schneller Weg für einfache Arbeitsblätter: liest Zeilen und Zellen direkt
+/// als Strom, ohne für die ganze Tabelle einen XML-Baum aufzubauen. Blätter
+/// mit Sonderinhalten (verbundene Zellen, Spaltenbreiten, bedingte
+/// Formatierungen, Zeichnungen usw.) gehen weiter über den vollständigen Weg.
+fn scan_attr<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
+    let b = tag.as_bytes();
+    let kb = key.as_bytes();
+    if kb.is_empty() || b.len() <= kb.len() {
+        return None;
+    }
+    let mut i = 0usize;
+    while i + kb.len() < b.len() {
+        if (i == 0 || b[i - 1].is_ascii_whitespace()) && &b[i..i + kb.len()] == kb {
+            let mut j = i + kb.len();
+            while j < b.len() && b[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'=' {
+                j += 1;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < b.len() && (b[j] == b'"' || b[j] == b'\'') {
+                    let q = b[j];
+                    j += 1;
+                    let start = j;
+                    while j < b.len() && b[j] != q {
+                        j += 1;
+                    }
+                    return Some(&tag[start..j]);
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn append_unescaped(s: &str, out: &mut String) {
+    if !s.contains('&') {
+        out.push_str(s);
+        return;
+    }
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'&' {
+            if let Some(semi) = s[i..].find(';') {
+                let ent = &s[i + 1..i + semi];
+                let ch = match ent {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    other => fast_ref_char(other),
+                };
+                if let Some(ch) = ch {
+                    out.push(ch);
+                    i += semi + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = s[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+}
+
+/// Schneller Weg für einfache Arbeitsblätter: liest Zeilen und Zellen direkt
+/// aus dem XML-Text, ohne einen Baum oder Ereignisobjekte je Zelle aufzubauen.
+/// Blätter mit Sonderinhalten (verbundene Zellen, Spaltenbreiten, bedingte
+/// Formatierungen, Zeichnungen usw.) gehen weiter über den vollständigen Weg.
+fn import_sheet_fast(xml: &str, name: &str, shared: &[String], styles: &Styles) -> Option<Sheet> {
+    for tag in [
+        "<cols", "<mergeCells", "<conditionalFormatting", "<dataValidations", "<autoFilter", "<drawing",
+        "<hyperlinks", "<tableParts", "<pivot", "<legacyDrawing", "<extLst", "<sheetProtection",
+    ] {
+        if xml.contains(tag) {
+            return None;
+        }
+    }
+    let mut sheet = Sheet::new(name);
+    let Some(sd0) = xml.find("<sheetData") else { return Some(sheet) };
+    let sd_tag_end = sd0 + xml[sd0..].find('>')?;
+    if xml[sd0..sd_tag_end].ends_with('/') {
+        return Some(sheet);
+    }
+    let data_start = sd_tag_end + 1;
+    let data_end = xml[data_start..].find("</sheetData>").map(|i| data_start + i).unwrap_or(xml.len());
+    let mut row_counter: u32 = 0;
+    let mut shared_formulas: HashMap<String, (String, u32, u32)> = HashMap::new();
+    let mut pos = data_start;
+    while pos < data_end {
+        let Some(ro) = xml[pos..data_end].find("<row") else { break };
+        let rs = pos + ro;
+        let after_name = rs + 4;
+        if after_name >= data_end {
+            break;
+        }
+        let first = xml.as_bytes()[after_name];
+        if !(first.is_ascii_whitespace() || first == b'>' || first == b'/') {
+            pos = after_name;
+            continue;
+        }
+        let Some(rt_rel) = xml[rs..].find('>') else { break };
+        let rt_end = rs + rt_rel;
+        let rtag = &xml[rs..rt_end];
+        row_counter = scan_attr(rtag, "r").and_then(|v| v.parse::<u32>().ok()).unwrap_or(row_counter + 1);
+        if let Some(ht) = scan_attr(rtag, "ht").and_then(|v| v.parse::<f32>().ok()) {
+            if ht > 0.0 && row_counter >= 1 && row_counter <= MAX_ROWS {
+                let px = (ht * 4.0 / 3.0).clamp(12.0, 400.0);
+                if (px - crate::calc::DEFAULT_ROW_HEIGHT).abs() > 0.5 {
+                    sheet.row_heights.insert(row_counter, (px * 10.0).round() / 10.0);
+                }
+            }
+        }
+        if rtag.ends_with('/') {
+            pos = rt_end + 1;
+            continue;
+        }
+        let row_content_start = rt_end + 1;
+        let row_end = xml[row_content_start..data_end].find("</row>").map(|i| row_content_start + i).unwrap_or(data_end);
+        let row_xml = &xml[..row_end];
+        let mut col_counter: u32 = 1;
+        let mut cpos = row_content_start;
+        while cpos < row_end {
+            let Some(co) = row_xml[cpos..].find("<c") else { break };
+            let cs = cpos + co;
+            let after_c = cs + 2;
+            if after_c >= row_end {
+                break;
+            }
+            let cf = xml.as_bytes()[after_c];
+            if !(cf.is_ascii_whitespace() || cf == b'>' || cf == b'/') {
+                cpos = after_c;
+                continue;
+            }
+            let ct_rel = row_xml[cs..].find('>')?;
+            let ct_end = cs + ct_rel;
+            let ctag = &xml[cs..ct_end];
+            let (row_i, col_i) = match scan_attr(ctag, "r").and_then(parse_cell_ref) {
+                Some((r, c)) => {
+                    col_counter = c + 1;
+                    (r, c)
+                }
+                None => (row_counter, col_counter),
+            };
+            let xf = scan_attr(ctag, "s").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            let t = scan_attr(ctag, "t").unwrap_or("n");
+            if row_i == 0 || row_i > MAX_ROWS || col_i == 0 || col_i > MAX_COLS {
+                col_counter = col_counter.saturating_add(1);
+                cpos = ct_end + 1;
+                continue;
+            }
+            let fmt = styles.fmt(xf);
+            let mut input = String::new();
+            if ctag.ends_with('/') {
+                cpos = ct_end + 1;
+            } else {
+                let content_start = ct_end + 1;
+                let cend = row_xml[content_start..].find("</c>").map(|i| content_start + i).unwrap_or(row_end);
+                let content = &xml[content_start..cend];
+                // Formel: einfache Formeln direkt als Schnitt aus dem XML-Text
+                // übernehmen (ohne Zwischenkopien), damit große Blätter schnell bleiben.
+                let mut f_type = "";
+                let mut f_si = "";
+                let mut has_f = false;
+                let mut f_slice = "";
+                let mut f_owned = String::new();
+                if let Some(fi) = content.find("<f") {
+                    let after = fi + 2;
+                    let ok_boundary = content.as_bytes().get(after).map(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/').unwrap_or(false);
+                    if ok_boundary {
+                        let ft_rel = content[fi..].find('>')?;
+                        let ft_end = fi + ft_rel;
+                        let ftag = &content[fi..ft_end];
+                        f_type = scan_attr(ftag, "t").unwrap_or("");
+                        f_si = scan_attr(ftag, "si").unwrap_or("");
+                        has_f = true;
+                        if !ftag.ends_with('/') {
+                            let fs_start = ft_end + 1;
+                            let fs_end = content[fs_start..].find("</f>").map(|i| fs_start + i).unwrap_or(content.len());
+                            let raw = &content[fs_start..fs_end];
+                            if raw.contains('&') {
+                                append_unescaped(raw, &mut f_owned);
+                                f_slice = f_owned.as_str();
+                            } else {
+                                f_slice = raw;
+                            }
+                        }
+                    }
+                }
+                if has_f && (!f_slice.trim().is_empty() || f_type == "shared") {
+                    let ft = f_slice.trim();
+                    let mut put_formula = |ftext: &str, input: &mut String| {
+                        if ftext.contains("_xlfn.") || ftext.contains("_xlws.") {
+                            let cleaned = ftext.replace("_xlfn.", "").replace("_xlws.", "");
+                            input.reserve(cleaned.len() + 1);
+                            input.push('=');
+                            input.push_str(&cleaned);
+                        } else {
+                            input.reserve(ftext.len() + 1);
+                            input.push('=');
+                            input.push_str(ftext);
+                        }
+                    };
+                    if f_type == "shared" {
+                        if !ft.is_empty() {
+                            if !f_si.is_empty() {
+                                shared_formulas.insert(f_si.to_string(), (ft.to_string(), row_i, col_i));
+                            }
+                            put_formula(ft, &mut input);
+                        } else if let Some((master, mr, mc)) = shared_formulas.get(f_si) {
+                            let shifted = shift_formula(master, row_i as i64 - *mr as i64, col_i as i64 - *mc as i64);
+                            put_formula(&shifted, &mut input);
+                        }
+                    } else if !ft.is_empty() {
+                        put_formula(ft, &mut input);
+                    }
+                }
+                if input.is_empty() {
+                    match t {
+                        "inlineStr" => {
+                            if let Some(ii) = content.find("<is") {
+                                let after = ii + 3;
+                                let ok_boundary = content.as_bytes().get(after).map(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/').unwrap_or(false);
+                                if ok_boundary {
+                                    let is_tag_end = ii + content[ii..].find('>')?;
+                                    let mut k = is_tag_end + 1;
+                                    let is_end = content[k..].find("</is>").map(|i| k + i).unwrap_or(content.len());
+                                    while k < is_end {
+                                        let Some(tt_rel) = content[k..is_end].find("<t") else { break };
+                                        let ts = k + tt_rel;
+                                        let after_t = ts + 2;
+                                        let ok_t = content.as_bytes().get(after_t).map(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/').unwrap_or(false);
+                                        if !ok_t {
+                                            k = after_t;
+                                            continue;
+                                        }
+                                        let tt_end = ts + content[ts..].find('>')?;
+                                        let ttag = &content[ts..tt_end];
+                                        if ttag.ends_with('/') {
+                                            k = tt_end + 1;
+                                            continue;
+                                        }
+                                        let text_start = tt_end + 1;
+                                        let text_end = content[text_start..].find("</t>").map(|i| text_start + i).unwrap_or(is_end);
+                                        append_unescaped(&content[text_start..text_end], &mut input);
+                                        k = text_end + 4;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {
+                            let mut v_raw = "";
+                            let mut v_owned = String::new();
+                            if let Some(vi) = content.find("<v") {
+                                let after = vi + 2;
+                                let ok_boundary = content.as_bytes().get(after).map(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/').unwrap_or(false);
+                                if ok_boundary {
+                                    let vt_end = vi + content[vi..].find('>')?;
+                                    let vtag = &content[vi..vt_end];
+                                    if !vtag.ends_with('/') {
+                                        let vs = vt_end + 1;
+                                        let ve = content[vs..].find("</v>").map(|i| vs + i).unwrap_or(content.len());
+                                        let raw = &content[vs..ve];
+                                        if raw.contains('&') {
+                                            append_unescaped(raw, &mut v_owned);
+                                            v_raw = v_owned.as_str();
+                                        } else {
+                                            v_raw = raw;
+                                        }
+                                    }
+                                }
+                            }
+                            match t {
+                                "s" => {
+                                    if let Ok(idx) = v_raw.trim().parse::<usize>() {
+                                        if let Some(s) = shared.get(idx) {
+                                            input = s.clone();
+                                        }
+                                    }
+                                }
+                                "str" => input = v_raw.to_string(),
+                                "b" => input = if v_raw.trim() == "1" { "WAHR".to_string() } else { "FALSCH".to_string() },
+                                "e" => input = String::new(),
+                                _ => {
+                                    let v = v_raw.trim();
+                                    if !v.is_empty() {
+                                        input = v.to_string();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                cpos = cend + 4;
+            }
+            if input.is_empty() && fmt == CellFormat::default() {
+                col_counter = col_counter.saturating_add(1);
+                continue;
+            }
+            sheet.cells.insert((row_i, col_i), Cell { input, format: fmt });
+            col_counter = col_counter.saturating_add(1);
+        }
+        pos = row_end + 6;
+    }
+    Some(sheet)
+}
+
 fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme: &ooxml::Theme) -> Result<Sheet, String> {
+    if let Some(sh) = import_sheet_fast(xml, name, shared, styles) {
+        return Ok(sh);
+    }
     let root = ooxml::parse_xml(xml)?;
     let mut sheet = Sheet::new(name);
     if let Some(p) = root.find("pivot") {
@@ -682,8 +1069,61 @@ fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme
             }
         }
     }
-    if root.find("dataValidations").is_some() {
-        push_note(&mut sheet.unsupported, "Datenüberprüfungen");
+    if let Some(dvs) = root.child("dataValidations") {
+        for dv in dvs.kids_named("dataValidation") {
+            let ty = dv.attr("type").unwrap_or("none");
+            let kind = match ty {
+                "list" => "list",
+                "whole" => "whole",
+                "decimal" => "decimal",
+                "textLength" => "textLength",
+                "date" => "date",
+                "custom" => "custom",
+                other => {
+                    let note = format!("Datenüberprüfung mit unbekanntem Typ „{other}“");
+                    push_note(&mut sheet.unsupported, &note);
+                    continue;
+                }
+            };
+            let f1 = dv.child("formula1").map(|e| e.all_text().trim().to_string()).unwrap_or_default();
+            let f2 = dv.child("formula2").map(|e| e.all_text().trim().to_string()).unwrap_or_default();
+            if f1.is_empty() {
+                continue;
+            }
+            let op = dv.attr("operator").unwrap_or(if kind == "between" { "between" } else { "between" }).to_string();
+            let op = match op.as_str() {
+                "between" | "notBetween" | "greaterThan" | "greaterThanOrEqual" | "lessThan" | "lessThanOrEqual" | "equal" | "notEqual" => op,
+                _ => "between".to_string(),
+            };
+            let style = dv.attr("errorStyle").unwrap_or("stop").to_ascii_lowercase();
+            let error_style = match style.as_str() {
+                "warning" => "warning",
+                "information" => "information",
+                _ => "stop",
+            };
+            let show_dropdown = dv.attr("showDropDown") != Some("1") && dv.attr("showDropDown") != Some("true");
+            let show_error = dv.attr("showErrorMessage") != Some("0") && dv.attr("showErrorMessage") != Some("false");
+            for sq in dv.attr("sqref").unwrap_or("").split_whitespace() {
+                let Some(range) = parse_range(sq) else { continue };
+                if range[2] > MAX_ROWS || range[3] > MAX_COLS {
+                    continue;
+                }
+                sheet.validations.push(crate::calc::DataValidation {
+                    range,
+                    kind: kind.to_string(),
+                    operator: op.clone(),
+                    formula1: f1.clone(),
+                    formula2: f2.clone(),
+                    show_dropdown,
+                    show_error,
+                    prompt_title: dv.attr("promptTitle").unwrap_or("").to_string(),
+                    prompt: dv.attr("prompt").unwrap_or("").to_string(),
+                    error_title: dv.attr("errorTitle").unwrap_or("").to_string(),
+                    error: dv.attr("error").unwrap_or("").to_string(),
+                    error_style: error_style.to_string(),
+                });
+            }
+        }
     }
     Ok(sheet)
 }
@@ -958,7 +1398,6 @@ pub fn import_xlsx(data: &[u8], name: &str) -> Result<Workbook, String> {
             wb.sheets.iter_mut().for_each(|s| s.hidden = false);
         }
     }
-    wb.sanitize_loaded();
     Ok(wb)
 }
 
@@ -1560,6 +1999,75 @@ fn sheet_xml(sheet: &Sheet, styles: &mut StyleTable, strings: &mut SharedStrings
             range_ref(c.range),
             c.operator()
         ));
+    }
+    // Datenüberprüfungen: echte dataValidation-Einträge mit Formeln, Texten und Fehlerstil.
+    let dvs: Vec<&crate::calc::DataValidation> = sheet.validations.iter().filter(|v| v.range[0] >= 1 && v.range[1] >= 1 && v.range[2] <= MAX_ROWS && v.range[3] <= MAX_COLS).collect();
+    if !dvs.is_empty() {
+        s.push_str(&format!("<dataValidations count=\"{}\">", dvs.len()));
+        for v in dvs {
+            let ty = match v.kind.as_str() {
+                "list" => "list",
+                "whole" => "whole",
+                "decimal" => "decimal",
+                "textLength" => "textLength",
+                "date" => "date",
+                "custom" => "custom",
+                _ => continue,
+            };
+            let f1 = if v.kind == "list" {
+                let t = v.formula1.trim();
+                if t.starts_with('"') {
+                    t.to_string()
+                } else if let Some(r) = crate::calc::parse_range_text(t) {
+                    range_ref(r)
+                } else {
+                    let vals = crate::calc::dv_list_input_text(t);
+                    format!("\"{}\"", vals.replace(';', ","))
+                }
+            } else if v.kind == "custom" {
+                v.formula1.trim().trim_start_matches('=').to_string()
+            } else {
+                v.formula1.trim().to_string()
+            };
+            let style = match v.error_style.as_str() {
+                "warning" => "warning",
+                "information" => "information",
+                _ => "stop",
+            };
+            let show_input = !v.prompt_title.is_empty() || !v.prompt.is_empty();
+            s.push_str(&format!(
+                "<dataValidation type=\"{ty}\" errorStyle=\"{style}\" allowBlank=\"1\" showDropDown=\"{dd}\" showErrorMessage=\"{se}\" showInputMessage=\"{si}\"",
+                dd = if v.show_dropdown { "0" } else { "1" },
+                se = if v.show_error { "1" } else { "0" },
+                si = if show_input { "1" } else { "0" },
+            ));
+            if !v.error_title.is_empty() {
+                s.push_str(&format!(" errorTitle=\"{}\"", ooxml::xesc(&v.error_title)));
+            }
+            if !v.error.is_empty() {
+                s.push_str(&format!(" error=\"{}\"", ooxml::xesc(&v.error)));
+            }
+            if !v.prompt_title.is_empty() {
+                s.push_str(&format!(" promptTitle=\"{}\"", ooxml::xesc(&v.prompt_title)));
+            }
+            if !v.prompt.is_empty() {
+                s.push_str(&format!(" prompt=\"{}\"", ooxml::xesc(&v.prompt)));
+            }
+            if matches!(v.kind.as_str(), "whole" | "decimal" | "textLength" | "date") {
+                let op = match v.operator.as_str() {
+                    "greaterThan" | "greaterThanOrEqual" | "lessThan" | "lessThanOrEqual" | "equal" | "notEqual" | "notBetween" => v.operator.as_str(),
+                    _ => "between",
+                };
+                s.push_str(&format!(" operator=\"{op}\""));
+            }
+            s.push_str(&format!(" sqref=\"{}\">", range_ref(v.range)));
+            s.push_str(&format!("<formula1>{}</formula1>", ooxml::xesc(&f1)));
+            if matches!(v.kind.as_str(), "whole" | "decimal" | "textLength" | "date") && !v.formula2.trim().is_empty() {
+                s.push_str(&format!("<formula2>{}</formula2>", ooxml::xesc(v.formula2.trim())));
+            }
+            s.push_str("</dataValidation>");
+        }
+        s.push_str("</dataValidations>");
     }
     if let Some(rid) = drawing {
         s.push_str(&format!("<drawing r:id=\"{rid}\"/>"));
@@ -2591,5 +3099,80 @@ mod tests_pivot {
         let mut eng2 = Engine::new();
         let res2 = pivot_compute(&mut eng2, &wb2, "Tabelle1", &spec).unwrap();
         assert_eq!(res2.grand_total, Some(63.0));
+    }
+}
+
+#[cfg(test)]
+mod tests_dv_xlsx {
+    use super::*;
+    use crate::calc::{DataValidation, Workbook};
+
+    #[test]
+    fn data_validation_export_import_roundtrip() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Prüfung".into();
+        wb.sheets[0].validations.push(DataValidation {
+            range: [2, 2, 10, 2], kind: "list".into(), operator: "".into(),
+            formula1: "Offen;In Arbeit;Fertig".into(), formula2: "".into(), show_dropdown: true, show_error: true,
+            prompt_title: "Status".into(), prompt: "Bitte Status wählen.".into(),
+            error_title: "Falscher Status".into(), error: "Nur Offen, In Arbeit oder Fertig.".into(),
+            error_style: "stop".into(),
+        });
+        wb.sheets[0].validations.push(DataValidation {
+            range: [2, 3, 10, 3], kind: "whole".into(), operator: "between".into(),
+            formula1: "1".into(), formula2: "10".into(), show_dropdown: true, show_error: true,
+            prompt_title: "".into(), prompt: "".into(), error_title: "Zahl 1–10".into(), error: "Bitte 1 bis 10.".into(),
+            error_style: "warning".into(),
+        });
+        wb.sheets[0].validations.push(DataValidation {
+            range: [2, 4, 10, 4], kind: "custom".into(), operator: "between".into(),
+            formula1: "LÄNGE(D2)<=5".into(), formula2: "".into(), show_dropdown: true, show_error: true,
+            prompt_title: "".into(), prompt: "".into(), error_title: "".into(), error: "".into(),
+            error_style: "information".into(),
+        });
+        wb.sheets[0].validations.push(DataValidation {
+            range: [1, 5, 1, 5], kind: "list".into(), operator: "".into(),
+            formula1: "A2:A4".into(), formula2: "".into(), show_dropdown: false, show_error: false,
+            prompt_title: "".into(), prompt: "".into(), error_title: "".into(), error: "".into(),
+            error_style: "stop".into(),
+        });
+        wb.sheets[0].validations.push(DataValidation {
+            range: [5, 5, 5, 5], kind: "date".into(), operator: "greaterThan".into(),
+            formula1: "01.01.2025".into(), formula2: "".into(), show_dropdown: true, show_error: true,
+            prompt_title: "".into(), prompt: "".into(), error_title: "".into(), error: "".into(),
+            error_style: "stop".into(),
+        });
+        let out = export_xlsx(&wb);
+        let zip = ooxml::Zip::open(&out).unwrap();
+        let xml = zip.read_text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(xml.contains("<dataValidations count=\"5\">"), "dataValidations fehlen: {xml}");
+        assert!(xml.contains("type=\"list\""), "list fehlt");
+        assert!(xml.contains("type=\"whole\"") && xml.contains("operator=\"between\""), "whole/operator fehlt");
+        assert!(xml.contains("type=\"custom\""), "custom fehlt");
+        assert!(xml.contains("<formula1>&quot;Offen,In Arbeit,Fertig&quot;</formula1>") || xml.contains("<formula1>\"Offen,In Arbeit,Fertig\"</formula1>"), "Listenformel: {xml}");
+        assert!(xml.contains("formula1>1</formula1><formula2>10</formula2>"), "Grenzen fehlen");
+        assert!(xml.contains("showDropDown=\"0\""), "Pfeil-Attribut fehlt");
+        assert!(xml.contains("showDropDown=\"1\""), "ausgeblendeter Pfeil fehlt");
+        assert!(xml.contains("errorStyle=\"warning\""), "Warnungsstil fehlt");
+        assert!(xml.contains("errorStyle=\"information\""), "Informationsstil fehlt");
+        assert!(xml.contains("promptTitle=\"Status\"") && xml.contains("prompt=\"Bitte Status wählen.\""), "Eingabemeldung fehlt");
+        assert!(xml.contains("errorTitle=\"Falscher Status\"") && xml.contains("error=\"Nur Offen, In Arbeit oder Fertig.\""), "Fehlermeldung fehlt");
+        assert!(xml.contains("sqref=\"B2:B10\"") && xml.contains("sqref=\"E1:E1\""), "sqref fehlt");
+        let back = import_xlsx(&out, "dv.xlsx").unwrap();
+        let sh = &back.sheets[0];
+        assert!(sh.unsupported.is_empty(), "Datenüberprüfungen dürfen nicht mehr als nicht übernommen gelten: {:?}", sh.unsupported);
+        assert_eq!(sh.validations.len(), 5);
+        let v = &sh.validations[0];
+        assert_eq!((v.range, v.kind.as_str(), v.formula1.as_str()), ([2, 2, 10, 2], "list", "\"Offen,In Arbeit,Fertig\""));
+        assert!(v.show_dropdown && v.show_error);
+        assert_eq!((v.prompt_title.as_str(), v.prompt.as_str(), v.error_title.as_str(), v.error.as_str(), v.error_style.as_str()), ("Status", "Bitte Status wählen.", "Falscher Status", "Nur Offen, In Arbeit oder Fertig.", "stop"));
+        let w = &sh.validations[1];
+        assert_eq!((w.kind.as_str(), w.operator.as_str(), w.formula1.as_str(), w.formula2.as_str(), w.error_style.as_str()), ("whole", "between", "1", "10", "warning"));
+        let c = &sh.validations[2];
+        assert_eq!((c.kind.as_str(), c.formula1.as_str(), c.error_style.as_str()), ("custom", "LÄNGE(D2)<=5", "information"));
+        let n = &sh.validations[3];
+        assert!(!n.show_dropdown && !n.show_error, "Pfeil/Fehlerhinweis aus");
+        let d = &sh.validations[4];
+        assert_eq!((d.kind.as_str(), d.operator.as_str(), d.formula1.as_str()), ("date", "greaterThan", "01.01.2025"));
     }
 }

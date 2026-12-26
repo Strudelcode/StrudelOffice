@@ -1,0 +1,260 @@
+    Checking strudel-core v0.1.0 (/workspace/chats/414930c9ff5ca99841ee0a9c/crates/strudel-core)
+warning: unused import: `Sheet`
+ --> crates/strudel-core/src/roundtrip.rs:5:31
+  |
+5 | use crate::calc::{CellFormat, Sheet, Workbook};
+  |                               ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ListKind`
+ --> crates/strudel-core/src/roundtrip.rs:9:31
+  |
+9 | use crate::writer::{Document, ListKind};
+  |                               ^^^^^^^^
+
+warning: use of deprecated method `quick_xml::events::attributes::Attribute::<'a>::unescape_value`: use `Self::normalized_value()`
+   --> crates/strudel-core/src/ooxml.rs:254:27
+    |
+254 |         let val = match a.unescape_value() {
+    |                           ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: variable does not need to be mutable
+   --> crates/strudel-core/src/ooxml.rs:845:23
+    |
+845 |     let (mut hue, mut sat) = if (max - min).abs() < 1e-9 {
+    |                   ----^^^
+    |                   |
+    |                   help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `gi`
+    --> crates/strudel-core/src/pptx.rs:1052:14
+     |
+1052 |         for (gi, a) in g.iter().enumerate() {
+     |              ^^ help: if this is intentional, prefix it with an underscore: `_gi`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `f`
+    --> crates/strudel-core/src/pptx.rs:1075:22
+     |
+1075 |                 Some(f) => format!(
+     |                      ^ help: if this is intentional, prefix it with an underscore: `_f`
+
+warning: value assigned to `used` is never read
+    --> crates/strudel-core/src/writer.rs:2197:17
+     |
+2197 |                 used = 0.0;
+     |                 ^^^^^^^^^^ this value is reassigned later and never used
+...
+2202 |                 used = h2 + self.tables_height_after(i);
+     |                 --------------------------------------- `used` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `Expr` is more private than the item `parse_formula`
+    --> crates/strudel-core/src/calc.rs:2671:1
+     |
+2671 | pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse_formula` is reachable at visibility `pub`
+     |
+note: but type `Expr` is only usable at visibility `pub(self)`
+    --> crates/strudel-core/src/calc.rs:2413:1
+     |
+2413 | enum Expr {
+     | ^^^^^^^^^
+     = note: `#[warn(private_interfaces)]` on by default
+
+warning: method `merge` is never used
+    --> crates/strudel-core/src/calc.rs:4473:8
+     |
+4463 | impl PivotAcc {
+     | ------------- method in this implementation
+...
+4473 |     fn merge(&mut self, o: &PivotAcc) {
+     |        ^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `pivot_range_ref` is never used
+    --> crates/strudel-core/src/calc.rs:4493:4
+     |
+4493 | fn pivot_range_ref(sheet: &str, r0: u32, c0: u32, r1: u32, c1: u32) -> String {
+     |    ^^^^^^^^^^^^^^^
+
+warning: variable `cTn` should have a snake case name
+   --> crates/strudel-core/src/pptx.rs:473:22
+    |
+473 | fn map_timing_effect(cTn: &XEl, filters: &[String]) -> Option<&'static str> {
+    |                      ^^^ help: convert the identifier to snake case: `c_tn`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: `strudel-core` (lib) generated 11 warnings (run `cargo fix --lib -p strudel-core` to apply 5 suggestions)
+    Checking strudel-web v0.1.0 (/workspace/chats/414930c9ff5ca99841ee0a9c/crates/strudel-web)
+warning: variable does not need to be mutable
+    --> crates/strudel-web/src/calc_ui.rs:4475:17
+     |
+4475 |         let mut c = cell;
+     |             ----^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `stop_cls`
+    --> crates/strudel-web/src/slides_ui.rs:1005:9
+     |
+1005 |     let stop_cls = if st.anim_playing { " playing" } else { "" };
+     |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stop_cls`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `items` is never read
+    --> crates/strudel-web/src/lib.rs:1319:74
+     |
+1319 |         let mut items: Vec<(&'static str, &'static str, &'static str)> = Vec::new();
+     |                                                                          ^^^^^^^^^^ this value is reassigned later and never used
+...
+1340 |             items = context_items(app);
+     |             ----- `items` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> crates/strudel-web/src/lib.rs:2002:13
+     |
+2002 |     let mut read_all = |wb: &Workbook, engine: &mut Engine, sink: &mut f64| {
+     |         ----^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: constant `HEADER_W` is never used
+  --> crates/strudel-web/src/calc_ui.rs:15:7
+   |
+15 | const HEADER_W: f64 = 46.0;
+   |       ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `HEADER_H` is never used
+  --> crates/strudel-web/src/calc_ui.rs:16:7
+   |
+16 | const HEADER_H: f64 = 24.0;
+   |       ^^^^^^^^
+
+warning: function `chart_data` is never used
+    --> crates/strudel-web/src/calc_ui.rs:6518:4
+     |
+6518 | fn chart_data(st: &mut CalcState, c: &Chart) -> (Vec<String>, Vec<(String, Vec<Option<f64>>)>) {
+     |    ^^^^^^^^^^
+
+warning: function `set_input_value` is never used
+  --> crates/strudel-web/src/dom.rs:87:8
+   |
+87 | pub fn set_input_value(id: &str, value: &str) {
+   |        ^^^^^^^^^^^^^^^
+
+warning: function `add_class` is never used
+   --> crates/strudel-web/src/dom.rs:109:8
+    |
+109 | pub fn add_class(id: &str, class: &str) {
+    |        ^^^^^^^^^
+
+warning: function `remove_class` is never used
+   --> crates/strudel-web/src/dom.rs:115:8
+    |
+115 | pub fn remove_class(id: &str, class: &str) {
+    |        ^^^^^^^^^^^^
+
+warning: function `toggle_class_by_id` is never used
+   --> crates/strudel-web/src/dom.rs:121:8
+    |
+121 | pub fn toggle_class_by_id(id: &str, class: &str, on: bool) {
+    |        ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_text_input_target` is never used
+   --> crates/strudel-web/src/dom.rs:293:8
+    |
+293 | pub fn is_text_input_target(target: &EventTarget) -> bool {
+    |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `event_target_element` is never used
+   --> crates/strudel-web/src/dom.rs:312:8
+    |
+312 | pub fn event_target_element(ev: &Event) -> Option<Element> {
+    |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `OPEN` is never used
+ --> crates/strudel-web/src/icons.rs:3:7
+  |
+3 | const OPEN: &str = "<svg class=\"svg\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-...
+  |       ^^^^
+
+warning: constant `END` is never used
+ --> crates/strudel-web/src/icons.rs:4:7
+  |
+4 | const END: &str = "</svg>";
+  |       ^^^
+
+warning: function `icon16` is never used
+  --> crates/strudel-web/src/icons.rs:83:8
+   |
+83 | pub fn icon16(name: &str) -> &'static str {
+   |        ^^^^^^
+
+warning: function `svg_wrap` is never used
+  --> crates/strudel-web/src/icons.rs:88:8
+   |
+88 | pub fn svg_wrap(inner: &str) -> String {
+   |        ^^^^^^^^
+
+warning: function `has_text_selection` is never used
+   --> crates/strudel-web/src/slides_ui.rs:613:4
+    |
+613 | fn has_text_selection(st: &SlidesState) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `page_inner_html` is never used
+   --> crates/strudel-web/src/writer_ui.rs:878:8
+    |
+878 | pub fn page_inner_html(doc: &Document) -> String {
+    |        ^^^^^^^^^^^^^^^
+
+warning: function `page_inner_html_sel` is never used
+   --> crates/strudel-web/src/writer_ui.rs:883:8
+    |
+883 | pub fn page_inner_html_sel(doc: &Document, img_sel: Option<(usize, usize)>) -> String {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `page_count` is never used
+    --> crates/strudel-web/src/writer_ui.rs:1906:4
+     |
+1906 | fn page_count(st: &WriterState) -> usize {
+     |    ^^^^^^^^^^
+
+warning: function `flush` is never used
+    --> crates/strudel-web/src/writer_ui.rs:5692:8
+     |
+5692 | pub fn flush(app: &App) {
+     |        ^^^^^
+
+warning: unused `Result` that must be used
+    --> crates/strudel-web/src/writer_ui.rs:2665:9
+     |
+2665 |         r.select_node_contents(p);
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: this `Result` may be an `Err` variant, which should be handled
+     = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
+     |
+2665 |         let _unused = r.select_node_contents(p);
+     |         +++++++++++++
+
+warning: `strudel-web` (lib) generated 23 warnings (run `cargo fix --lib -p strudel-web` to apply 3 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.07s

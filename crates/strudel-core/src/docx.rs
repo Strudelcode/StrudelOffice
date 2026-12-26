@@ -10,7 +10,7 @@
 //! `export_docx` schreibt denselben Umfang wieder als .docx (Office Open XML).
 
 use crate::ooxml::{self, XEl, Zip};
-use crate::writer::{Align, Comment, DocShape, Document, Footnote, ListKind, Merge, Paragraph, Run, Table, TextBox, TOC_STYLE, CM};
+use crate::writer::{Align, Comment, DocShape, Document, Footnote, FormatPatch, FormatRev, ListKind, MarkRev, Merge, ParaFormatPatch, ParaFormatRev, Paragraph, RevKind, Revision, Run, Table, TextBox, TOC_STYLE, CM};
 
 pub(crate) struct Styles {
     font: Option<String>,
@@ -222,6 +222,19 @@ fn run_props(rpr: &XEl, run: &mut Run, theme: &ooxml::Theme) {
     run.size = rpr.child("sz").and_then(|s| s.attr("val")).and_then(|v| v.parse::<f32>().ok()).map(|v| v / 2.0);
 }
 
+fn old_format_patch(old: &Run, new: &Run) -> FormatPatch {
+    let mut p = FormatPatch::default();
+    if old.bold != new.bold { p.bold = Some(old.bold); }
+    if old.italic != new.italic { p.italic = Some(old.italic); }
+    if old.underline != new.underline { p.underline = Some(old.underline); }
+    if old.strike != new.strike { p.strike = Some(old.strike); }
+    if old.color != new.color { p.color = Some(old.color.clone()); }
+    if old.font != new.font { p.font = Some(old.font.clone()); }
+    if old.size != new.size { p.size = Some(old.size); }
+    if old.highlight != new.highlight { p.highlight = Some(old.highlight.clone()); }
+    p
+}
+
 fn run_image(r: &XEl, zip: &Zip, rels: &[ooxml::Rel], usable: f32) -> Option<Run> {
     // DrawingML: wp:extent (Größe) + a:blip r:embed (Bild); VML: v:imagedata r:id.
     let mut rid: Option<String> = None;
@@ -300,7 +313,7 @@ enum Item {
 }
 
 /// Sammelt den Inhalt eines Absatzes in Lesereihenfolge.
-fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme, out: &mut Vec<Item>, in_field: &mut u32, depth: usize, usable: f32) {
+fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme, out: &mut Vec<Item>, in_field: &mut u32, depth: usize, usable: f32, rev_ctx: Option<Revision>) {
     if depth > 10 {
         return;
     }
@@ -345,7 +358,7 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
                 let mut comment_ref: Option<u32> = None;
                 for c in k.elems() {
                     match c.name.as_str() {
-                        "t" => text.push_str(&c.all_text()),
+                        "t" | "delText" => text.push_str(&c.all_text()),
                         "tab" => text.push(' '),
                         "footnoteReference" => {
                             footnote = c.attr("id").and_then(|v| v.parse::<u32>().ok());
@@ -372,6 +385,24 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
                     let mut run = Run { text, ..Default::default() };
                     if let Some(rpr) = k.child("rPr") {
                         run_props(rpr, &mut run, theme);
+                        if let Some(rc) = rpr.child("rPrChange") {
+                            let mut oldrun = Run::default();
+                            if let Some(orp) = rc.child("rPr") {
+                                run_props(orp, &mut oldrun, theme);
+                            }
+                            let old = old_format_patch(&oldrun, &run);
+                            if !old.is_empty() {
+                                run.format_rev = Some(FormatRev {
+                                    id: rc.attr("id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+                                    author: rc.attr("author").unwrap_or("").to_string(),
+                                    date: rc.attr("date").unwrap_or("").to_string(),
+                                    old,
+                                });
+                            }
+                        }
+                    }
+                    if let Some(rv) = rev_ctx.clone() {
+                        run.revision = Some(rv);
                     }
                     out.push(Item::Run(run));
                 }
@@ -388,19 +419,33 @@ fn collect_items(el: &XEl, zip: &Zip, rels: &[ooxml::Rel], theme: &ooxml::Theme,
             "fldSimple" => {
                 let instr = k.attr("instr").unwrap_or("").to_ascii_uppercase();
                 if !instr.contains("PAGE") {
-                    collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable);
+                    collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable, rev_ctx.clone());
                 }
             }
-            "hyperlink" | "ins" | "smartTag" | "sdtContent" => collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable),
+            "hyperlink" | "smartTag" | "sdtContent" => collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable, rev_ctx.clone()),
+            "ins" => {
+                let id = k.attr("id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+                let author = k.attr("author").unwrap_or("").to_string();
+                let date = k.attr("date").unwrap_or("").to_string();
+                let rev = Revision { kind: RevKind::Ins, id, author, date };
+                collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable, Some(rev));
+            }
+            "del" => {
+                let id = k.attr("id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+                let author = k.attr("author").unwrap_or("").to_string();
+                let date = k.attr("date").unwrap_or("").to_string();
+                let rev = Revision { kind: RevKind::Del, id, author, date };
+                collect_items(k, zip, rels, theme, out, in_field, depth + 1, usable, Some(rev));
+            }
             "sdt" => {
                 if let Some(c) = k.child("sdtContent") {
-                    collect_items(c, zip, rels, theme, out, in_field, depth + 1, usable);
+                    collect_items(c, zip, rels, theme, out, in_field, depth + 1, usable, rev_ctx.clone());
                 }
             }
             // Alternativer Inhalt (DrawingML + VML-Fallback): nur den ersten Zweig lesen.
             "AlternateContent" => {
                 if let Some(branch) = k.child("Choice").or_else(|| k.child("Fallback")) {
-                    collect_items(branch, zip, rels, theme, out, in_field, depth + 1, usable);
+                    collect_items(branch, zip, rels, theme, out, in_field, depth + 1, usable, rev_ctx.clone());
                 }
             }
             _ => {}
@@ -453,9 +498,55 @@ fn convert_paragraph(p: &XEl, zip: &Zip, rels: &[ooxml::Rel], styles: &Styles, t
         })
     });
 
+    let mut pformat_rev: Option<ParaFormatRev> = None;
+    if let Some(pc) = ppr.and_then(|x| x.child("pPrChange")) {
+        let oldppr = pc.child("pPr");
+        let old_style = oldppr
+            .and_then(|x| x.child("pStyle"))
+            .and_then(|x| x.attr("val"))
+            .and_then(|id| styles.preset_of(id))
+            .map(|s| s.to_string());
+        let old_align = match oldppr.and_then(|x| x.child("jc")).and_then(|x| x.attr("val")) {
+            Some("center") => Align::Center,
+            Some("right") | Some("end") => Align::Right,
+            Some("both") | Some("distribute") => Align::Justify,
+            _ => Align::Left,
+        };
+        let cur_style = preset.map(|s| s.to_string());
+        let mut oldp = ParaFormatPatch::default();
+        if old_style != cur_style {
+            oldp.style = Some(old_style);
+        }
+        if old_align != align {
+            oldp.align = Some(old_align);
+        }
+        if oldp.align.is_some() || oldp.style.is_some() {
+            pformat_rev = Some(ParaFormatRev {
+                id: pc.attr("id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+                author: pc.attr("author").unwrap_or("").to_string(),
+                date: pc.attr("date").unwrap_or("").to_string(),
+                old: oldp,
+            });
+        }
+    }
+    let mut mark_rev: Option<MarkRev> = None;
+    if let Some(rpr) = ppr.and_then(|x| x.child("rPr")) {
+        for tag in ["ins", "del"] {
+            if let Some(e) = rpr.child(tag) {
+                mark_rev = Some(MarkRev {
+                    kind: if tag == "ins" { RevKind::Ins } else { RevKind::Del },
+                    id: e.attr("id").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+                    author: e.attr("author").unwrap_or("").to_string(),
+                    date: e.attr("date").unwrap_or("").to_string(),
+                    old_paras: Vec::new(),
+                });
+                break;
+            }
+        }
+    }
     let mut items = Vec::new();
     let mut in_field = 0u32;
-    collect_items(p, zip, rels, theme, &mut items, &mut in_field, 0, usable);
+    collect_items(p, zip, rels, theme, &mut items, &mut in_field, 0, usable, None);
     // Kommentarbereiche dieses Absatzes zuerst sammeln: ein commentReference
     // ohne commentRangeStart/End ist ein Punkt-Anker an der Cursorstelle.
     for it in &items {
@@ -503,7 +594,7 @@ fn convert_paragraph(p: &XEl, zip: &Zip, rels: &[ooxml::Rel], styles: &Styles, t
         }
     }
     let make = |runs: Vec<Run>| {
-        let mut para = Paragraph { runs, align, list, indent, style: preset.map(|s| s.to_string()), border: border.clone(), ..Default::default() };
+        let mut para = Paragraph { runs, align, list, indent, style: preset.map(|s| s.to_string()), border: border.clone(), format_rev: pformat_rev.clone(), mark_rev: mark_rev.clone(), ..Default::default() };
         para.normalize();
         para
     };
@@ -1137,6 +1228,27 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
             _ => {}
         }
     }
+    // Absatzmarken-Löschung: Word führt den folgenden Absatz im selben
+    // Absatz zusammen; die alte Trennung bleibt für „Ablehnen“ erhalten.
+    let mut mi = 0usize;
+    while mi < doc.paragraphs.len() {
+        let is_del = doc.paragraphs[mi].mark_rev.as_ref().map(|m| m.kind == RevKind::Del).unwrap_or(false);
+        if is_del && mi + 1 < doc.paragraphs.len() {
+            let first = doc.paragraphs[mi].clone();
+            let mut first_clean = first.clone();
+            first_clean.mark_rev = None;
+            let second = doc.paragraphs.remove(mi + 1);
+            let mut merged = first.clone();
+            merged.runs.extend(second.runs.clone());
+            merged.normalize();
+            if let Some(mr) = merged.mark_rev.as_mut() {
+                mr.old_paras = vec![first_clean, second];
+            }
+            doc.paragraphs[mi] = merged;
+            continue;
+        }
+        mi += 1;
+    }
     if doc.paragraphs.is_empty() {
         doc.paragraphs.push(Paragraph::new());
     }
@@ -1225,7 +1337,7 @@ pub(crate) fn title_from_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base).trim();
     if stem.is_empty() {
-        crate::i18n::t("Dokument1")
+        "Dokument1".to_string()
     } else {
         stem.to_string()
     }
@@ -1307,7 +1419,7 @@ impl Media {
     }
 }
 
-fn rpr_xml(run: &Run) -> String {
+fn rpr_props(run: &Run) -> String {
     let mut s = String::new();
     if let Some(f) = &run.font {
         let f = ooxml::xesc(f);
@@ -1341,6 +1453,23 @@ fn rpr_xml(run: &Run) -> String {
             s.push_str(&format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{hex}\"/>"));
         }
     }
+    s
+}
+
+fn rpr_xml(run: &Run) -> String {
+    let mut s = rpr_props(run);
+    if let Some(fr) = &run.format_rev {
+        let old = run.with_old_format();
+        let op = rpr_props(&old);
+        let oldrpr = if op.is_empty() { "<w:rPr/>".to_string() } else { format!("<w:rPr>{op}</w:rPr>") };
+        s.push_str(&format!(
+            "<w:rPrChange w:id=\"{}\" w:author=\"{}\" w:date=\"{}\">{}</w:rPrChange>",
+            fr.id,
+            ooxml::xesc(&fr.author),
+            ooxml::xesc(&fr.date),
+            oldrpr
+        ));
+    }
     if s.is_empty() {
         s
     } else {
@@ -1348,13 +1477,14 @@ fn rpr_xml(run: &Run) -> String {
     }
 }
 
-fn text_run_xml(run: &Run) -> String {
+fn text_run_xml(run: &Run, deleted: bool) -> String {
     let rpr = rpr_xml(run);
     let mut inner = String::new();
     let mut buf = String::new();
     let flush = |buf: &mut String, inner: &mut String| {
         if !buf.is_empty() {
-            inner.push_str(&format!("<w:t xml:space=\"preserve\">{}</w:t>", ooxml::xesc(buf)));
+            let tag = if deleted { "w:delText" } else { "w:t" };
+            inner.push_str(&format!("<{tag} xml:space=\"preserve\">{}</{tag}>", ooxml::xesc(buf)));
             buf.clear();
         }
     };
@@ -1553,6 +1683,45 @@ fn para_xml(p: &Paragraph, media: &mut Media, rels: &mut Rels, docpr: &mut u32, 
     if let Some(j) = jc {
         ppr.push_str(&format!("<w:jc w:val=\"{j}\"/>"));
     }
+    if let Some(mr) = &p.mark_rev {
+        let tag = if mr.kind == RevKind::Ins { "w:ins" } else { "w:del" };
+        ppr.push_str(&format!(
+            "<w:rPr><{tag} w:id=\"{}\" w:author=\"{}\" w:date=\"{}\"/></w:rPr>",
+            mr.id,
+            ooxml::xesc(&mr.author),
+            ooxml::xesc(&mr.date)
+        ));
+    }
+    if let Some(fr) = &p.format_rev {
+        let mut oldppr = String::new();
+        if let Some(st) = &fr.old.style {
+            match st.as_deref() {
+                Some("title") => oldppr.push_str("<w:pStyle w:val=\"Title\"/>"),
+                Some("h1") => oldppr.push_str("<w:pStyle w:val=\"Heading1\"/>"),
+                Some("h2") => oldppr.push_str("<w:pStyle w:val=\"Heading2\"/>"),
+                Some("h3") => oldppr.push_str("<w:pStyle w:val=\"Heading3\"/>"),
+                Some("toc") => oldppr.push_str("<w:pStyle w:val=\"TOCHeading\"/>"),
+                Some("quote") => oldppr.push_str("<w:pStyle w:val=\"Quote\"/>"),
+                _ => {}
+            }
+        }
+        if let Some(a) = fr.old.align {
+            match a {
+                Align::Center => oldppr.push_str("<w:jc w:val=\"center\"/>"),
+                Align::Right => oldppr.push_str("<w:jc w:val=\"right\"/>"),
+                Align::Justify => oldppr.push_str("<w:jc w:val=\"both\"/>"),
+                Align::Left => {}
+            }
+        }
+        let oldpr = if oldppr.is_empty() { "<w:pPr/>".to_string() } else { format!("<w:pPr>{oldppr}</w:pPr>") };
+        ppr.push_str(&format!(
+            "<w:pPrChange w:id=\"{}\" w:author=\"{}\" w:date=\"{}\">{}</w:pPrChange>",
+            fr.id,
+            ooxml::xesc(&fr.author),
+            ooxml::xesc(&fr.date),
+            oldpr
+        ));
+    }
     let mut runs = String::new();
     let mut active: Vec<u32> = Vec::new();
     for r in &p.runs {
@@ -1574,7 +1743,22 @@ fn para_xml(p: &Paragraph, media: &mut Media, rels: &mut Rels, docpr: &mut u32, 
         } else if r.image.is_some() {
             runs.push_str(&image_run(r, media, rels, docpr, usable));
         } else if !r.text.is_empty() {
-            runs.push_str(&text_run_xml(r));
+            let deleted = r.revision.as_ref().map(|rv| rv.kind == RevKind::Del).unwrap_or(false);
+            let inner = text_run_xml(r, deleted);
+            if let Some(rv) = &r.revision {
+                let tag = if rv.kind == RevKind::Ins { "w:ins" } else { "w:del" };
+                let esc_author = ooxml::xesc(&rv.author);
+                runs.push_str(&format!(
+                    "<{tag} w:id=\"{id}\" w:author=\"{author}\" w:date=\"{date}\">{inner}</{tag}>",
+                    tag = tag,
+                    id = rv.id,
+                    author = esc_author,
+                    date = ooxml::xesc(&rv.date),
+                    inner = inner
+                ));
+            } else {
+                runs.push_str(&inner);
+            }
         } else if !ids.is_empty() {
             // Punkt-Anker: Bereich sofort schließen und Referenz ausgeben.
             for id in active.clone() {
@@ -1986,14 +2170,27 @@ pub fn export_docx(doc: &Document) -> Vec<u8> {
         } else {
             None
         };
-        let mut cstate = CommentExportState { roots: &anchored_roots, replies: &comment_replies, refs_done: &mut comment_refs_done };
-        let mut xml = para_xml(p, &mut media, &mut rels, &mut docpr, usable, toc_ctx, &mut cstate);
-        if let Some(name) = anchors.get(&i) {
-            let id = i + 1;
-            xml = xml.replacen("<w:p>", &format!("<w:p><w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>"), 1);
-            xml = xml.replacen("</w:p>", &format!("<w:bookmarkEnd w:id=\"{id}\"/></w:p>"), 1);
+        let split_del = p.mark_rev.as_ref().filter(|m| m.kind == RevKind::Del && m.old_paras.len() >= 2).cloned();
+        if let Some(mr) = split_del {
+            // Gelöschte Absatzmarke: Word schreibt die beiden Absätze getrennt
+            // und markiert die Marke des ersten mit w:del.
+            let mut p1 = mr.old_paras[0].clone();
+            p1.mark_rev = Some(MarkRev { kind: RevKind::Del, id: mr.id, author: mr.author.clone(), date: mr.date.clone(), old_paras: Vec::new() });
+            let p2 = mr.old_paras[1].clone();
+            let mut cs1 = CommentExportState { roots: &anchored_roots, replies: &comment_replies, refs_done: &mut comment_refs_done };
+            body.push_str(&para_xml(&p1, &mut media, &mut rels, &mut docpr, usable, None, &mut cs1));
+            let mut cs2 = CommentExportState { roots: &anchored_roots, replies: &comment_replies, refs_done: &mut comment_refs_done };
+            body.push_str(&para_xml(&p2, &mut media, &mut rels, &mut docpr, usable, toc_ctx, &mut cs2));
+        } else {
+            let mut cstate = CommentExportState { roots: &anchored_roots, replies: &comment_replies, refs_done: &mut comment_refs_done };
+            let mut xml = para_xml(p, &mut media, &mut rels, &mut docpr, usable, toc_ctx, &mut cstate);
+            if let Some(name) = anchors.get(&i) {
+                let id = i + 1;
+                xml = xml.replacen("<w:p>", &format!("<w:p><w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>"), 1);
+                xml = xml.replacen("</w:p>", &format!("<w:bookmarkEnd w:id=\"{id}\"/></w:p>"), 1);
+            }
+            body.push_str(&xml);
         }
-        body.push_str(&xml);
         last_table = false;
         for t in doc.tables.iter().filter(|t| t.after == i) {
             body.push_str(&table_xml(t));
@@ -2591,6 +2788,111 @@ mod tests_o {
         assert_eq!(texts, vec!["«Anrede»", "«Name»", "«Straße»", "«PLZ» «Ort»", "Ohne Platzhalter."]);
         assert_eq!(back.header, "An: «Name»");
         assert_eq!(crate::roundtrip::compare_docx(&doc, &back), Vec::<String>::new());
+    }
+
+    #[test]
+    fn revisions_export_import_and_accept_roundtrip() {
+        let mut doc = Document::with_text("T", &["Hallo Welt"]);
+        doc.replace_range(5, 5, " schöne");
+        doc.apply_revision(5, 12, RevKind::Ins, "Anna Prüfer", "2026-12-26T09:00:00Z", 1);
+        doc.apply_revision(13, 17, RevKind::Del, "Anna Prüfer", "2026-12-26T09:00:05Z", 2);
+        let out = export_docx(&doc);
+        let zip = Zip::open(&out).unwrap();
+        let xml = zip.read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<w:ins w:id=\"1\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T09:00:00Z\">"), "w:ins fehlt");
+        assert!(xml.contains("<w:del w:id=\"2\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T09:00:05Z\">"), "w:del fehlt");
+        assert!(xml.contains("<w:delText xml:space=\"preserve\">Welt</w:delText>"), "w:delText fehlt");
+        assert!(xml.contains("<w:t xml:space=\"preserve\"> schöne</w:t>"), "Einfügungstext fehlt");
+        let back = import_docx(&out, "export.docx").unwrap();
+        assert_eq!(back.flat_text(), "Hallo schöne Welt");
+        let ins: Vec<_> = back.paragraphs[0].runs.iter().filter(|r| r.revision.as_ref().map(|v| v.kind) == Some(RevKind::Ins)).collect();
+        let del: Vec<_> = back.paragraphs[0].runs.iter().filter(|r| r.revision.as_ref().map(|v| v.kind) == Some(RevKind::Del)).collect();
+        assert!(ins.iter().any(|r| r.text == " schöne" && r.revision.as_ref().unwrap().author == "Anna Prüfer"));
+        assert!(del.iter().any(|r| r.text == "Welt" && r.revision.as_ref().unwrap().date == "2026-12-26T09:00:05Z"));
+        let mut acc = back.clone();
+        acc.accept_all_revisions();
+        assert_eq!(acc.flat_text(), "Hallo schöne ");
+        let out2 = export_docx(&acc);
+        let back2 = import_docx(&out2, "acc.docx").unwrap();
+        assert_eq!(back2.flat_text(), "Hallo schöne ");
+        assert!(back2.paragraphs[0].runs.iter().all(|r| r.revision.is_none()));
+        let mut rej = back.clone();
+        rej.reject_all_revisions();
+        assert_eq!(rej.flat_text(), "Hallo Welt");
+    }
+
+    #[test]
+    fn revisions_format_and_paragraph_mark_roundtrip() {
+        let mut doc = Document::with_text("T", &["Hallo Welt"]);
+        doc.apply_format_tracked(0, 5, &FormatPatch { bold: Some(true), size: Some(Some(14.0)), color: Some(Some("#c00000".into())), ..Default::default() }, "Anna Prüfer", "2026-12-26T11:00:00Z", 1);
+        doc.set_alignment_tracked(0, 10, Align::Center, "Anna Prüfer", "2026-12-26T11:00:01Z", 2);
+        let old_p = doc.paragraphs[0].clone();
+        doc.insert_paragraph_break(5);
+        doc.paragraphs[1].mark_rev = Some(MarkRev { kind: RevKind::Ins, id: 3, author: "Anna Prüfer".into(), date: "2026-12-26T11:00:02Z".into(), old_paras: vec![old_p] });
+        let out = export_docx(&doc);
+        let zip = Zip::open(&out).unwrap();
+        let xml = zip.read_text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("<w:rPrChange w:id=\"1\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T11:00:00Z\">"), "rPrChange fehlt: {xml}");
+        assert!(xml.contains("<w:rPrChange") && xml.contains("<w:b/>"), "alte Fett-Formatierung fehlt");
+        assert!(xml.contains("<w:pPrChange w:id=\"2\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T11:00:01Z\">"), "pPrChange fehlt");
+        assert!(xml.contains("<w:rPr><w:ins w:id=\"3\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T11:00:02Z\"/></w:rPr>"), "Absatzmarken-w:ins fehlt");
+
+        let back = import_docx(&out, "fmt.docx").unwrap();
+        assert_eq!(back.flat_text(), "Hallo\n Welt");
+        let br = &back.paragraphs[0].runs[0];
+        assert!(br.bold);
+        assert_eq!(br.size, Some(14.0));
+        assert_eq!(br.color.as_deref(), Some("#c00000"));
+        assert_eq!(br.format_rev.as_ref().unwrap().old.bold, Some(false));
+        assert_eq!(back.paragraphs[0].align, Align::Center);
+        assert_eq!(back.paragraphs[0].format_rev.as_ref().unwrap().old.align, Some(Align::Left));
+        assert_eq!(back.paragraphs[1].mark_rev.as_ref().unwrap().kind, RevKind::Ins);
+
+        // Ablehnen: alte Formatierung und ein Absatz.
+        let mut rej = back.clone();
+        rej.reject_all_revisions();
+        assert_eq!(rej.paragraphs.len(), 1);
+        assert_eq!(rej.flat_text(), "Hallo Welt");
+        assert!(!rej.paragraphs[0].runs[0].bold);
+        assert_eq!(rej.paragraphs[0].align, Align::Left);
+
+        // Übernehmen: neue Formatierung, zwei Absätze; erneut speichern und öffnen.
+        let mut acc = back.clone();
+        acc.accept_all_revisions();
+        assert_eq!(acc.paragraphs.len(), 2);
+        assert_eq!(acc.paragraphs[0].align, Align::Center);
+        assert!(acc.paragraphs[0].runs[0].bold);
+        let out2 = export_docx(&acc);
+        let back2 = import_docx(&out2, "fmt-acc.docx").unwrap();
+        assert_eq!(back2.flat_text(), "Hallo\n Welt");
+        assert!(back2.paragraphs[0].runs[0].bold);
+        assert_eq!(back2.paragraphs[0].align, Align::Center);
+        assert!(back2.paragraphs.iter().all(|p| p.format_rev.is_none() && p.mark_rev.is_none()));
+        assert!(back2.paragraphs[0].runs.iter().all(|r| r.format_rev.is_none()));
+
+        // Absatzmarke gelöscht: Export mit w:del, Import führt zusammen, Ablehnen trennt wieder.
+        let mut merged = acc.paragraphs[0].clone();
+        let first = merged.clone();
+        let second = acc.paragraphs[1].clone();
+        merged.runs.extend(second.runs.clone());
+        merged.mark_rev = Some(MarkRev { kind: RevKind::Del, id: 4, author: "Anna Prüfer".into(), date: "2026-12-26T11:00:03Z".into(), old_paras: vec![first, second] });
+        merged.normalize();
+        let mut deldoc = acc.clone();
+        deldoc.paragraphs = vec![merged];
+        let out3 = export_docx(&deldoc);
+        let z3 = Zip::open(&out3).unwrap();
+        let x3 = z3.read_text("word/document.xml").unwrap().unwrap();
+        assert!(x3.contains("<w:rPr><w:del w:id=\"4\" w:author=\"Anna Prüfer\" w:date=\"2026-12-26T11:00:03Z\"/></w:rPr>"), "Absatzmarken-w:del fehlt");
+        let back3 = import_docx(&out3, "del.docx").unwrap();
+        assert_eq!(back3.paragraphs.len(), 1);
+        let mut back3_rej = back3.clone();
+        back3_rej.reject_all_revisions();
+        assert_eq!(back3_rej.paragraphs.len(), 2);
+        assert_eq!(back3_rej.flat_text(), "Hallo\n Welt");
+        let mut back3_acc = back3.clone();
+        back3_acc.accept_all_revisions();
+        assert_eq!(back3_acc.paragraphs.len(), 1);
+        assert_eq!(back3_acc.flat_text(), "Hallo Welt");
     }
 }
 

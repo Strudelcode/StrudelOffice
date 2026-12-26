@@ -1,0 +1,16 @@
+PASS Rundlauf Writer: Serienbrief fertig gestellt (Empfänger 1 von 3, Erika Mustermann)
+PASS Rundlauf Writer: .docx in frischem Profil geöffnet, Serienbrief-Vorlage mit allen Platzhaltern da
+PASS Rundlauf Writer: im gleichen Profil .docx geöffnet und mit den 3 Empfängern fertig gestellt (Empfänger 1: Erika Mustermann)
+PASS Rundlauf Writer: keine JS-/Konsolenfehler
+PASS Rundlauf Calc-Diagramm: vor dem Speichern angelegt (Titel, Achsen, Datenbeschriftung)
+PASS Rundlauf Calc-Diagramm: .xlsx neu geöffnet, Daten A1:C6 und Diagramm (Titel, Achsen, Werte) unterhalb der Daten da
+PASS Rundlauf Calc-Diagramm: keine JS-/Konsolenfehler
+PASS Rundlauf Calc-Pivot: vor dem Speichern aktualisiert (Jan/B 30, Gesamt 68)
+PASS Rundlauf Calc-Pivot: .xlsx neu geöffnet, Blatt Pivot mit Werten (Jan/B 30, Zeile 40, Gesamt 68) und Pivot-Leiste
+PASS Rundlauf Calc-Pivot: keine JS-/Konsolenfehler
+PASS Rundlauf Slides: vor dem Speichern Master gesetzt und 2 Animationen angelegt
+PASS Rundlauf Slides: .pptx neu geöffnet, Folienmaster (Hintergrund, Georgia/Verdana, Farben) wirkt auf der Folie
+PASS Rundlauf Slides: 2 Animationen mit Effekt, Startart und Dauer nach dem Öffnen wieder da
+PASS Rundlauf Slides: keine JS-/Konsolenfehler
+== P1 Datei-Rundlauf: 14 ok, 0 fails
+ROUNDTRIP {"writer": {"datei": "downloads/p1/p1-serienbrief.docx", "bytes": 14345, "vorgabe": "Dokument1.docx"}, "diagramm": {"datei": "downloads/p1/p1-diagramm.xlsx", "bytes": 13559, "vorgabe": "Arbeitsmappe1.xlsx"}, "pivot": {"datei": "downloads/p1/p1-pivot.xlsx", "bytes": 12363, "vorgabe": "Arbeitsmappe1.xlsx"}, "slides": {"datei": "downloads/p1/p1-folienmaster.pptx", "bytes": 16671, "vorgabe": "Präsentation1.pptx"}}

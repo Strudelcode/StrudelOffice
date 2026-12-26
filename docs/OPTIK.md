@@ -484,3 +484,96 @@ Kästchen sind cremeweiß mit goldener linker Kante (erledigt grau, aktiv blau u
 laufen rechtwinklig in Gold (aktives Kästchen blau) von der Textmarke zum Kästchen. Die Kopfzeile der Seite
 (Lineal, Seitenfläche) und die P2-Fußnoten/Verzeichnis-Elemente sind unverändert. Keine Produktionsseite,
 keine Commits.
+
+## Nachtrag Runde P4b (25.12.2026)
+
+Änderungen verfolgen („Überprüfen“), gemessen an der Vorschau nach Deploy `so-deploy-20261226-p4b-r7`
+(Playwright, 1280 × 900, für die Anzeige zusätzlich 800 × 900 und 480 × 900); Werte in `docs/LEISTUNG.md` §36,
+Rohwerte in `docs/p-messung/p4-writer.json` und `p4-idle.json`. Die Bilder liegen unter `shots/p4/`:
+
+- `p4-track-markierungen.png` – Register „Überprüfen“ mit aktivem Schalter „Änderungen verfolgen“ und Autor
+  „Anna Prüfer“; eingefügter Text unterstrichen, gelöschter durchgestrichen.
+- `p4-view-all.png`, `p4-view-final.png`, `p4-view-original.png` – die drei Anzeigearten für die Ersetzung
+  „Zwei“ → „ZweiPlus“: alle Markierungen („Eins ZweiZweiPlus Drei“), ohne Markierungen („Eins ZweiPlus Drei“),
+  Original („Eins Zwei Drei“).
+- `p4-next-change.png` – nach „Nächste Änderung“ markierter Bereich an der Änderung.
+- `p4-accept-all.png` – nach „Alle übernehmen“: Endtext ohne Markierungen, Schalter weiter sichtbar.
+- `p4-druck.png` – Druckvorschau mit reinem Endtext ohne Markierungen.
+- `p4-writer-480.png` – 480 px: Menüband und Seite ohne Überlappung, Seite passt in die Breite.
+- `p4-import-fremd.png` – mit `python-docx` erzeugte Fremddatei mit `w:ins`/`w:del` importiert, Markierungen
+  und Autor „Erika Fremd“ sichtbar.
+- `p4-rundlauf.png` – `p4-writer.docx` im frischen Profil geöffnet: Markierungen „Zwei“/„ZweiPlus“ und Autor
+  wieder da.
+
+Einfügungen sind blau unterstrichen, Löschungen rot durchgestrichen; ausgeblendete Läufe der Gegenseite bleiben
+im DOM (`w-rev-hidden`, `display:none`), damit die Bearbeitung in „Ohne Markierungen“ nichts verliert. Das übrige
+Erscheinungsbild (Ribbon, Seite, Kommentarspalte, Fußnoten) ist unverändert. Keine Produktionsseite, keine
+Commits.
+
+## Nachtrag Runde P5 (25.12.2026)
+
+Änderungen verfolgen mit Formaten und Absatzmarken, gemessen an der Vorschau nach Deploy
+`so-deploy-20261226-p5-r5` (Playwright, 1280 × 900, für die Anzeige zusätzlich 800 × 900 und 480 × 900); Werte
+in `docs/LEISTUNG.md` §37, Rohwerte in `docs/p-messung/p5-writer.json` und `p5-idle.json`. Die Bilder liegen
+unter `shots/p5/`:
+
+- `p5-track-markierungen.png` – zwei Absätze mit allen Formatarten: Fett, Kursiv, Unterstreichen, Schriftart,
+  Größe und Farbe an einzelnen Wörtern, Überschrift „Titelzeile“ in der Vorlage Titel; die Randnotizen nennen die
+  Änderungen („fett geändert · kursiv geändert · … · Ausrichtung zentriert“) als cremefarbene Kästchen mit
+  goldener linker Kante und umbrechen innerhalb der Seite.
+- `p5-view-all.png`, `p5-view-final.png`, `p5-view-original.png` – die drei Anzeigearten: alle Markierungen mit
+  neuer Formatierung und Notizen, ohne Markierungen nur die neue Formatierung, Original die alte Formatierung
+  ohne Notizen („Eins“ wieder normal, „Vier“ wieder Calibri, „Sechs“ wieder schwarz, Absatz links).
+- `p5-next-change.png` – nach „Nächste Änderung“ markierter Text an der nächsten Änderung.
+- `p5-accept-all.png` – nach „Alle übernehmen“: Endtext mit fetter Überschrift, Absatz zentriert, keine Notizen.
+- `p5-druck.png` – Druckvorschau mit Endtext und Endformatierung („Hallo“ fett, Absatz zentriert), ohne Marken.
+- `p5-writer-480.png` – 480 px: Menüband und Seite ohne Überlappung, Seite passt in die Breite.
+- `p5-import-fremd.png` – mit `python-docx` erzeugte Fremddatei mit `w:rPrChange`, `w:pPrChange` und
+  Absatzmarke `w:del` importiert: „Fremd **fett**“ mit rotem durchgestrichenem Absatzmarken-Hinweis
+  „¶ Absatz gelöscht“, Notiz „fett geändert · Ausrichtung zentriert · ¶ Absatz gelöscht“.
+- `p5-rundlauf.png` – `p5-writer.docx` im frischen Profil geöffnet: Text „Hallo schöne Welt“/„Neu“ mit
+  Einfügungen, Fett, zentriertem Absatz und Notizen „fett geändert · Ausrichtung zentriert“ sowie
+  „¶ Absatz eingefügt“.
+
+Absatzmarken erscheinen als Randnotiz mit „¶“ („¶ Absatz eingefügt“ bzw. „¶ Absatz gelöscht“) neben dem Absatz; Zeichenformate
+werden direkt im Text sichtbar, Absatzformate an Ausrichtung und Vorlage. Die Notizen sind nicht editierbar und
+wandern beim Umbruch mit. Das übrige Erscheinungsbild (Ribbon, Seite, Kommentarspalte, Fußnoten) ist unverändert.
+Keine Produktionsseite, keine Commits.
+
+## Nachtrag P6: Datenüberprüfung (Calc)
+
+- Der Dialog „Datenüberprüfung“ (Register „Daten“ → „Datenüberprüfung“) nutzt das bestehende Fensterlayout (`.cf-dialog`/`.dv-dialog`): Bereich, Regelart, Abschnitte für Auswahlliste, Zahl/Textlänge/Datum, Eigene Formel, Eingabemeldung und Fehlermeldung mit Stil-Auswahl und zwei Häkchen; darunter die Liste der Regeln mit „Bearbeiten“/„Löschen“ und die Aktionsleiste „Regeln prüfen“, „Regel hinzufügen“/„Änderung übernehmen“ und „Schließen“. Auf schmalen Anzeigen bleibt der Dialog in der Breite und scrollt senkrecht; die Aktionsknöpfe bleiben erreichbar.
+- Die Eingabemeldung erscheint als schmale gelbliche Leiste mit goldener linker Kante über dem Blatt (Titel fett, Text daneben) und verschwindet bei Zellen ohne Meldung.
+- Der Pfeil der Auswahlliste sitzt klein rechts in der aktiven Zelle (`.calc-dv-btn`), die aufgeklappte Liste (`.calc-dv-panel`) erscheint direkt unter der Zelle mit weißen Einträgen und blauem Hover.
+- Verletzte Zellen werden dezent mit einer roten Innenumrandung markiert (`box-shadow`, kein Layoutversatz); die Markierung bleibt nur an der gewählten verletzten Zelle bzw. an den Treffern von „Regeln prüfen“ und erscheint nicht im Druck.
+- Die übrigen Calc-Bereiche (Menüband, Blatt, Statusleiste) sind unverändert; der Füllgriff ist jetzt mit der Maus greifbar.
+
+## Nachtrag P7 (26.12.2026): Zeilen & Spalten in Calc
+
+- Register „Start“ hat zwischen „Zellen“ und „Sortieren und Filtern“ die Gruppe **„Zeilen & Spalten“** mit vier kleinen Knöpfen in zwei Reihen: „Zeilen einfügen“, „Zeilen löschen“, „Spalten einfügen“, „Spalten löschen“ (Symbole Plus/Papierkorb, Beschriftung sichtbar).
+- Rechtsklick auf eine Spalten- oder Zeilen-Kopfzelle zeigt ein eigenes Kontextmenü: „Spalten einfügen“, „Spalten löschen“, „Spaltenbreite …“ bzw. „Zeilen einfügen“, „Zeilen löschen“, „Zeilenhöhe …“; die Kopfzelle wird dabei aktiv.
+- Anzeige 480/800/1280 px: kein horizontaler Überlauf, keine überlappenden Bedienelemente, Blatt passt in die Breite. Bei 800/1280 px stehen die vier Knöpfe direkt im Ribbon, bei 480 px klappt das Ribbon wie bisher Gruppen in „Mehr“ ein; die vier Knöpfe sind dort vollständig sichtbar und erreichbar. Screenshot `shots/p7/p7-start-480.png`.
+- Neue Screenshots in `shots/p7/`: `p7-kontextmenue.png`, `p7-zeile-eingefuegt.png` (Formelleiste `=B3*2`), `p7-spalte-geloescht-bezug.png` (`#BEZUG!`), `p7-undo.png`, `p7-pruefen.png`, `p7-pruefen-dialog.png`, `p7-rundlauf.png`.
+
+## Nachtrag P8 (26.12.2026): Gesamtprobe, Pivot-Hinweis
+
+- Pivot-Leiste (`#calc-pivot-bar`): unverändert blau/weiß, aber jetzt mit Umbruch statt abgeschnittenem Inhalt auf schmalen Anzeigen. Bei veralteter Auswertung erscheint zwischen Info und Knöpfen ein eigener oranger Hinweis `Pivot veraltet, bitte aktualisieren` (`.pv-stale`, `#pv-stale`, kräftig, Rand `#e0b36a`, Fläche `#fff4e5`); er bleibt bei 480/800/1280 px vollständig sichtbar, die Knöpfe „Aktualisieren“/„Zurück zur Quelle“ werden nicht weggeschoben.
+- Formen und Diagramme behalten ihr Aussehen; sie wandern beim Einfügen/Löschen von Zeilen/Spalten mit ihrer Ankerzelle, Diagramme passen ihren Datenbereich an. Gelöschte Ankerzeilen entfernen das Objekt ohne Rest.
+- Neue Bilder in `shots/p8/`: `p8-diagramm-nach-zeile-eingefuegt.png`, `p8-form-mitverschoben.png`, `p8-pivot-nach-quellaenderung.png`, `p8-pivot-veraltet.png`, `p8-gesamt-writer.png`, `p8-gesamt-calc.png`, `p8-gesamt-slides.png`, `p8-gesamt-slides-present.png`.
+- Übrige Oberfläche unverändert.
+
+## Nachtrag P9 (26.12.2026): Rechtschreibung in Writer
+
+- Falsche Wörter tragen eine rote Wellenlinie direkt unter dem Wort (CSS Custom Highlight `wspell`, `::highlight(wspell)`; `text-decoration-style: wavy` in Rot). Kein DOM-Umbau, kein Layoutsprung; die Linie erscheint auch beim Öffnen einer Datei und nach kurzer Tipppause. In Druckvorschau, PDF und DOCX erscheint sie nicht.
+- Rechtsklick auf ein markiertes Wort öffnet ein schmales Menü mit Titel „Rechtschreibung“, bis zu drei Vorschlägen (`.ctx-sug`, mit Häkchen-Symbol) und den Punkten „Alle ersetzen“, „Zum Wörterbuch hinzufügen“, „Ignorieren“; Trennlinien wie bei den übrigen Writer-Kontextmenüs.
+- Das Rechtschreibfenster (`#w-spell-dialog`) ist ein heller Dialog mit Zähler „Fehler x von y“, großem Eingabefeld für das aktuelle Wort bzw. die Korrektur, Vorschlagsliste und den Knöpfen „Ändern“, „Ändern alle“, „Ignorieren“, „Ignorieren alle“, „Hinzufügen“, „Zurück“, „Weiter“, „Schließen“. Darunter stehen Sprachauswahl und das eigene Wörterbuch als Chips (`.w-sp-chip` mit × zum Löschen). Bei 480/800/1280 px kein Überlauf, Dialog scrollt senkrecht.
+- Das Register „Überprüfen“ zeigt im Abschnitt Rechtschreibung die Knöpfe „Rechtschreibfenster“ und „Wellenlinien“ (Schalter); der frühere Browser-Prüfhinweis ist ersetzt. Statusleiste und übrige Register unverändert.
+- Screenshots `shots/p9/`: `p9-wellenlinie.png`, `p9-rechtsklick-vorschlaege.png`, `p9-rechtschreibfenster.png`, `p9-woerterbuch.png`, `p9-druck-ohne-wellenlinien.png`, `p9-480.png`.
+
+## Nachtrag P10 (26.12.2026): Tempo- und Speicherrunde
+
+- Keine sichtbare Oberflächenänderung. Die Marken-Farben, Menübänder, Dialoge und die roten Wellenlinien bleiben wie in P9.
+- Große Writer-Dokumente bauen Seiten außerhalb des Sichtbereichs nur in den ersten 500 ms nach dem Öffnen verzögert auf (`#w-page.w-many > .w-sheet { content-visibility:auto; contain-intrinsic-size:auto 1123px; }`); danach ist die Seite vollständig normal aufgebaut. In Druckvorschau und Druck bleibt `content-visibility:visible`.
+- Das Menüband erscheint beim Öffnen großer Dokumente zuerst mit der Breiten-Näherung und wird nach 500 ms exakt ausgerichtet; sichtbar ist kein Sprung im Inhalt.
+- Neue Screenshots in `shots/p10/`: `p10-writer-gross.png` (20k-Dokument mit Wellenlinien), `p10-calc-200k.png` (Calc mit 200.000 Formeln in Formelanzeige), `p10-speicher.png` (Speichertafel).
+- Übrige Oberfläche unverändert.
