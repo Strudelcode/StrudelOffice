@@ -6,7 +6,7 @@ use crate::icons::icon;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_CALC};
 use std::collections::{BTreeMap, BTreeSet};
 use strudel_core::i18n::Lang;
-use strudel_core::calc::{address, column_name, parse_address, pivot_agg_label, pivot_compute, pivot_headers, pivot_write_sheet, Cell, CellFormat, Chart, Conditional, Engine, HAlign, NumberFormat, PivotSpec, Shape, Sheet, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_COLS, MAX_ROWS, PIVOT_AGGS};
+use strudel_core::calc::{address, column_name, parse_address, pivot_agg_label, pivot_compute, pivot_headers, pivot_write_sheet, Cell, CellFormat, Chart, Conditional, Engine, HAlign, NumberFormat, PivotSpec, Shape, Sheet, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_CHART_CELLS, MAX_CHARTS_PER_SHEET, MAX_COLS, MAX_ROWS, PIVOT_AGGS};
 use wasm_bindgen::JsCast;
 use web_sys::{ClipboardEvent, Element, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, MouseEvent};
 
@@ -1134,18 +1134,32 @@ fn render_cells_at(st: &mut CalcState) {
     let scale_bounds: Vec<(usize, f64, f64)> = {
         let conds = st.wb.sheets[sheet].conditionals.clone();
         let CalcState { wb, engine, .. } = st;
+        let cells = &wb.sheets[sheet].cells;
         conds
             .iter()
             .enumerate()
             .filter(|(_, cd)| (cd.is_color_scale() && cd.colors.len() >= 2) || cd.is_data_bar() || cd.is_icon_set())
             .filter_map(|(i, cd)| {
+                let r1 = cd.range[0].max(1);
+                let r2 = cd.range[2].min(MAX_ROWS);
+                let c1 = cd.range[1].max(1);
+                let c2 = cd.range[3].min(MAX_COLS);
+                if r1 > r2 || c1 > c2 {
+                    return None;
+                }
                 let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-                for rr in cd.range[0].max(1)..=cd.range[2].min(MAX_ROWS) {
-                    for cc in cd.range[1].max(1)..=cd.range[3].min(MAX_COLS) {
-                        if let Ok(Value::Number(n)) = engine.cell_value(wb, sheet, rr, cc) {
-                            lo = lo.min(n);
-                            hi = hi.max(n);
-                        }
+                // Only stored cells can hold numbers. Iterating the sparse sheet
+                // instead of every coordinate keeps a full-sheet rule fast.
+                for (&(rr, cc), _) in cells.range((r1, c1)..=(r2, c2)) {
+                    if rr > r2 {
+                        break;
+                    }
+                    if rr < r1 || cc < c1 || cc > c2 {
+                        continue;
+                    }
+                    if let Ok(Value::Number(n)) = engine.cell_value(wb, sheet, rr, cc) {
+                        lo = lo.min(n);
+                        hi = hi.max(n);
                     }
                 }
                 if lo.is_finite() && hi.is_finite() {
@@ -1171,8 +1185,8 @@ fn render_cells_at(st: &mut CalcState) {
                     Some(m) => (
                         col_x(sh, m[1]),
                         row_y(sh, m[0]),
-                        (m[1]..=m[3]).map(|cc| sh.column_width(cc) as f64).sum(),
-                        (m[0]..=m[2]).map(|rr| sh.row_height(rr) as f64).sum(),
+                        col_x(sh, m[3] + 1) - col_x(sh, m[1]),
+                        row_y(sh, m[2] + 1) - row_y(sh, m[0]),
                         sh.cells.get(&(r, c)).map(|cell| cell.format.clone()).unwrap_or_default(),
                     ),
                     None => (
@@ -5463,7 +5477,7 @@ fn chart_data_on(st: &mut CalcState, sheet: usize, c: &Chart) -> (Vec<String>, V
         c1 = c0 + 63;
     }
     let cols = (c1 - c0 + 1) as u64;
-    let max_rows = (50_000u64 / cols.max(1)).max(1) as u32;
+    let max_rows = (MAX_CHART_CELLS / cols.max(1)).max(1) as u32;
     if r1 - r0 + 1 > max_rows {
         r1 = r0.saturating_add(max_rows - 1);
     }
@@ -5740,7 +5754,7 @@ fn charts_html(st: &mut CalcState) -> String {
     let sheet = st.wb.sheet_index();
     let charts = st.wb.sheets[sheet].charts.clone();
     let mut out = String::new();
-    for c in &charts {
+    for c in charts.iter().take(MAX_CHARTS_PER_SHEET) {
         out.push_str(&chart_box_html(st, c));
     }
     out
@@ -5938,7 +5952,7 @@ pub fn print_pages(st: &mut CalcState) -> String {
     let chart_svgs: Vec<Vec<(u32, String)>> = (0..n_sheets)
         .map(|si| {
             let charts = st.wb.sheets[si].charts.clone();
-            charts.iter().map(|c| (c.id, chart_svg_on(st, si, c))).collect()
+            charts.iter().take(MAX_CHARTS_PER_SHEET).map(|c| (c.id, chart_svg_on(st, si, c))).collect()
         })
         .collect();
     let CalcState { wb, engine, .. } = st;

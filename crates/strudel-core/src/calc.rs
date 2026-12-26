@@ -7,6 +7,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const MAX_ROWS: u32 = 50_000;
 pub const MAX_COLS: u32 = 256;
+/// Limits for untrusted workbooks so a small crafted file cannot freeze the app.
+pub const MAX_CHARTS_PER_SHEET: usize = 20;
+pub const MAX_CHART_CELLS: u64 = 1_000;
+pub const MAX_CONDITIONALS_PER_SHEET: usize = 128;
+pub const MAX_MERGES_PER_SHEET: usize = 5_000;
+pub const MAX_SHAPES_PER_SHEET: usize = 1_000;
+pub const MAX_ROW_HEIGHTS: usize = 4_096;
+pub const MAX_FORMULA_BYTES: usize = 16_384;
+pub const MAX_FORMULA_TOKENS: usize = 4_096;
+pub const MAX_PARSE_NODES: usize = 4_096;
 pub const DEFAULT_COL_WIDTH: f32 = 96.0;
 pub const DEFAULT_ROW_HEIGHT: f32 = 24.0;
 pub const CALC_FORMAT: &str = "strudel-calc";
@@ -861,10 +871,22 @@ impl Workbook {
         if wb.sheets.is_empty() {
             wb.sheets.push(Sheet::new(&crate::i18n::t("Tabelle1")));
         }
-        if wb.active >= wb.sheets.len() {
-            wb.active = 0;
+        wb.sanitize_loaded();
+        Ok(wb)
+    }
+
+    /// Clean untrusted workbook data after loading from JSON or importing .xlsx.
+    /// Drops out-of-range cells and formats, and limits expensive collections
+    /// (charts, merges, conditional rules, row heights, shapes) so a crafted
+    /// file cannot freeze the app.
+    pub fn sanitize_loaded(&mut self) {
+        if self.sheets.is_empty() {
+            return;
         }
-        for sh in &mut wb.sheets {
+        if self.active >= self.sheets.len() {
+            self.active = 0;
+        }
+        for sh in &mut self.sheets {
             sh.cells.retain(|(r, c), cell| {
                 if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
                     return false;
@@ -873,6 +895,18 @@ impl Workbook {
                 crate::safety::clean_color(&mut cell.format.fill);
                 true
             });
+            sh.col_widths.retain(|c, w| *c >= 1 && *c <= MAX_COLS && w.is_finite());
+            for w in sh.col_widths.values_mut() {
+                *w = w.clamp(24.0, 600.0);
+            }
+            sh.row_heights.retain(|r, h| *r >= 1 && *r <= MAX_ROWS && h.is_finite());
+            if sh.row_heights.len() > MAX_ROW_HEIGHTS {
+                sh.row_heights = std::mem::take(&mut sh.row_heights).into_iter().take(MAX_ROW_HEIGHTS).collect();
+            }
+            for h in sh.row_heights.values_mut() {
+                *h = h.clamp(12.0, 400.0);
+            }
+            sh.shapes.truncate(MAX_SHAPES_PER_SHEET);
             for shape in &mut sh.shapes {
                 if !shape.fill.trim().is_empty() {
                     crate::safety::clean_color_or(&mut shape.fill, "");
@@ -881,6 +915,31 @@ impl Workbook {
                     crate::safety::clean_color_or(&mut shape.line, "#2b579a");
                 }
             }
+            // Merge ranges: normalize corners, clamp to sheet bounds, cap count.
+            let mut merges = Vec::new();
+            for m in sh.merges.drain(..) {
+                if merges.len() >= MAX_MERGES_PER_SHEET {
+                    break;
+                }
+                let (r1, r2) = (m[0].min(m[2]), m[0].max(m[2]));
+                let (c1, c2) = (m[1].min(m[3]), m[1].max(m[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    continue;
+                }
+                merges.push([r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)]);
+            }
+            sh.merges = merges;
+            // Print area: normalize corners and clamp to sheet bounds.
+            sh.print_area = sh.print_area.and_then(|a| {
+                let (r1, r2) = (a[0].min(a[2]), a[0].max(a[2]));
+                let (c1, c2) = (a[1].min(a[3]), a[1].max(a[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    None
+                } else {
+                    Some([r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)])
+                }
+            });
+            sh.charts.truncate(MAX_CHARTS_PER_SHEET);
             for chart in &mut sh.charts {
                 chart.kind = match chart.kind.as_str() {
                     "line" => "line".to_string(),
@@ -897,20 +956,32 @@ impl Workbook {
                     chart.c1 = chart.c0 + 63;
                 }
                 let cols = (chart.c1 - chart.c0 + 1) as u64;
-                let max_rows = (50_000u64 / cols.max(1)).max(1) as u32;
+                let max_rows = (MAX_CHART_CELLS / cols.max(1)).max(1) as u32;
                 if chart.r1 - chart.r0 + 1 > max_rows {
                     chart.r1 = chart.r0.saturating_add(max_rows - 1).min(max_r);
                 }
             }
-            for cond in &mut sh.conditionals {
+            // Conditional formatting: cap rule count and clamp ranges.
+            let mut conds = Vec::new();
+            for mut cond in sh.conditionals.drain(..) {
+                if conds.len() >= MAX_CONDITIONALS_PER_SHEET {
+                    break;
+                }
+                let (r1, r2) = (cond.range[0].min(cond.range[2]), cond.range[0].max(cond.range[2]));
+                let (c1, c2) = (cond.range[1].min(cond.range[3]), cond.range[1].max(cond.range[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    continue;
+                }
+                cond.range = [r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)];
                 for col in &mut cond.colors {
                     crate::safety::clean_color_or(col, "#638ec6");
                 }
                 crate::safety::clean_color(&mut cond.fill);
                 crate::safety::clean_color(&mut cond.color);
+                conds.push(cond);
             }
+            sh.conditionals = conds;
         }
-        Ok(wb)
     }
 }
 
@@ -1787,9 +1858,17 @@ struct Parser {
     toks: Vec<Tok>,
     pos: usize,
     depth: usize,
+    nodes: usize,
 }
 
 impl Parser {
+    fn bump_node(&mut self) -> Result<(), CalcError> {
+        self.nodes += 1;
+        if self.nodes > MAX_PARSE_NODES {
+            return Err(CalcError::Syntax("Formel ist zu lang oder zu verschachtelt".into()));
+        }
+        Ok(())
+    }
     fn enter(&mut self) -> Result<(), CalcError> {
         if self.depth >= MAX_PARSE_DEPTH {
             return Err(CalcError::Syntax("Formel ist zu tief verschachtelt".into()));
@@ -1835,6 +1914,7 @@ impl Parser {
             };
             self.next();
             let right = self.parse_concat()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -1845,6 +1925,7 @@ impl Parser {
         while matches!(self.peek(), Some(Tok::Amp)) {
             self.next();
             let right = self.parse_add()?;
+            self.bump_node()?;
             left = Expr::Binary(BinOp::Concat, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -1860,6 +1941,7 @@ impl Parser {
             };
             self.next();
             let right = self.parse_mul()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -1875,6 +1957,7 @@ impl Parser {
             };
             self.next();
             let right = self.parse_unary()?;
+            self.bump_node()?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
         Ok(left)
@@ -1882,6 +1965,10 @@ impl Parser {
 
     fn parse_unary(&mut self) -> Result<Expr, CalcError> {
         self.enter()?;
+        if let Err(e) = self.bump_node() {
+            self.leave();
+            return Err(e);
+        }
         let result = match self.peek() {
             Some(Tok::Minus) => {
                 self.next();
@@ -1902,6 +1989,7 @@ impl Parser {
         if matches!(self.peek(), Some(Tok::Caret)) {
             self.next();
             let exponent = self.parse_unary()?;
+            self.bump_node()?;
             return Ok(Expr::Binary(BinOp::Pow, Box::new(base), Box::new(exponent)));
         }
         Ok(base)
@@ -1911,6 +1999,7 @@ impl Parser {
         let mut e = self.parse_primary()?;
         while matches!(self.peek(), Some(Tok::Percent)) {
             self.next();
+            self.bump_node()?;
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
@@ -2023,11 +2112,17 @@ impl Parser {
 }
 
 pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
+    if formula.len() > MAX_FORMULA_BYTES {
+        return Err(CalcError::Syntax("Formel ist zu lang".into()));
+    }
     let toks = tokenize(formula)?;
     if toks.is_empty() {
         return Err(CalcError::Syntax("Leere Formel".into()));
     }
-    let mut parser = Parser { toks, pos: 0, depth: 0 };
+    if toks.len() > MAX_FORMULA_TOKENS {
+        return Err(CalcError::Syntax("Formel hat zu viele Teile".into()));
+    }
+    let mut parser = Parser { toks, pos: 0, depth: 0, nodes: 0 };
     let expr = parser.parse_expr()?;
     if parser.pos < parser.toks.len() {
         return Err(CalcError::Syntax("Überzähliger Teil am Formelende".into()));
@@ -2985,6 +3080,23 @@ mod tests {
     }
 
     #[test]
+    fn parser_rejects_flat_chains() {
+        let plus = format!("{}1", "1+".repeat(5000));
+        assert!(matches!(parse_formula(&plus), Err(CalcError::Syntax(_))));
+        let long = format!("{}1", "1+".repeat(15_000));
+        assert!(matches!(parse_formula(&long), Err(CalcError::Syntax(_))));
+        let mul = format!("{}1", "1*".repeat(5000));
+        assert!(matches!(parse_formula(&mul), Err(CalcError::Syntax(_))));
+        let pct = format!("1{}", "%".repeat(10_000));
+        assert!(matches!(parse_formula(&pct), Err(CalcError::Syntax(_))));
+        let concat = format!("{}1", "\"a\"&".repeat(3000));
+        assert!(matches!(parse_formula(&concat), Err(CalcError::Syntax(_))));
+        // 2,000 terms stays valid (3,999 nodes, below the 4,096 node cap).
+        let ok = format!("{}1", "1+".repeat(1999));
+        assert!(parse_formula(&ok).is_ok());
+    }
+
+    #[test]
     fn json_chart_ranges_and_cells_are_clamped() {
         let json = r##"{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{"name":"S","cells":[[[1,1],{"input":"1"}],[[99999,1],{"input":"far"}]],"charts":[{"id":1,"kind":"pie","r0":0,"c0":0,"r1":4000000000,"c1":4294967295}]}]}"##;
         let wb = Workbook::from_json(json).unwrap();
@@ -2994,7 +3106,32 @@ mod tests {
         let c = &sh.charts[0];
         assert_eq!(c.kind, "pie");
         assert!(c.r1 < MAX_ROWS && c.c1 < MAX_COLS);
-        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= 50_000);
+        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= MAX_CHART_CELLS);
+    }
+
+    #[test]
+    fn json_limits_merges_charts_conditionals_and_heights() {
+        let chart = r#"{"id":1,"kind":"bar","r0":0,"c0":0,"r1":4294967295,"c1":4294967295}"#;
+        let charts = vec![chart; 30].join(",");
+        let cond = r##"{"range":[1,1,4294967295,4294967295],"op":"colorScale","colors":["#ffffff","#ff0000"]}"##;
+        let conds = vec![cond; 200].join(",");
+        let heights: Vec<String> = (0..5000).map(|i| format!("[{},30.0]", i + 1)).collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","merges":[[1,1,20000000,20000000],[0,0,0,0]],"charts":[{charts}],"conditionals":[{conds}],"row_heights":[{}],"col_widths":[[1,999999.0],[300,50.0]],"print_area":[1,1,999999,999999]}}]}}"#,
+            heights.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let sh = &wb.sheets[0];
+        assert_eq!(sh.merges, vec![[1, 1, MAX_ROWS, MAX_COLS]]);
+        assert!(sh.charts.len() <= MAX_CHARTS_PER_SHEET);
+        let c = &sh.charts[0];
+        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= MAX_CHART_CELLS);
+        assert!(sh.conditionals.len() <= MAX_CONDITIONALS_PER_SHEET);
+        assert_eq!(sh.conditionals[0].range, [1, 1, MAX_ROWS, MAX_COLS]);
+        assert_eq!(sh.row_heights.len(), MAX_ROW_HEIGHTS);
+        assert_eq!(sh.col_widths.get(&1), Some(&600.0));
+        assert!(sh.col_widths.get(&300).is_none());
+        assert_eq!(sh.print_area, Some([1, 1, MAX_ROWS, MAX_COLS]));
     }
 
     #[test]
