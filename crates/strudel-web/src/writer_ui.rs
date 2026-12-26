@@ -303,14 +303,18 @@ fn run_style(run: &Run) -> String {
         s.push(';');
     }
     if let Some(c) = &run.color {
-        s.push_str("color:");
-        s.push_str(&dom::esc(c));
-        s.push(';');
+        if let Some(c) = strudel_core::safety::hex_color(c) {
+            s.push_str("color:");
+            s.push_str(&c);
+            s.push(';');
+        }
     }
     if let Some(h) = &run.highlight {
-        s.push_str("background-color:");
-        s.push_str(&dom::esc(h));
-        s.push(';');
+        if let Some(h) = strudel_core::safety::hex_color(h) {
+            s.push_str("background-color:");
+            s.push_str(&h);
+            s.push(';');
+        }
     }
     if let Some(f) = &run.font {
         s.push_str("font-family:");
@@ -487,7 +491,9 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
     }
     if let Some(c) = &p.border {
         // Absatzrahmen (aus dem Import oder Export).
-        style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", dom::esc(c)));
+        if let Some(c) = strudel_core::safety::hex_color(c) {
+            style.push_str(&format!("border:1.5px solid {};padding:6px 8px;", c));
+        }
     }
     let mut class = "w-p".to_string();
     let mut marker_attr = String::new();
@@ -659,10 +665,14 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     tb.x, tb.y, tb.w.max(20.0), tb.h.max(16.0)
                 );
                 if let Some(c) = &tb.border {
-                    st.push_str(&format!("border:1.5px solid {};", dom::esc(c)));
+                    if let Some(c) = strudel_core::safety::hex_color(c) {
+                        st.push_str(&format!("border:1.5px solid {};", c));
+                    }
                 }
                 if let Some(c) = &tb.fill {
-                    st.push_str(&format!("background:{};", dom::esc(c)));
+                    if let Some(c) = strudel_core::safety::hex_color(c) {
+                        st.push_str(&format!("background:{};", c));
+                    }
                 }
                 let lines = tb.text.split('\n').map(|l| dom::esc(l)).collect::<Vec<_>>().join("<br>");
                 let tb_title = dom::esc(&crate::i18n::tr("Textfeld (an fester Stelle)"));
@@ -675,22 +685,23 @@ pub fn pages_html_sel(doc: &Document, editable: bool, img_sel: Option<(usize, us
                     "left:{}px;top:{}px;width:{}px;height:{}px;",
                     sh.x, sh.y, sh.w.max(4.0), sh.h.max(4.0)
                 );
-                let line = if sh.line.trim().is_empty() { "#2b579a" } else { sh.line.as_str() };
+                let line = if sh.line.trim().is_empty() { "#2b579a".to_string() } else { strudel_core::safety::hex_color(&sh.line).unwrap_or_else(|| "#2b579a".to_string()) };
+                let fill = strudel_core::safety::hex_color(&sh.fill).unwrap_or_default();
                 match sh.kind.as_str() {
                     "line" | "arrow" => {
-                        st.push_str(&format!("border-top:2px solid {};height:0;", dom::esc(line)));
+                        st.push_str(&format!("border-top:2px solid {};height:0;", line));
                     }
                     "ellipse" => {
-                        if !sh.fill.trim().is_empty() {
-                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
+                        if !fill.is_empty() {
+                            st.push_str(&format!("background:{};", fill));
                         }
-                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", dom::esc(line)));
+                        st.push_str(&format!("border:1.5px solid {};border-radius:50%;", line));
                     }
                     _ => {
-                        if !sh.fill.trim().is_empty() {
-                            st.push_str(&format!("background:{};", dom::esc(&sh.fill)));
+                        if !fill.is_empty() {
+                            st.push_str(&format!("background:{};", fill));
                         }
-                        st.push_str(&format!("border:1.5px solid {};", dom::esc(line)));
+                        st.push_str(&format!("border:1.5px solid {};", line));
                     }
                 }
                 html.push_str(&format!("<div class=\"w-shape\" contenteditable=\"false\" style=\"{st}\"></div>"));

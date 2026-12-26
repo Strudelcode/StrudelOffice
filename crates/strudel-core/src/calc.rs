@@ -864,6 +864,52 @@ impl Workbook {
         if wb.active >= wb.sheets.len() {
             wb.active = 0;
         }
+        for sh in &mut wb.sheets {
+            sh.cells.retain(|(r, c), cell| {
+                if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
+                    return false;
+                }
+                crate::safety::clean_color(&mut cell.format.color);
+                crate::safety::clean_color(&mut cell.format.fill);
+                true
+            });
+            for shape in &mut sh.shapes {
+                if !shape.fill.trim().is_empty() {
+                    crate::safety::clean_color_or(&mut shape.fill, "");
+                }
+                if !shape.line.trim().is_empty() {
+                    crate::safety::clean_color_or(&mut shape.line, "#2b579a");
+                }
+            }
+            for chart in &mut sh.charts {
+                chart.kind = match chart.kind.as_str() {
+                    "line" => "line".to_string(),
+                    "pie" => "pie".to_string(),
+                    _ => "bar".to_string(),
+                };
+                let max_r = MAX_ROWS.saturating_sub(1);
+                let max_c = MAX_COLS.saturating_sub(1);
+                chart.r0 = chart.r0.min(max_r);
+                chart.c0 = chart.c0.min(max_c);
+                chart.r1 = chart.r1.max(chart.r0).min(max_r);
+                chart.c1 = chart.c1.max(chart.c0).min(max_c);
+                if chart.c1 - chart.c0 >= 64 {
+                    chart.c1 = chart.c0 + 63;
+                }
+                let cols = (chart.c1 - chart.c0 + 1) as u64;
+                let max_rows = (50_000u64 / cols.max(1)).max(1) as u32;
+                if chart.r1 - chart.r0 + 1 > max_rows {
+                    chart.r1 = chart.r0.saturating_add(max_rows - 1).min(max_r);
+                }
+            }
+            for cond in &mut sh.conditionals {
+                for col in &mut cond.colors {
+                    crate::safety::clean_color_or(col, "#638ec6");
+                }
+                crate::safety::clean_color(&mut cond.fill);
+                crate::safety::clean_color(&mut cond.color);
+            }
+        }
         Ok(wb)
     }
 }
@@ -1735,12 +1781,25 @@ fn cell_ref_from_ident(ident: &str) -> Option<(u32, u32)> {
     Some((row, col))
 }
 
+const MAX_PARSE_DEPTH: usize = 128;
+
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
+    fn enter(&mut self) -> Result<(), CalcError> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err(CalcError::Syntax("Formel ist zu tief verschachtelt".into()));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
@@ -1756,7 +1815,10 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, CalcError> {
-        self.parse_cmp()
+        self.enter()?;
+        let result = self.parse_cmp();
+        self.leave();
+        result
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, CalcError> {
@@ -1819,18 +1881,20 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, CalcError> {
-        match self.peek() {
+        self.enter()?;
+        let result = match self.peek() {
             Some(Tok::Minus) => {
                 self.next();
-                let e = self.parse_unary()?;
-                Ok(Expr::Unary('-', Box::new(e)))
+                self.parse_unary().map(|e| Expr::Unary('-', Box::new(e)))
             }
             Some(Tok::Plus) => {
                 self.next();
                 self.parse_unary()
             }
             _ => self.parse_power(),
-        }
+        };
+        self.leave();
+        result
     }
 
     fn parse_power(&mut self) -> Result<Expr, CalcError> {
@@ -1963,7 +2027,7 @@ pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
     if toks.is_empty() {
         return Err(CalcError::Syntax("Leere Formel".into()));
     }
-    let mut parser = Parser { toks, pos: 0 };
+    let mut parser = Parser { toks, pos: 0, depth: 0 };
     let expr = parser.parse_expr()?;
     if parser.pos < parser.toks.len() {
         return Err(CalcError::Syntax("Überzähliger Teil am Formelende".into()));
@@ -2907,6 +2971,30 @@ mod tests {
     fn show(wb: &mut Workbook, engine: &mut Engine, addr: &str) -> String {
         let (r, c) = parse_address(addr).unwrap();
         engine.display(wb, 0, r, c)
+    }
+
+    #[test]
+    fn parser_rejects_deep_nesting() {
+        let parens = format!("{}1{}", "(".repeat(5000), ")".repeat(5000));
+        assert!(matches!(parse_formula(&parens), Err(CalcError::Syntax(_))));
+        let unary = format!("{}1", "-".repeat(5000));
+        assert!(matches!(parse_formula(&unary), Err(CalcError::Syntax(_))));
+        let calls = format!("{}1{}", "ABS(".repeat(5000), ")".repeat(5000));
+        assert!(matches!(parse_formula(&calls), Err(CalcError::Syntax(_))));
+        assert!(parse_formula("((((1+2))))").is_ok());
+    }
+
+    #[test]
+    fn json_chart_ranges_and_cells_are_clamped() {
+        let json = r##"{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{"name":"S","cells":[[[1,1],{"input":"1"}],[[99999,1],{"input":"far"}]],"charts":[{"id":1,"kind":"pie","r0":0,"c0":0,"r1":4000000000,"c1":4294967295}]}]}"##;
+        let wb = Workbook::from_json(json).unwrap();
+        let sh = &wb.sheets[0];
+        assert!(sh.cells.len() == 1);
+        assert!(sh.cells.contains_key(&(1, 1)));
+        let c = &sh.charts[0];
+        assert_eq!(c.kind, "pie");
+        assert!(c.r1 < MAX_ROWS && c.c1 < MAX_COLS);
+        assert!((u64::from(c.r1 - c.r0 + 1)) * u64::from(c.c1 - c.c0 + 1) <= 50_000);
     }
 
     #[test]

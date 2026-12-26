@@ -187,10 +187,20 @@ pub fn translate_opt(lang: Lang, text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
-    lookup(lang, text, 0)
+    lookup_with(lang, text, 0, false)
 }
 
-fn lookup(lang: Lang, text: &str, depth: u8) -> Option<String> {
+/// Translate an inline-rich UI signature whose output is inserted with
+/// `innerHTML`. Captures from the DOM are HTML-escaped so user text can never
+/// become executable markup.
+pub fn translate_rich_opt(lang: Lang, text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    lookup_with(lang, text, 0, true)
+}
+
+fn lookup_with(lang: Lang, text: &str, depth: u8, rich: bool) -> Option<String> {
     if lang == Lang::De || depth > 3 {
         return None;
     }
@@ -200,9 +210,9 @@ fn lookup(lang: Lang, text: &str, depth: u8) -> Option<String> {
         .ok()
         .map(|i| &exact[i])
     {
-        return Some(render(value, &[], lang, depth));
+        return Some(render(value, &[], lang, depth, rich));
     }
-    if let Some(value) = match_patterns(patterns, text, lang, false, depth) {
+    if let Some(value) = match_patterns(patterns, text, lang, rich, depth) {
         return Some(value);
     }
     // Try again with normalized whitespace (rendered HTML often carries
@@ -214,9 +224,9 @@ fn lookup(lang: Lang, text: &str, depth: u8) -> Option<String> {
             .ok()
             .map(|i| &exact[i])
         {
-            return Some(render(value, &[], lang, depth));
+            return Some(render(value, &[], lang, depth, rich));
         }
-        if let Some(value) = match_patterns(patterns, &norm, lang, false, depth) {
+        if let Some(value) = match_patterns(patterns, &norm, lang, rich, depth) {
             return Some(value);
         }
     }
@@ -226,7 +236,7 @@ fn lookup(lang: Lang, text: &str, depth: u8) -> Option<String> {
         let mut changed = false;
         let parts: Vec<String> = text
             .split("; ")
-            .map(|part| match lookup(lang, part, 1) {
+            .map(|part| match lookup_with(lang, part, 1, rich) {
                 Some(t) => {
                     changed = true;
                     t
@@ -320,8 +330,8 @@ fn match_pattern(pattern: &str, text: &str) -> Option<Vec<String>> {
     Some(captures)
 }
 
-fn render(value: &str, captures: &[String], lang: Lang, depth: u8) -> String {
-    render_with(value, captures, lang, false, depth)
+fn render(value: &str, captures: &[String], lang: Lang, depth: u8, rich: bool) -> String {
+    render_with(value, captures, lang, rich, depth)
 }
 
 fn render_with(value: &str, captures: &[String], lang: Lang, rich: bool, depth: u8) -> String {
@@ -342,7 +352,7 @@ fn render_with(value: &str, captures: &[String], lang: Lang, rich: bool, depth: 
         match index_part.trim().parse::<usize>() {
             Ok(index) if index < captures.len() => {
                 let captured = captures[index].trim();
-                let resolved = match lookup(lang, captured, depth + 1) {
+                let resolved = match lookup_with(lang, captured, depth + 1, rich) {
                     Some(t) => t,
                     None => captured.to_string(),
                 };
@@ -479,6 +489,15 @@ mod tests {
             format_template(Lang::Ru, "Pivot-Tabelle: {} von {}", &["Сумма", "Заметки"]),
             "Сводная таблица: Сумма по полю «Заметки»"
         );
+    }
+
+    #[test]
+    fn rich_translation_escapes_captures() {
+        let en = translate_rich_opt(Lang::En, "Kopfzeile erkannt: <b><img src=x onerror=1></b>").unwrap();
+        assert_eq!(en, "Header row detected: <b>&lt;img src=x onerror=1&gt;</b>");
+        let ru = translate_rich_opt(Lang::Ru, "Blatt „<img src=x onerror=1>“ · Auswahl: <b>A1</b>").unwrap();
+        assert!(ru.contains("&lt;img src=x onerror=1&gt;"));
+        assert!(!ru.contains("<img"));
     }
 
     #[test]

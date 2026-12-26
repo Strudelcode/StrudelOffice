@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod ooxml;
 pub mod pptx;
 pub mod roundtrip;
+pub mod safety;
 pub mod slides;
 pub mod writer;
 pub mod xlsx;

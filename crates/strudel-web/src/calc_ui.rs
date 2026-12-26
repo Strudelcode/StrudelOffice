@@ -943,14 +943,18 @@ fn fmt_css(fmt: &CellFormat) -> String {
         s.push_str("text-decoration:underline;");
     }
     if let Some(c) = &fmt.color {
-        s.push_str("color:");
-        s.push_str(&dom::esc(c));
-        s.push(';');
+        if let Some(c) = strudel_core::safety::hex_color(c) {
+            s.push_str("color:");
+            s.push_str(&c);
+            s.push(';');
+        }
     }
     if let Some(f) = &fmt.fill {
-        s.push_str("background:");
-        s.push_str(&dom::esc(f));
-        s.push(';');
+        if let Some(f) = strudel_core::safety::hex_color(f) {
+            s.push_str("background:");
+            s.push_str(&f);
+            s.push(';');
+        }
     }
     if let Some(f) = &fmt.font {
         s.push_str("font-family:");
@@ -5451,10 +5455,18 @@ const CHART_PALETTE: [&str; 6] = ["#2b579a", "#70ad47", "#ed7d31", "#ffc000", "#
 fn chart_data_on(st: &mut CalcState, sheet: usize, c: &Chart) -> (Vec<String>, Vec<(String, Vec<Option<f64>>)>) {
     let CalcState { wb, engine, .. } = st;
     let sheet = sheet.min(wb.sheets.len().saturating_sub(1));
-    let r0 = c.r0 + 1;
-    let r1 = c.r1.max(c.r0) + 1;
-    let c0 = c.c0 + 1;
-    let c1 = c.c1.max(c.c0) + 1;
+    let r0 = (c.r0 + 1).clamp(1, MAX_ROWS);
+    let mut r1 = (c.r1.max(c.r0) + 1).clamp(r0, MAX_ROWS);
+    let c0 = (c.c0 + 1).clamp(1, MAX_COLS);
+    let mut c1 = (c.c1.max(c.c0) + 1).clamp(c0, MAX_COLS);
+    if c1 - c0 >= 64 {
+        c1 = c0 + 63;
+    }
+    let cols = (c1 - c0 + 1) as u64;
+    let max_rows = (50_000u64 / cols.max(1)).max(1) as u32;
+    if r1 - r0 + 1 > max_rows {
+        r1 = r0.saturating_add(max_rows - 1);
+    }
     let sheet_name = wb.sheets[sheet].name.clone();
     let mut cats: Vec<String> = Vec::new();
     let mut series: Vec<(String, Vec<Option<f64>>)> = Vec::new();
@@ -5776,6 +5788,9 @@ fn chart_panel_html(st: &CalcState) -> String {
 fn used_bounds(sh: &Sheet) -> Option<(u32, u32, u32, u32)> {
     let mut b: Option<(u32, u32, u32, u32)> = None;
     for ((r, c), cell) in &sh.cells {
+        if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
+            continue;
+        }
         if cell.input.trim().is_empty() {
             continue;
         }
@@ -5786,6 +5801,9 @@ fn used_bounds(sh: &Sheet) -> Option<(u32, u32, u32, u32)> {
     }
     // Numbers and dates can be formatted without input; include formatted cells too.
     for ((r, c), cell) in &sh.cells {
+        if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
+            continue;
+        }
         if cell.format == CellFormat::default() {
             continue;
         }

@@ -11,6 +11,8 @@ pub const MAX_ENTRY_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: usize = 128 * 1024 * 1024;
 /// Größte Zahl von Einträgen im Archiv.
 pub const MAX_ENTRIES: usize = 4096;
+/// Largest allowed nesting depth of XML elements inside an Office part.
+pub const MAX_XML_DEPTH: usize = 256;
 
 pub const MSG_BROKEN: &str = "Die Datei ist beschädigt und konnte nicht gelesen werden.";
 pub const MSG_BROKEN_XML: &str = "Die Datei ist beschädigt (ihr Inhalt lässt sich nicht lesen).";
@@ -23,6 +25,7 @@ struct Entry {
     name: String,
     method: u16,
     comp_size: usize,
+    uncomp_size: usize,
     local_off: usize,
     encrypted: bool,
 }
@@ -79,6 +82,7 @@ impl<'a> Zip<'a> {
             let flags = u16_at(data, p + 8).unwrap_or(0);
             let method = u16_at(data, p + 10).unwrap_or(0);
             let comp_size = u32_at(data, p + 20).unwrap_or(0) as usize;
+            let uncomp_size = u32_at(data, p + 24).unwrap_or(0) as usize;
             let name_len = u16_at(data, p + 28).unwrap_or(0) as usize;
             let extra_len = u16_at(data, p + 30).unwrap_or(0) as usize;
             let comment_len = u16_at(data, p + 32).unwrap_or(0) as usize;
@@ -89,6 +93,7 @@ impl<'a> Zip<'a> {
                 name,
                 method,
                 comp_size,
+                uncomp_size,
                 local_off,
                 encrypted: flags & 1 != 0,
             });
@@ -126,13 +131,24 @@ impl<'a> Zip<'a> {
         let start = lo + 30 + nlen + xlen;
         let end = start.checked_add(e.comp_size).ok_or_else(|| MSG_BROKEN.to_string())?;
         let raw = self.data.get(start..end).ok_or_else(|| MSG_BROKEN.to_string())?;
+        let remaining = MAX_TOTAL_BYTES.saturating_sub(self.total.get());
+        let limit = MAX_ENTRY_BYTES.min(remaining);
+        if e.uncomp_size > limit {
+            return Err("Die Datei ist zu groß für StrudelOffice.".to_string());
+        }
         let out = match e.method {
-            0 => raw.to_vec(),
+            0 => {
+                if raw.len() > limit {
+                    return Err("Die Datei ist zu groß für StrudelOffice.".to_string());
+                }
+                raw.to_vec()
+            }
             8 => {
                 if raw.len() > MAX_ENTRY_BYTES {
                     return Err("Die Datei ist zu groß für StrudelOffice.".to_string());
                 }
-                miniz_oxide::inflate::decompress_to_vec(raw).map_err(|_| MSG_BROKEN.to_string())?
+                miniz_oxide::inflate::decompress_to_vec_with_limit(raw, limit)
+                    .map_err(|_| "Die Datei ist zu groß für StrudelOffice.".to_string())?
             }
             _ => return Err("Die Datei nutzt eine unbekannte Kompressionsart und kann nicht geöffnet werden.".to_string()),
         };
@@ -306,11 +322,17 @@ pub fn parse_xml(src: &str) -> Result<XEl, String> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
+                if stack.len() >= MAX_XML_DEPTH {
+                    return Err(MSG_BROKEN_XML.to_string());
+                }
                 let name = local_name(e.name().as_ref());
                 let attrs = xml_attrs(&reader, &e);
                 stack.push(XEl { name, attrs, kids: Vec::new() });
             }
             Ok(Event::Empty(e)) => {
+                if stack.len() >= MAX_XML_DEPTH {
+                    return Err(MSG_BROKEN_XML.to_string());
+                }
                 let name = local_name(e.name().as_ref());
                 let attrs = xml_attrs(&reader, &e);
                 attach(&mut stack, &mut root, XNode::El(XEl { name, attrs, kids: Vec::new() }));
@@ -912,6 +934,14 @@ pub fn verify_package(data: &[u8]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xml_depth_is_limited() {
+        let deep = format!("<r>{}{}</r>", "<x>".repeat(300), "</x>".repeat(300));
+        assert!(parse_xml(&deep).is_err());
+        let ok = format!("<r>{}{}</r>", "<x>".repeat(50), "</x>".repeat(50));
+        assert!(parse_xml(&ok).is_ok());
+    }
 
     #[test]
     fn base64_matches_known_values() {

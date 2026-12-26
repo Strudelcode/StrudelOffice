@@ -131,7 +131,7 @@ fn localize_node(el: &Element, lang: Lang) {
     if has_element_child {
         if let Some(sig) = rich_signature(&children) {
             if sig.len() <= 420 && !sig.contains("<svg") && sig.contains('<') {
-                if let Some(done) = core_i18n::translate_opt(lang, &sig) {
+                if let Some(done) = core_i18n::translate_rich_opt(lang, &sig) {
                     if done != sig {
                         el.set_inner_html(&done);
                         return;

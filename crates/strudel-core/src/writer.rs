@@ -2326,6 +2326,26 @@ impl Document {
             doc.paragraphs.push(Paragraph::new());
         }
         doc.normalize();
+        for p in &mut doc.paragraphs {
+            crate::safety::clean_color(&mut p.border);
+            for r in &mut p.runs {
+                crate::safety::clean_color(&mut r.color);
+                crate::safety::clean_color(&mut r.highlight);
+                crate::safety::clean_image(&mut r.image);
+            }
+        }
+        for tb in &mut doc.textboxes {
+            crate::safety::clean_color(&mut tb.border);
+            crate::safety::clean_color(&mut tb.fill);
+        }
+        for sh in &mut doc.shapes {
+            if !sh.fill.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.fill, "");
+            }
+            if !sh.line.trim().is_empty() {
+                crate::safety::clean_color_or(&mut sh.line, "#2b579a");
+            }
+        }
         Ok(doc)
     }
 }

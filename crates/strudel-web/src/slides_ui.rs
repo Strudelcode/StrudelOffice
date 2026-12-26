@@ -204,22 +204,31 @@ fn decor_html(t: &Theme) -> String {
 
 /// Hintergrund einer Folie als CSS-Deklarationen (ohne führendes „background:“).
 /// Eigener Folienhintergrund geht vor Folienmaster, dieser vor dem Design.
+fn safe_color(value: &str, fallback: &str) -> String {
+    strudel_core::safety::hex_color(value).unwrap_or_else(|| fallback.to_string())
+}
+
 fn slide_bg_css(slide: &Slide, pres: &Presentation) -> String {
-    if let Some(c) = &slide.background {
+    if let Some(c) = slide.background.as_deref().and_then(strudel_core::safety::hex_color) {
         return format!("background:{c};");
     }
     let m = &pres.master;
-    if let Some(img) = m.bg_image.as_deref() {
-        let base = m.bg_color.clone().unwrap_or_else(|| "#ffffff".to_string());
+    if let Some(img) = m.bg_image.as_deref().and_then(strudel_core::safety::data_image) {
+        let base = m.bg_color.as_deref().and_then(strudel_core::safety::hex_color).unwrap_or_else(|| "#ffffff".to_string());
         return format!("background-color:{base};background-image:url({img});background-size:cover;background-position:center;background-repeat:no-repeat;");
     }
-    let bg = m.bg_color.clone().unwrap_or_else(|| pres.theme().bg.to_string());
+    let bg = m.bg_color.as_deref().and_then(strudel_core::safety::hex_color).unwrap_or_else(|| pres.theme().bg.to_string());
     format!("background:{bg};")
 }
 
 /// Hintergrundfarbe einer Folie für den Farbwähler (Master/Design als Vorgabe).
 fn slide_bg_color(slide: &Slide, pres: &Presentation) -> String {
-    slide.background.clone().or_else(|| pres.master.bg_color.clone()).unwrap_or_else(|| pres.theme().bg_color.to_string())
+    slide
+        .background
+        .as_deref()
+        .and_then(strudel_core::safety::hex_color)
+        .or_else(|| pres.master.bg_color.as_deref().and_then(strudel_core::safety::hex_color))
+        .unwrap_or_else(|| pres.theme().bg_color.to_string())
 }
 
 fn text_inner_html(text: &str, bullet: bool) -> String {
@@ -253,7 +262,7 @@ fn text_css(kind: &ShapeKind, scale: f64) -> String {
             "font-family:{};font-size:{:.2}px;color:{};text-align:{};justify-content:{};{}{}{}",
             font_stack(font),
             (*size as f64) * scale,
-            esc(color),
+            safe_color(color, "#262626"),
             align.as_str(),
             justify,
             if *bold { "font-weight:700;" } else { "" },
@@ -307,37 +316,37 @@ fn object_html(obj: &SlideObject, scale: f64, selected: bool, interactive: bool,
         }
         ShapeKind::Picture { src } => format!(
             "<img src=\"{}\" alt=\"Bild\" draggable=\"false\" style=\"width:100%;height:100%;object-fit:fill;display:block;pointer-events:none\">",
-            esc(src)
+            esc(&strudel_core::safety::data_image(src).unwrap_or_default())
         ),
         ShapeKind::Rect { radius } => {
             let r = (*radius as f64 * scale).max(0.0);
-            let fill = obj.fill.as_deref().unwrap_or("transparent");
+            let fill = safe_color(obj.fill.as_deref().unwrap_or("transparent"), "transparent");
             let border = match &obj.line {
-                Some(l) if obj.line_width > 0.0 => format!("border:{:.2}px solid {};", (obj.line_width as f64 * scale).max(1.0), esc(l)),
+                Some(l) if obj.line_width > 0.0 => format!("border:{:.2}px solid {};", (obj.line_width as f64 * scale).max(1.0), safe_color(l, "#888888")),
                 _ => String::new(),
             };
-            format!("<div style=\"width:100%;height:100%;box-sizing:border-box;border-radius:{r:.2}px;background:{};{border}\"></div>", esc(fill))
+            format!("<div style=\"width:100%;height:100%;box-sizing:border-box;border-radius:{r:.2}px;background:{};{border}\"></div>", fill)
         }
         ShapeKind::Ellipse => {
-            let fill = obj.fill.as_deref().unwrap_or("transparent");
+            let fill = safe_color(obj.fill.as_deref().unwrap_or("transparent"), "transparent");
             let border = match &obj.line {
-                Some(l) if obj.line_width > 0.0 => format!("border:{:.2}px solid {};", (obj.line_width as f64 * scale).max(1.0), esc(l)),
+                Some(l) if obj.line_width > 0.0 => format!("border:{:.2}px solid {};", (obj.line_width as f64 * scale).max(1.0), safe_color(l, "#888888")),
                 _ => String::new(),
             };
-            format!("<div style=\"width:100%;height:100%;box-sizing:border-box;border-radius:50%;background:{};{border}\"></div>", esc(fill))
+            format!("<div style=\"width:100%;height:100%;box-sizing:border-box;border-radius:50%;background:{};{border}\"></div>", fill)
         }
         ShapeKind::Triangle | ShapeKind::Arrow | ShapeKind::Line => {
             let vw = obj.w.max(1.0);
             let vh = obj.h.max(1.0);
-            let fill = obj.fill.as_deref().unwrap_or("none");
-            let stroke = obj.line.as_deref().unwrap_or("#888888");
+            let fill = obj.fill.as_deref().map(|c| safe_color(c, "none")).unwrap_or_else(|| "none".to_string());
+            let stroke = safe_color(obj.line.as_deref().unwrap_or("#888888"), "#888888");
             let sw = obj.line_width.max(0.1);
             let shape = match &obj.kind {
-                ShapeKind::Triangle => format!("<polygon points=\"{:.1},0 {:.1},{:.1} 0,{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", vw / 2.0, vw, vh, vh, esc(fill), esc(stroke)),
+                ShapeKind::Triangle => format!("<polygon points=\"{:.1},0 {:.1},{:.1} 0,{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", vw / 2.0, vw, vh, vh, fill, stroke),
                 ShapeKind::Arrow => format!(
                     "<polygon points=\"0,{a:.1} {b:.1},{a:.1} {b:.1},0 {c:.1},{m:.1} {b:.1},{d:.1} {b:.1},{e:.1} 0,{e:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>",
-                    esc(fill),
-                    esc(stroke),
+                    fill,
+                    stroke,
                     a = vh * 0.3,
                     b = vw * 0.62,
                     c = vw,
@@ -345,7 +354,7 @@ fn object_html(obj: &SlideObject, scale: f64, selected: bool, interactive: bool,
                     e = vh * 0.7,
                     m = vh * 0.5
                 ),
-                _ => format!("<line x1=\"0\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{sw}\" stroke-linecap=\"round\"/>", vh / 2.0, vw, vh / 2.0, esc(stroke)),
+                _ => format!("<line x1=\"0\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{sw}\" stroke-linecap=\"round\"/>", vh / 2.0, vw, vh / 2.0, stroke),
             };
             format!("<svg width=\"100%\" height=\"100%\" viewBox=\"0 0 {vw:.1} {vh:.1}\" preserveAspectRatio=\"none\" style=\"display:block;overflow:visible\">{shape}</svg>")
         }
@@ -1102,11 +1111,11 @@ fn master_display(st: &SlidesState) -> (String, String, String, String, String, 
     let t = st.pres.theme();
     let m = &st.pres.master;
     (
-        m.bg_color.clone().unwrap_or_else(|| t.bg_color.to_string()),
+        m.bg_color.as_deref().and_then(strudel_core::safety::hex_color).unwrap_or_else(|| t.bg_color.to_string()),
         m.title_font.clone().unwrap_or_else(|| t.font.to_string()),
-        m.title_color.clone().unwrap_or_else(|| t.title_color.to_string()),
+        m.title_color.as_deref().and_then(strudel_core::safety::hex_color).unwrap_or_else(|| t.title_color.to_string()),
         m.body_font.clone().unwrap_or_else(|| t.font.to_string()),
-        m.body_color.clone().unwrap_or_else(|| t.text_color.to_string()),
+        m.body_color.as_deref().and_then(strudel_core::safety::hex_color).unwrap_or_else(|| t.text_color.to_string()),
         String::new(),
         m.title_rect.unwrap_or(MASTER_TITLE_RECT),
         m.body_rect.unwrap_or(MASTER_BODY_RECT),
@@ -1116,9 +1125,9 @@ fn master_display(st: &SlidesState) -> (String, String, String, String, String, 
 fn master_dialog_html(st: &SlidesState) -> String {
     let (bg, tfont, tcolor, bfont, bcolor, _, trect, brect) = master_display(st);
     let has_img = st.pres.master.bg_image.is_some();
-    let prev = match st.pres.master.bg_image.as_deref() {
-        Some(u) => format!("style=\"background-color:{bg};background-image:url({u});background-size:cover;background-position:center;\""),
-        None => format!("style=\"background:{bg};\""),
+    let prev = match st.pres.master.bg_image.as_deref().and_then(strudel_core::safety::data_image) {
+        Some(u) => format!("style=\"background-color:{};background-image:url({});background-size:cover;background-position:center;\"", esc(&bg), u),
+        None => format!("style=\"background:{};\"", esc(&bg)),
     };
     let img_txt = if has_img {
         "Ein Hintergrundbild ist gesetzt. Es überdeckt die Hintergrundfarbe; „Bild entfernen“ nimmt es wieder weg."
@@ -2121,8 +2130,12 @@ fn present_objects_html(slide: &Slide, scale: f64, step: usize, instant: bool, a
             continue;
         }
         let mut html = object_html(obj, scale, false, false, false);
-        if !instant && animating && !p.effect.is_empty() {
-            let cls = format!(" sl-anim {} sl-{}", if p.leaving { "sl-out" } else { "sl-in" }, p.effect);
+        if !instant
+            && animating
+            && !p.effect.is_empty()
+            && strudel_core::slides::ANIM_EFFECTS.iter().any(|(id, _)| *id == p.effect)
+        {
+            let cls = format!(" sl-anim {} {}", if p.leaving { "sl-out" } else { "sl-in" }, anim_css_name(&p.effect));
             html = html.replacen("class=\"sl-obj", &format!("class=\"sl-obj{cls}"), 1);
             html = html.replacen("style=\"", &format!("style=\"--d:{}ms;", p.duration), 1);
         }
@@ -2250,7 +2263,7 @@ pub fn render_present(app: &App) {
     let win_w: f64 = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0);
     let win_h: f64 = dom::win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(720.0);
     let len = st.pres.slides.len();
-    let tr = st.pres.transition.clone();
+    let tr = strudel_core::slides::valid_transition(&st.pres.transition);
     let html = if st.present_index >= len {
         r##"<div class="sl-present"><div class="sl-present-end" data-action="slides:present:exit"><div>Ende der Präsentation</div><div class="sl-present-sub">Klicken oder Esc zum Beenden</div></div></div>"##.to_string()
     } else {
