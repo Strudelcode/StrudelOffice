@@ -1,0 +1,265 @@
+{
+ "tippen": {
+  "text": "Das ist ein falschh Wort und ein Berln.",
+  "highlights": [
+   "falschh",
+   "Berln"
+  ],
+  "cursor_am_ende": true,
+  "highlights_nach_pause": [
+   "falschh"
+  ]
+ },
+ "keine_fehlmarken": {
+  "text": "Am 25.12.2026 zahlt Dr. Erika Mustermann z.B. 1.234,56 € an der Straße in Berlin. Die Haustür ist groß, die Gartentür auch.",
+  "highlights": []
+ },
+ "rechtsklick": {
+  "vorschlaege": [
+   "falsch",
+   "falsche",
+   "falschen"
+  ],
+  "menue": "Rechtschreibung\nfalsch\nfalsche\nfalschen\nAlle ersetzen\nZum Wörterbuch hinzufügen\nIgnorieren"
+ },
+ "worterbuch": {
+  "nach_neuladen": [
+   "Quuxel"
+  ],
+  "highlights": [
+   "Berln"
+  ]
+ },
+ "anzeige": {
+  "480": {
+   "overflow": false,
+   "sw": 480,
+   "iw": 480,
+   "main": {
+    "l": 0,
+    "r": 480,
+    "w": 480,
+    "h": 603
+   },
+   "pageVisible": true,
+   "hl": 2
+  },
+  "800": {
+   "overflow": false,
+   "sw": 800,
+   "iw": 800,
+   "main": {
+    "l": 0,
+    "r": 800,
+    "w": 800,
+    "h": 601
+   },
+   "pageVisible": true,
+   "hl": 2
+  },
+  "1280": {
+   "overflow": false,
+   "sw": 1280,
+   "iw": 1280,
+   "main": {
+    "l": 0,
+    "r": 1280,
+    "w": 1280,
+    "h": 632
+   },
+   "pageVisible": true,
+   "hl": 2
+  }
+ },
+ "docx": {
+  "datei": "downloads/p9/p9-korrigiert.docx",
+  "bytes": 14300,
+  "vorgabe": "p9-fehler.docx",
+  "xml_wspell": false,
+  "text": "\nAm 25.12.2026 schreibt Dr. Erika Mustermann einen falsch Brief.Die Straße in Berlin hat eine Haustür und ein Berlin."
+ },
+ "xlsx": {
+  "datei": "downloads/p9/p9-text-rundlauf.xlsx",
+  "bytes": 8880,
+  "werte": [
+   "falschh",
+   "Berln",
+   "Berlin",
+   "=A2*2"
+  ]
+ },
+ "checks": {
+  "ok": 42,
+  "fails": 0,
+  "details": [
+   {
+    "name": "P9 Tippen: Wellenlinie erscheint schon nach der Schreibpause (falschh)",
+    "ok": true
+   },
+   {
+    "name": "P9 Tippen: Weitertippen ohne Cursor-Sprung, Text vollständig",
+    "ok": true
+   },
+   {
+    "name": "P9 Tippen: beide falschen Wörter markiert, richtige Wörter nicht",
+    "ok": true
+   },
+   {
+    "name": "P9 Keine Fehlmarken: Datum, Zahl, Abkürzung, Eigennamen, Umlaute, ß, Kompositum",
+    "ok": true
+   },
+   {
+    "name": "P9 Fehlerdokument: 4 Fehler markiert (falschh x2, Berln, Fluxelwutz)",
+    "ok": true
+   },
+   {
+    "name": "P9 Schalter: Wellenlinien aus -> 0, wieder an -> 4",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtsklick: 3 Vorschläge, ähnlichster zuerst (falsch, falsche, falschen)",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtsklick: Menü enthält Alle ersetzen, Zum Wörterbuch hinzufügen, Ignorieren",
+    "ok": true
+   },
+   {
+    "name": "P9 Vorschlag anklicken: erstes falschh -> falsch, zweites bleibt markiert",
+    "ok": true
+   },
+   {
+    "name": "P9 Rückgängig: Ersetzen zurückgenommen, 4 Fehler wieder markiert",
+    "ok": true
+   },
+   {
+    "name": "P9 Alle ersetzen: beide falschh -> falsch",
+    "ok": true
+   },
+   {
+    "name": "P9 Rückgängig: Alle ersetzen zurückgenommen",
+    "ok": true
+   },
+   {
+    "name": "P9 Wörterbuch hinzufügen: Fluxelwutz gespeichert und nicht mehr markiert",
+    "ok": true
+   },
+   {
+    "name": "P9 Ignorieren (Rechtsklick): Berln nicht mehr markiert, Text bleibt",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster-Vorbereitung: 5 Fehler (falschh x2, Berln, Quuxel x2)",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtschreibfenster: öffnet aus Register Überprüfen mit Fehler 1 von 5",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtschreibfenster: Schaltflächen Ändern, Ändern alle, Ignorieren, Ignorieren alle, Hinzufügen",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtschreibfenster: Weiter/Zurück zählt Fehler 2 von 5 und zurück 1 von 5",
+    "ok": true
+   },
+   {
+    "name": "P9 Rechtschreibfenster: Feld für eigene Sprache (Wörterbuchsprache) wirkt",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster Ändern: erstes falschh -> falsch, Fehler 1 von 4",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster Ändern alle: restliches falschh -> falsch, Fehler 1 von 3",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster Ignorieren: Berln übersprungen, Fehler 1 von 2, nur Quuxel markiert",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster Hinzufügen: Quuxel im Wörterbuch, beide Vorkommen weg, Fehler 0 von 0",
+    "ok": true
+   },
+   {
+    "name": "P9 Wörterbuch anzeigen: eigene Wörter Fluxelwutz und Quuxel im Fenster",
+    "ok": true
+   },
+   {
+    "name": "P9 Wörterbuch löschen: Fluxelwutz entfernt, Quuxel bleibt",
+    "ok": true
+   },
+   {
+    "name": "P9 Fenster Schließen: Dialog weg",
+    "ok": true
+   },
+   {
+    "name": "P9 Neuladen: Wörterbuch (Quuxel) bleibt erhalten",
+    "ok": true
+   },
+   {
+    "name": "P9 Neuladen: Text bleibt, Quuxel nicht markiert, Berln wieder markiert",
+    "ok": true
+   },
+   {
+    "name": "P9 Datei öffnen: falschh und Berln markiert, Datum/Name/Straße/Haustür nicht",
+    "ok": true
+   },
+   {
+    "name": "P9 Anzeige 480px: kein Überlauf, Seite sichtbar, Markierungen bleiben",
+    "ok": true
+   },
+   {
+    "name": "P9 Anzeige 800px: kein Überlauf, Seite sichtbar, Markierungen bleiben",
+    "ok": true
+   },
+   {
+    "name": "P9 Anzeige 1280px: kein Überlauf, Seite sichtbar, Markierungen bleiben",
+    "ok": true
+   },
+   {
+    "name": "P9 Druck: Vorschau zeigt Text ohne wavy/wspell und ohne Highlight-Bereiche im Druck",
+    "ok": true
+   },
+   {
+    "name": "P9 PDF: Text der Fehler steht im PDF, keine Markierungs-Klassen",
+    "ok": true
+   },
+   {
+    "name": "P9 Datei: Fenster beginnt bei Fehler 1 von 2",
+    "ok": true
+   },
+   {
+    "name": "P9 Datei ändern: falschh -> falsch, Berln -> Berlin, keine Fehler mehr",
+    "ok": true
+   },
+   {
+    "name": "P9 DOCX: korrigierter Text, keine Wellenlinien-/Highlight-Auszeichnung in document.xml",
+    "ok": true
+   },
+   {
+    "name": "P9 DOCX wieder öffnen: Text korrigiert, 0 Fehler, Wörterbuch bleibt",
+    "ok": true
+   },
+   {
+    "name": "P9 Wörterbuch nach Datei-Rundlauf: Quuxel sichtbar und löschbar",
+    "ok": true
+   },
+   {
+    "name": "P9 Writer: keine JS-/Konsolenfehler im ganzen Lauf",
+    "ok": true
+   },
+   {
+    "name": "P9 XLSX: Datei mit Textfehlern geöffnet, keine Rechtschreibmarken in Calc, Werte stimmen",
+    "ok": true
+   },
+   {
+    "name": "P9 XLSX Rundlauf: gespeichert und wieder gelesen, Text und Formel unverändert",
+    "ok": true
+   }
+  ]
+ }
+}

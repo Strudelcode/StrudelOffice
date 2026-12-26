@@ -1,0 +1,84 @@
+{
+ "stage": "r19",
+ "base": "https://strudeloffice-2lqdr6-preview.freebuff.site/?v=p10r19",
+ "tippen_normal": {
+  "n": 64,
+  "median_ms": 0.4,
+  "p95_ms": 1.3,
+  "max_ms": 5.2,
+  "zeichen": 64,
+  "errors": []
+ },
+ "docx20k": {
+  "oeffnen_ms": 382.0,
+  "oeffnen_app_ms": 259,
+  "spell_ms": 70.89999999850988,
+  "markiert": 10,
+  "zeichen": 204623,
+  "tippen": {
+   "n": 45,
+   "median_ms": 7.1,
+   "p95_ms": 14.4,
+   "max_ms": 22.7,
+   "zeichen": 45
+  },
+  "nachpruefung_ms": 54.899999998509884,
+  "fehler_danach": 11,
+  "errors": []
+ },
+ "xlsx_gross": {
+  "oeffnen_ms": 841.2,
+  "oeffnen_app_ms": 758,
+  "info": {
+   "view": "view-calc",
+   "cells": 299,
+   "a1": "Zeile",
+   "toast": "„p10-gross.xlsx“ importiert. Übernommen: Blätter, Werte, Zahlen-, Datums- und Uhrzeitformate, Formeln (auch Blattbezüge und gängige Funktionen), Rahmen, Farben (auch Designfarben), Schrift, Spaltenbreiten, Zeilenhöhen, verbundene Zellen, Diagramme (Säulen), bedingte Formatierungen (Zellwert-, Text- und Farbskala-Regeln), Formen und Zeichnungen. Zirkelbezüge zeigen #ZKREIS! mit Hinweis.",
+   "app_ms": 758
+  },
+  "errors": []
+ },
+ "pptx_gross": {
+  "oeffnen_ms": 255.8,
+  "oeffnen_app_ms": 243,
+  "info": {
+   "view": "view-slides",
+   "thumbs": 120,
+   "toast": "„p10-gross.pptx“ importiert. Übernommen: Folien, Textrahmen, Bilder, einfache Formen, Notizen, Farben (auch Designfarben), Übergänge (Überblenden, Schieben, Aufdecken, Auflösen) und Animationen mit Auslöser je Objekt.",
+   "app_ms": 243
+  },
+  "errors": []
+ },
+ "calc200k": {
+  "oeffnen_ms": 1265.3,
+  "recalc_bildschirm_ms": 467.5,
+  "recalc_200k": {
+   "ms": 440.2,
+   "formeln": 199996,
+   "summe": 200279995
+  },
+  "heap_vorher_mb": 9.54,
+  "heap_nachher_mb": 9.54,
+  "scroll": {
+   "fps": 59.1861898890259,
+   "frames": 73,
+   "steps": 60,
+   "duration_ms": 1216.5,
+   "frame_p95_ms": 16.700000000000728,
+   "frame_max_ms": 33.30000000000018,
+   "builds": 48,
+   "build_median_ms": 0.09999999776482582,
+   "build_p95_ms": 0.19999999925494194,
+   "build_max_ms": 0.19999999925494194,
+   "scrollTop": 7200,
+   "cells": 273,
+   "visText": ""
+  },
+  "cells_dom": 299,
+  "errors": []
+ },
+ "checks": {
+  "ok": 0,
+  "fails": 0
+ }
+}

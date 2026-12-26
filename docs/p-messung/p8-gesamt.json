@@ -1,0 +1,148 @@
+{
+ "writer": {
+  "display": {
+   "480": {
+    "overflow": false,
+    "main": {
+     "l": 42,
+     "t": 230,
+     "r": 438,
+     "b": 1362.125,
+     "w": 396,
+     "h": 1132.125,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "800": {
+    "overflow": false,
+    "main": {
+     "l": 42,
+     "t": 230,
+     "r": 758,
+     "b": 2276.984375,
+     "w": 716,
+     "h": 2046.984375,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "1280": {
+    "overflow": false,
+    "main": {
+     "l": 96,
+     "t": 201,
+     "r": 890,
+     "b": 2471,
+     "w": 794,
+     "h": 2270,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   }
+  },
+  "errors_rich": [],
+  "errors": []
+ },
+ "calc": {
+  "display": {
+   "480": {
+    "overflow": false,
+    "main": {
+     "l": 46,
+     "t": 228,
+     "r": 480,
+     "b": 766,
+     "w": 434,
+     "h": 538,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "800": {
+    "overflow": false,
+    "main": {
+     "l": 46,
+     "t": 197,
+     "r": 800,
+     "b": 766,
+     "w": 754,
+     "h": 569,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "1280": {
+    "overflow": false,
+    "main": {
+     "l": 46,
+     "t": 295.046875,
+     "r": 1280,
+     "b": 846,
+     "w": 1234,
+     "h": 550.953125,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   }
+  },
+  "errors": []
+ },
+ "slides": {
+  "display": {
+   "480": {
+    "overflow": false,
+    "main": {
+     "l": 132,
+     "t": 172,
+     "r": 480,
+     "b": 704,
+     "w": 348,
+     "h": 532,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "800": {
+    "overflow": false,
+    "main": {
+     "l": 132,
+     "t": 172,
+     "r": 800,
+     "b": 704,
+     "w": 668,
+     "h": 532,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   },
+   "1280": {
+    "overflow": false,
+    "main": {
+     "l": 172,
+     "t": 172.359375,
+     "r": 1026,
+     "b": 784,
+     "w": 854,
+     "h": 611.640625,
+     "vis": true
+    },
+    "visible": true,
+    "extra": true
+   }
+  },
+  "pptx": {
+   "datei": "downloads/p8/p8-gesamt-slides.pptx",
+   "bytes": 29402
+  },
+  "errors": []
+ }
+}

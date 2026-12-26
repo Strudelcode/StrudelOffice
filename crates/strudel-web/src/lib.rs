@@ -76,6 +76,10 @@ pub fn start() -> Result<(), JsValue> {
     let app = App::new();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     install_listeners();
+    // Diagnosefunktion für die P10-Messung (alle Formeln einmal durchrechnen).
+    let bench_cb = wasm_bindgen::closure::Closure::wrap(Box::new(|| calc_ui::bench_recalc_all()) as Box<dyn FnMut() -> JsValue>);
+    let _ = js_sys::Reflect::set(&JsValue::from(dom::win()), &JsValue::from_str("__strudelCalcRecalcAll"), bench_cb.as_ref().unchecked_ref());
+    bench_cb.forget();
     with_app(|app| app.render());
     let _ = t0;
     // Milliseconds from the start of page navigation until the first screen
@@ -132,6 +136,13 @@ impl App {
     }
 
     fn open_view(&mut self, view: View) {
+        self.prepare_view(view);
+        self.render();
+    }
+
+    /// Ansicht und Dialogzustände umstellen, ohne schon zu zeichnen. Beim
+    /// Öffnen einer Datei zeichnet danach direkt der Importvorgang.
+    fn prepare_view(&mut self, view: View) {
         self.flush_drafts();
         self.modal = None;
         self.writer.rc_open = false;
@@ -141,7 +152,6 @@ impl App {
         self.slides.master_open = false;
         self.slides.master_live = false;
         self.view = view;
-        self.render();
     }
 
     fn confirm_modal(&mut self) {
@@ -315,6 +325,7 @@ impl App {
     /// Rust. The program is chosen from the content, so opening works from
     /// the start screen and from any of the three programs.
     fn on_file_bytes(&mut self, name: &str, bytes: &[u8]) {
+        let t_bytes = dom::now_ms();
         let first = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0xEF | 0xBB | 0xBF));
         if let (Some(i), Ok(text)) = (first, std::str::from_utf8(bytes)) {
             if bytes[i] == b'{' {
@@ -322,7 +333,10 @@ impl App {
                 return;
             }
         }
-        match strudel_core::import_office(bytes, name) {
+        let t_imp = dom::now_ms();
+        let imported_res = strudel_core::import_office(bytes, name);
+        let _ = js_sys::Reflect::set(&JsValue::from(dom::win()), &JsValue::from_str("__strudelImportMs"), &JsValue::from_f64(dom::now_ms() - t_imp));
+        match imported_res {
             Ok(imported) => {
                 let target = match imported.kind() {
                     strudel_core::FileKind::Writer => View::Writer,
@@ -330,13 +344,24 @@ impl App {
                     strudel_core::FileKind::Slides => View::Slides,
                 };
                 if self.view != target {
-                    self.open_view(target);
+                    self.prepare_view(target);
                 }
                 let mut note = imported.note().to_string();
-                let hints: Vec<String> = match imported.kind() {
-                    strudel_core::FileKind::Writer => strudel_core::docx::import_hints(bytes),
-                    strudel_core::FileKind::Calc => strudel_core::xlsx::import_hints(bytes),
-                    strudel_core::FileKind::Slides => strudel_core::pptx::import_hints(bytes),
+                let hints: Vec<String> = match &imported {
+                    strudel_core::Imported::Writer(_) => strudel_core::docx::import_hints(bytes),
+                    strudel_core::Imported::Calc(wb) => {
+                        // Die Hinweise stehen schon im importierten Workbook; kein zweiter Import.
+                        let mut out: Vec<String> = Vec::new();
+                        for sh in &wb.sheets {
+                            for n in &sh.unsupported {
+                                if !out.contains(n) {
+                                    out.push(n.clone());
+                                }
+                            }
+                        }
+                        out
+                    }
+                    strudel_core::Imported::Slides(_) => strudel_core::pptx::import_hints(bytes),
                 };
                 if !hints.is_empty() {
                     note.push_str(" Nicht übernommen: ");
@@ -349,6 +374,9 @@ impl App {
                     strudel_core::Imported::Calc(wb) => calc_ui::on_imported(self, name, wb, note),
                     strudel_core::Imported::Slides(pres) => slides_ui::on_imported(self, name, pres, note),
                 }
+                let winv0 = JsValue::from(dom::win());
+                let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelOnBytesMs"), &JsValue::from_f64(dom::now_ms() - t_bytes));
+                let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelReadyAt"), &JsValue::from_f64(dom::now_ms()));
             }
             Err(reason) => {
                 error_modal(
@@ -371,7 +399,7 @@ impl App {
                 };
                 let switched = self.view != target;
                 if switched {
-                    self.open_view(target);
+                    self.prepare_view(target);
                 }
                 match kind {
                     strudel_core::FileKind::Writer => writer_ui::on_file_loaded(self, name, content),
@@ -570,14 +598,21 @@ pub fn open_file_dialog(app: &mut App) {
 fn render_modal(app: &App) {
     // Die Dialoge „Bedingte Formatierung“ und „Text in Spalten“ (Calc) leben
     // ebenfalls in #modal-root und müssen ein vollständiges Neuzeichnen überstehen.
-    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open) {
+    if app.modal.is_none() && app.view == View::Calc && (app.calc.cf_open || app.calc.tc_open || app.calc.pivot_open || app.calc.dv_open) {
         if app.calc.cf_open {
             crate::calc_ui::render_cf_ui(app);
+        } else if app.calc.dv_open {
+            crate::calc_ui::render_dv_ui(app);
         } else if app.calc.pivot_open {
             crate::calc_ui::render_pivot_ui(app);
         } else {
             crate::calc_ui::render_tc_ui(app);
         }
+        return;
+    }
+    // Rechtschreibfenster (Writer, Register „Überprüfen“) lebt ebenfalls in #modal-root.
+    if app.modal.is_none() && app.view == View::Writer && app.writer.spell_open {
+        crate::writer_ui::render_spell_ui(app);
         return;
     }
     // Dialoge „Empfängerliste“ und „Platzhalter einfügen“ (Writer, Register „Sendungen“) leben ebenfalls in #modal-root.
@@ -967,6 +1002,27 @@ fn panel_groups(panel: &Element) -> Vec<Element> {
 /// Adapt the ribbon to the window width. Step by step: icon-only buttons
 /// (fit-1), fewer selects and hints (fit-2), tight spacing (fit-3). When the
 /// panel still does not fit, the right-most groups move into the "…" menu.
+/// Schnelle Näherung für das Menüband anhand der Fensterbreite, damit es beim
+/// Öffnen großer Dateien sofort passt. Die genaue Messung folgt kurz danach.
+pub fn apply_quick_fit() {
+    let Some(ribbon) = dom::qs(".ribbon") else { return };
+    let w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0);
+    let cl = ribbon.class_list();
+    for c in ["fit-1", "fit-2", "fit-3", "fit-overflow"] {
+        let _ = cl.remove_1(c);
+    }
+    if w < 1500.0 {
+        let _ = cl.add_1("fit-1");
+    }
+    if w < 900.0 {
+        let _ = cl.add_1("fit-2");
+    }
+    if w < 620.0 {
+        let _ = cl.add_1("fit-3");
+        let _ = cl.add_1("fit-overflow");
+    }
+}
+
 pub fn fit_ribbon() {
     let Some(ribbon) = dom::qs(".ribbon") else { return };
     hide_ribbon_more();
@@ -1270,6 +1326,23 @@ fn handle_context_menu(ev: &MouseEvent) {
     }
     ev.prevent_default();
     with_app(|app| {
+        // Writer: Rechtsklick auf ein markiertes Wort zeigt die Rechtschreibvorschläge.
+        if app.view == View::Writer {
+            if let Some(html) = writer_ui::spell_context_menu(app, ev.client_x() as f64, ev.client_y() as f64) {
+                if let Some(menu) = dom::el_by_id::<HtmlElement>("ctx-menu") {
+                    menu.set_inner_html(&html);
+                    let _ = menu.remove_attribute("hidden");
+                    let win_w = dom::win().inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
+                    let win_h = dom::win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+                    let mw = menu.offset_width() as f64;
+                    let mh = menu.offset_height() as f64;
+                    let x = (ev.client_x() as f64).min(win_w - mw - 6.0).max(4.0);
+                    let y = (ev.client_y() as f64).min(win_h - mh - 6.0).max(4.0);
+                    let _ = menu.set_attribute("style", &format!("left:{x:.0}px;top:{y:.0}px"));
+                }
+                return;
+            }
+        }
         let mut items: Vec<(&'static str, &'static str, &'static str)> = Vec::new();
         if app.view == View::Calc {
             // Rechtsklick auf ein Blattregister: eigenes Menü für Blätter.
@@ -1277,6 +1350,12 @@ fn handle_context_menu(ev: &MouseEvent) {
                 let idx = tab.get_attribute("data-sheet").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
                 calc_ui::sheet_ctx_activate(app, idx);
                 items = calc_ui::sheet_context_items(app);
+            } else if let Some(rh) = target.closest(".calc-rowhead").ok().flatten() {
+                let r = rh.get_attribute("data-row").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+                items = calc_ui::row_header_context(app, r);
+            } else if let Some(ch) = target.closest(".calc-colhead").ok().flatten() {
+                let c = ch.get_attribute("data-col").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+                items = calc_ui::col_header_context(app, c);
             } else {
                 calc_ui::ctx_select(app, &target);
                 items = context_items(app);
@@ -1455,10 +1534,12 @@ fn install_listeners() {
         with_app(|app| {
             if app.view == View::Writer && id == "w-page" {
                 writer_ui::on_page_input(app);
+            } else if app.view == View::Writer && field == "w-sp-word" {
+                writer_ui::on_change(app, &field, &value);
             } else if app.view == View::Writer && field.starts_with("w-rc-") {
                 // Empfängerliste: jede Eingabe sofort im Browser speichern (kein Neuzeichnen).
                 writer_ui::on_change(app, &field, &value);
-            } else if app.view == View::Writer && matches!(field.as_str(), "w-cmt-draft" | "w-cmt-reply" | "w-cmt-author") {
+            } else if app.view == View::Writer && matches!(field.as_str(), "w-cmt-draft" | "w-cmt-reply" | "w-cmt-author" | "w-track-author") {
                 // Kommentar-Entwurf und Autor: live merken, ohne neu zu zeichnen.
                 writer_ui::on_comment_input(app, &field, &value);
             } else if app.view == View::Calc && id == "calc-editor" {

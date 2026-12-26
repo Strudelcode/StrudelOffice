@@ -371,6 +371,734 @@ pub const COND_DATABAR: &str = "dataBar";
 /// Symbolsatz-Regel: drei Zeichen (▲ grün, ● gelb, ▼ rot) nach Prozent-Schwellen.
 pub const COND_ICONSET: &str = "iconSet";
 
+/// Datenüberprüfung: Regel für einen Zellbereich (wie Excel „Datenüberprüfung“).
+/// `kind`: `list`, `whole`, `decimal`, `textLength`, `date`, `custom`.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct DataValidation {
+    pub range: [u32; 4],
+    #[serde(default)]
+    pub kind: String,
+    /// Vergleich: `between`, `greaterThan`, `lessThan`, `equal`, `notEqual` …
+    #[serde(default)]
+    pub operator: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub formula1: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub formula2: String,
+    #[serde(default = "dv_true", skip_serializing_if = "dv_is_true")]
+    pub show_dropdown: bool,
+    #[serde(default = "dv_true", skip_serializing_if = "dv_is_true")]
+    pub show_error: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prompt_title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error_title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+    /// `stop`, `warning` oder `information`.
+    #[serde(default = "dv_style_default")]
+    pub error_style: String,
+}
+
+fn dv_true() -> bool {
+    true
+}
+fn dv_is_true(v: &bool) -> bool {
+    *v
+}
+fn dv_style_default() -> String {
+    "stop".to_string()
+}
+
+impl Default for DataValidation {
+    fn default() -> Self {
+        Self {
+            range: [1, 1, 1, 1],
+            kind: "list".to_string(),
+            operator: "between".to_string(),
+            formula1: String::new(),
+            formula2: String::new(),
+            show_dropdown: true,
+            show_error: true,
+            prompt_title: String::new(),
+            prompt: String::new(),
+            error_title: String::new(),
+            error: String::new(),
+            error_style: "stop".to_string(),
+        }
+    }
+}
+
+impl DataValidation {
+    pub fn contains(&self, row: u32, col: u32) -> bool {
+        row >= self.range[0] && row <= self.range[2] && col >= self.range[1] && col <= self.range[3]
+    }
+    pub fn is_list(&self) -> bool {
+        self.kind == "list"
+    }
+}
+
+/// Zerlegt einen Text wie `A1:B5` (oder `A1`) in `[r1, c1, r2, c2]`; `$` und Blattnamen sind erlaubt.
+pub fn parse_range_text(text: &str) -> Option<[u32; 4]> {
+    let part = text.trim().rsplit('!').next().unwrap_or(text).trim().trim_matches('\'');
+    let clean = part.replace('$', "");
+    let clean = clean.trim();
+    let mut it = clean.split(':');
+    let a = parse_address(it.next()?)?;
+    let b = match it.next() {
+        Some(second) => parse_address(second)?,
+        None => a,
+    };
+    if it.next().is_some() {
+        return None;
+    }
+    Some([a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)])
+}
+
+// ---------------------------------------------------------------------------
+// Zeilen/Spalten einfügen und löschen (Formeln und Bereiche mitführen)
+// ---------------------------------------------------------------------------
+
+/// Strukturänderung auf einem Blatt: ganze Zeilen oder Spalten einfügen bzw. löschen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetOp {
+    InsertRows { pos: u32, count: u32 },
+    DeleteRows { pos: u32, count: u32 },
+    InsertCols { pos: u32, count: u32 },
+    DeleteCols { pos: u32, count: u32 },
+}
+
+impl SheetOp {
+    pub fn is_row(self) -> bool {
+        matches!(self, SheetOp::InsertRows { .. } | SheetOp::DeleteRows { .. })
+    }
+    pub fn is_insert(self) -> bool {
+        matches!(self, SheetOp::InsertRows { .. } | SheetOp::InsertCols { .. })
+    }
+    pub fn pos_count(self) -> (u32, u32) {
+        match self {
+            SheetOp::InsertRows { pos, count }
+            | SheetOp::DeleteRows { pos, count }
+            | SheetOp::InsertCols { pos, count }
+            | SheetOp::DeleteCols { pos, count } => (pos, count),
+        }
+    }
+}
+
+fn op_insert_1d(v: u32, pos: u32, count: u32) -> Option<u32> {
+    if v >= pos {
+        let n = v.checked_add(count)?;
+        if n > MAX_ROWS { None } else { Some(n) }
+    } else {
+        Some(v)
+    }
+}
+
+fn op_insert_1d_col(v: u32, pos: u32, count: u32) -> Option<u32> {
+    if v >= pos {
+        let n = v.checked_add(count)?;
+        if n > MAX_COLS { None } else { Some(n) }
+    } else {
+        Some(v)
+    }
+}
+
+fn op_delete_1d(v: u32, pos: u32, count: u32) -> Option<u32> {
+    let end = pos.saturating_add(count).saturating_sub(1);
+    if v < pos {
+        Some(v)
+    } else if v <= end {
+        None
+    } else {
+        Some(v - count)
+    }
+}
+
+fn op_map_point(v: u32, op: SheetOp) -> Option<u32> {
+    let (pos, count) = op.pos_count();
+    match op {
+        SheetOp::InsertRows { .. } => op_insert_1d(v, pos, count),
+        SheetOp::DeleteRows { .. } => op_delete_1d(v, pos, count),
+        SheetOp::InsertCols { .. } => op_insert_1d_col(v, pos, count),
+        SheetOp::DeleteCols { .. } => op_delete_1d(v, pos, count),
+    }
+}
+
+fn op_interval(a: u32, b: u32, op: SheetOp) -> Option<Option<(u32, u32)>> {
+    // Some(Some) = Bereich, Some(None) = leer, None = Grenze überschritten
+    let (pos, count) = op.pos_count();
+    let end = pos.saturating_add(count).saturating_sub(1);
+    match op {
+        SheetOp::InsertRows { .. } | SheetOp::InsertCols { .. } => {
+            let max = if op.is_row() { MAX_ROWS } else { MAX_COLS };
+            let (na, nb) = if pos <= a {
+                (a.checked_add(count)?, b.checked_add(count)?)
+            } else if pos <= b {
+                (a, b.checked_add(count)?)
+            } else {
+                (a, b)
+            };
+            if na > max || nb > max {
+                return None;
+            }
+            Some(Some((na, nb)))
+        }
+        SheetOp::DeleteRows { .. } | SheetOp::DeleteCols { .. } => {
+            let na = if a < pos { Some(a) } else if a <= end { None } else { Some(a - count) };
+            let nb = if b < pos { Some(b) } else if b <= end { None } else { Some(b - count) };
+            match (na, nb) {
+                (None, None) => Some(None),
+                (Some(x), None) => Some(Some((x, pos.saturating_sub(1).max(x)))),
+                (None, Some(y)) => Some(Some((pos.max(1).min(y), y))),
+                (Some(x), Some(y)) => Some(Some((x, y))),
+            }
+        }
+    }
+}
+
+/// Passt einen Bereich `[r1, c1, r2, c2]` an Einfügen/Löschen an.
+/// `None` heißt: der Bereich ist vollständig gelöscht.
+pub fn adjust_range_op(range: [u32; 4], op: SheetOp) -> Option<[u32; 4]> {
+    let (r1, c1, r2, c2) = (range[0], range[1], range[2], range[3]);
+    let (nr, nc) = match op {
+        SheetOp::InsertRows { .. } | SheetOp::DeleteRows { .. } => {
+            let r = op_interval(r1, r2, op)?;
+            let Some((a, b)) = r else { return None };
+            (Some((a, b)), Some((c1, c2)))
+        }
+        _ => {
+            let c = op_interval(c1, c2, op)?;
+            let Some((a, b)) = c else { return None };
+            (Some((r1, r2)), Some((a, b)))
+        }
+    };
+    let (ra, rb) = nr?;
+    let (ca, cb) = nc?;
+    Some([ra.min(rb), ca.min(cb), ra.max(rb), ca.max(cb)])
+}
+
+#[derive(Clone, Copy)]
+struct RefPart {
+    col_abs: bool,
+    col: u32,
+    row_abs: bool,
+    row: u32,
+}
+
+fn parse_ref_part(chars: &[char], i: usize) -> Option<(RefPart, usize)> {
+    let mut j = i;
+    let col_abs = j < chars.len() && chars[j] == '$';
+    if col_abs { j += 1; }
+    let ls = j;
+    while j < chars.len() && chars[j].is_ascii_alphabetic() && j - ls < 3 {
+        j += 1;
+    }
+    if j == ls {
+        return None;
+    }
+    let letters: String = chars[ls..j].iter().collect();
+    let col = column_index(&letters)?;
+    let row_abs = j < chars.len() && chars[j] == '$';
+    if row_abs { j += 1; }
+    let ds = j;
+    let mut row: u64 = 0;
+    while j < chars.len() && chars[j].is_ascii_digit() && j - ds < 8 {
+        row = row * 10 + (chars[j] as u64 - '0' as u64);
+        j += 1;
+    }
+    if j == ds || row == 0 || row > MAX_ROWS as u64 {
+        return None;
+    }
+    let row = row as u32;
+    if j < chars.len() {
+        let cj = chars[j];
+        if cj.is_alphanumeric() || matches!(cj, '_' | '(' | '!' | '$' | '.') {
+            return None;
+        }
+    }
+    Some((RefPart { col_abs, col, row_abs, row }, j))
+}
+
+fn transform_ref_part(part: RefPart, op: SheetOp) -> Option<RefPart> {
+    let row = if op.is_row() { op_map_point(part.row, op) } else { Some(part.row) }?;
+    let col = if op.is_row() { Some(part.col) } else { op_map_point(part.col, op) }?;
+    Some(RefPart { row, col, ..part })
+}
+
+fn format_ref_part(p: RefPart) -> String {
+    format!(
+        "{}{}{}{}",
+        if p.col_abs { "$" } else { "" },
+        column_name(p.col),
+        if p.row_abs { "$" } else { "" },
+        p.row
+    )
+}
+
+fn transform_ref_token(chars: &[char], i: usize, op: SheetOp) -> Option<(String, usize)> {
+    let (p1, j) = parse_ref_part(chars, i)?;
+    if j < chars.len() && chars[j] == ':' {
+        if let Some((p2, k)) = parse_ref_part(chars, j + 1) {
+            let rect = [
+                p1.row.min(p2.row),
+                p1.col.min(p2.col),
+                p1.row.max(p2.row),
+                p1.col.max(p2.col),
+            ];
+            return Some(match adjust_range_op(rect, op) {
+                Some(nr) => {
+                    let a = RefPart {
+                        col_abs: p1.col_abs,
+                        col: if p1.col <= p2.col { nr[1] } else { nr[3] },
+                        row_abs: p1.row_abs,
+                        row: if p1.row <= p2.row { nr[0] } else { nr[2] },
+                    };
+                    let b = RefPart {
+                        col_abs: p2.col_abs,
+                        col: if p2.col >= p1.col { nr[3] } else { nr[1] },
+                        row_abs: p2.row_abs,
+                        row: if p2.row >= p1.row { nr[2] } else { nr[0] },
+                    };
+                    (format!("{}:{}", format_ref_part(a), format_ref_part(b)), k)
+                }
+                None => ("#BEZUG!".to_string(), k),
+            });
+        }
+    }
+    Some(match transform_ref_part(p1, op) {
+        Some(a) => (format_ref_part(a), j),
+        None => ("#BEZUG!".to_string(), j),
+    })
+}
+
+fn parse_sheet_qualifier(chars: &[char], i: usize) -> Option<(String, usize, String)> {
+    if chars.get(i) == Some(&'\'') {
+        let mut j = i + 1;
+        let mut name = String::new();
+        while j < chars.len() {
+            if chars[j] == '\'' {
+                if j + 1 < chars.len() && chars[j + 1] == '\'' {
+                    name.push('\'');
+                    j += 2;
+                    continue;
+                }
+                j += 1;
+                break;
+            }
+            name.push(chars[j]);
+            j += 1;
+        }
+        if j < chars.len() && chars[j] == '!' {
+            let raw: String = chars[i..=j].iter().collect();
+            return Some((name, j + 1, raw));
+        }
+        return None;
+    }
+    let mut j = i;
+    if !(chars.get(j).map(|c| c.is_ascii_alphabetic() || *c == '_').unwrap_or(false)) {
+        return None;
+    }
+    while j < chars.len() && (chars[j].is_alphanumeric() || matches!(chars[j], '_' | '.')) {
+        j += 1;
+    }
+    if j < chars.len() && chars[j] == '!' && j > i {
+        let name: String = chars[i..j].iter().collect();
+        let raw: String = chars[i..=j].iter().collect();
+        return Some((name, j + 1, raw));
+    }
+    None
+}
+
+/// Passt Zellbezüge und Bereiche in einem Formeltext an eine Strukturänderung an.
+/// `target` ist der Blattname, auf dem eingefügt/gelöscht wird; `current` das Blatt,
+/// auf dem die Formel steht. Unqualifizierte Bezüge werden nur angepasst, wenn
+/// `current` das Zielblatt ist; qualifizierte nur, wenn der Blattname `target` ist.
+/// `$`-Markierungen bleiben erhalten; gelöschte Ziele werden zu `#BEZUG!`.
+pub fn transform_refs(formula: &str, op: SheetOp, target: &str, current: &str) -> String {
+    let chars: Vec<char> = formula.chars().collect();
+    let n = chars.len();
+    let apply_unqualified = current.trim_matches('\'').eq_ignore_ascii_case(target.trim_matches('\''));
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < n {
+        let ch = chars[i];
+        if ch == '"' {
+            out.push(ch);
+            i += 1;
+            while i < n {
+                let c = chars[i];
+                out.push(c);
+                i += 1;
+                if c == '"' {
+                    if i < n && chars[i] == '"' {
+                        out.push('"');
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if ch == '\'' || ch.is_ascii_alphabetic() || ch == '_' {
+            if let Some((name, after, raw)) = parse_sheet_qualifier(&chars, i) {
+                let matches = name.eq_ignore_ascii_case(target.trim_matches('\''));
+                if matches {
+                    if let Some((tok, end)) = transform_ref_token(&chars, after, op) {
+                        out.push_str(&raw);
+                        out.push_str(&tok);
+                        i = end;
+                        continue;
+                    }
+                } else if let Some((_, j)) = parse_ref_part(&chars, after) {
+                    out.push_str(&raw);
+                    out.push_str(&chars[after..j].iter().collect::<String>());
+                    if j < n && chars[j] == ':' {
+                        if let Some((_, k)) = parse_ref_part(&chars, j + 1) {
+                            out.push_str(&chars[j..k].iter().collect::<String>());
+                            i = k;
+                            continue;
+                        }
+                    }
+                    i = j;
+                    continue;
+                } else {
+                    out.push_str(&raw);
+                    i = after;
+                    continue;
+                }
+            }
+        }
+        let prev_ident = i > 0 && (chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '_' | '.' | '$'));
+        if apply_unqualified && !prev_ident && (ch == '$' || ch.is_ascii_alphabetic()) {
+            if let Some((tok, end)) = transform_ref_token(&chars, i, op) {
+                out.push_str(&tok);
+                i = end;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+fn move_keys(map: &BTreeMap<u32, f32>, op: SheetOp, is_row_map: bool) -> BTreeMap<u32, f32> {
+    let mut out = BTreeMap::new();
+    for (k, v) in map {
+        let mapped = if is_row_map == op.is_row() { op_map_point(*k, op) } else { Some(*k) };
+        if let Some(nk) = mapped {
+            out.insert(nk, *v);
+        }
+    }
+    out
+}
+
+/// Spalte/Zeile, in deren Zelle der Pixelpunkt `pos` auf der Achse liegt (1-basiert).
+/// Berücksichtigt die Standardgröße und die sparsamen Breiten-/Höhen-Overrides.
+fn axis_anchor(map: &BTreeMap<u32, f32>, default: f32, max: u32, pos: f32) -> u32 {
+    let mut cur = 0.0f32;
+    let mut cell = 1u32;
+    for (&k, &size) in map {
+        if k < cell || k > max {
+            continue;
+        }
+        let gap = (k - cell) as f32 * default;
+        if pos < cur + gap {
+            let extra = ((pos - cur) / default).floor().max(0.0) as u32;
+            return (cell + extra).min(max);
+        }
+        cur += gap;
+        if pos < cur + size {
+            return k;
+        }
+        cur += size;
+        cell = k + 1;
+    }
+    let extra = ((pos - cur) / default).floor().max(0.0) as u32;
+    (cell + extra).min(max)
+}
+
+/// Gesamte Pixelgröße der Zellen `pos ..= pos+count-1` auf einer Achse.
+fn axis_span_size(map: &BTreeMap<u32, f32>, default: f32, pos: u32, count: u32) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    let end = pos.saturating_add(count - 1);
+    let mut total = count as f32 * default;
+    for (_, &size) in map.range(pos..=end) {
+        total += size - default;
+    }
+    total
+}
+
+/// Verschiebt eine Objektkoordinate (x oder y) mit ihrer Ankerzelle.
+/// `None` heißt: die Ankerzeile/-spalte wurde gelöscht, das Objekt verschwindet.
+fn move_object_axis(map: &BTreeMap<u32, f32>, default: f32, max: u32, coord: f32, insert: bool, pos: u32, count: u32) -> Option<f32> {
+    let anchor = axis_anchor(map, default, max, coord);
+    if insert {
+        if anchor >= pos {
+            Some(coord + count as f32 * default)
+        } else {
+            Some(coord)
+        }
+    } else {
+        let end = pos.saturating_add(count - 1);
+        if anchor >= pos && anchor <= end {
+            None
+        } else if anchor > end {
+            Some(coord - axis_span_size(map, default, pos, count))
+        } else {
+            Some(coord)
+        }
+    }
+}
+
+/// Verschiebt Formen und Diagramme mit den Zellen; Diagrammdatenbereiche werden
+/// zusätzlich angepasst. Objekte, deren Ankerzeile/-spalte gelöscht wird, fallen weg.
+fn apply_objects_op(sh: &mut Sheet, op: SheetOp) {
+    let (pos, count) = op.pos_count();
+    let cw = sh.col_widths.clone();
+    let rh = sh.row_heights.clone();
+    let insert = op.is_insert();
+    let is_row = op.is_row();
+    let shapes = std::mem::take(&mut sh.shapes);
+    sh.shapes = shapes
+        .into_iter()
+        .filter_map(|mut s| {
+            let nx = if is_row { Some(s.x) } else { move_object_axis(&cw, DEFAULT_COL_WIDTH, MAX_COLS, s.x, insert, pos, count) }?;
+            let ny = if is_row { move_object_axis(&rh, DEFAULT_ROW_HEIGHT, MAX_ROWS, s.y, insert, pos, count) } else { Some(s.y) }?;
+            s.x = nx;
+            s.y = ny;
+            Some(s)
+        })
+        .collect();
+    let charts = std::mem::take(&mut sh.charts);
+    sh.charts = charts
+        .into_iter()
+        .filter_map(|mut ch| {
+            let nx = if is_row { Some(ch.x) } else { move_object_axis(&cw, DEFAULT_COL_WIDTH, MAX_COLS, ch.x, insert, pos, count) }?;
+            let ny = if is_row { move_object_axis(&rh, DEFAULT_ROW_HEIGHT, MAX_ROWS, ch.y, insert, pos, count) } else { Some(ch.y) }?;
+            // Diagrammbereiche sind 0-basiert gespeichert; adjust_range_op arbeitet 1-basiert.
+            let nr = adjust_range_op([ch.r0 + 1, ch.c0 + 1, ch.r1 + 1, ch.c1 + 1], op)?;
+            ch.r0 = nr[0].saturating_sub(1);
+            ch.c0 = nr[1].saturating_sub(1);
+            ch.r1 = nr[2].saturating_sub(1);
+            ch.c1 = nr[3].saturating_sub(1);
+            ch.x = nx;
+            ch.y = ny;
+            Some(ch)
+        })
+        .collect();
+}
+
+impl Workbook {
+    /// Führt eine Strukturänderung auf `sheet` aus: Zellen, Formate, Breiten/Höhen,
+    /// Verbünde, Druckbereich, Formen, Diagramme, bedingte Formatierungen (inkl. Datenbalken),
+    /// Datenüberprüfungen und Pivot-Quellen wandern mit; Formeln auf allen Blättern
+    /// werden angepasst. Pivot-Blätter werden danach automatisch neu gerechnet, sofern
+    /// die Quelle nicht zu groß ist. Rückgängig/Wiederholen erledigt die Oberfläche per Snapshot.
+    pub fn apply_sheet_op(&mut self, sheet: usize, op: SheetOp) {
+        if sheet >= self.sheets.len() {
+            return;
+        }
+        let (pos, count) = op.pos_count();
+        if count == 0 || pos == 0 {
+            return;
+        }
+        if op.is_row() && (pos > MAX_ROWS || pos + count - 1 > MAX_ROWS) {
+            return;
+        }
+        if !op.is_row() && (pos > MAX_COLS || pos + count - 1 > MAX_COLS) {
+            return;
+        }
+        let target = self.sheets[sheet].name.clone();
+        {
+            let sh = &mut self.sheets[sheet];
+            let old_cells = std::mem::take(&mut sh.cells);
+            let mut new_cells = BTreeMap::new();
+            for ((r, c), cell) in old_cells {
+                let nr = if op.is_row() { op_map_point(r, op) } else { Some(r) };
+                let nc = if !op.is_row() { op_map_point(c, op) } else { Some(c) };
+                if let (Some(nr), Some(nc)) = (nr, nc) {
+                    new_cells.insert((nr, nc), cell);
+                }
+            }
+            sh.cells = new_cells;
+            apply_objects_op(sh, op);
+            sh.col_widths = move_keys(&sh.col_widths, op, false);
+            sh.row_heights = move_keys(&sh.row_heights, op, true);
+            sh.hidden_rows.clear();
+            sh.merges = sh.merges.iter().filter_map(|r| adjust_range_op(*r, op)).collect();
+            if let Some(pa) = sh.print_area {
+                sh.print_area = adjust_range_op(pa, op);
+            }
+            let mut conds = Vec::new();
+            for mut c in sh.conditionals.drain(..) {
+                let Some(nr) = adjust_range_op(c.range, op) else { continue };
+                c.range = nr;
+                for f in c.formulas.iter_mut() {
+                    *f = transform_refs(f, op, &target, &target);
+                }
+                conds.push(c);
+            }
+            sh.conditionals = conds;
+            let mut vals = Vec::new();
+            for mut v in sh.validations.drain(..) {
+                let Some(nr) = adjust_range_op(v.range, op) else { continue };
+                v.range = nr;
+                v.formula1 = transform_refs(&v.formula1, op, &target, &target);
+                v.formula2 = transform_refs(&v.formula2, op, &target, &target);
+                vals.push(v);
+            }
+            sh.validations = vals;
+        }
+        let len = self.sheets.len();
+        let mut recalc_pivots: Vec<usize> = Vec::new();
+        for si in 0..len {
+            let current = self.sheets[si].name.clone();
+            {
+                let sh = &mut self.sheets[si];
+                for cell in sh.cells.values_mut() {
+                    if cell.input.starts_with('=') {
+                        cell.input = transform_refs(&cell.input, op, &target, &current);
+                    }
+                }
+                if si != sheet {
+                    for c in sh.conditionals.iter_mut() {
+                        for f in c.formulas.iter_mut() {
+                            *f = transform_refs(f, op, &target, &current);
+                        }
+                    }
+                }
+            }
+            let mut drop_pivot = false;
+            if let Some(p) = self.sheets[si].pivot.as_mut() {
+                if p.source_sheet.eq_ignore_ascii_case(&target) {
+                    let range = [p.r0, p.c0, p.r1, p.c1];
+                    match adjust_range_op(range, op) {
+                        Some(nr) => {
+                            p.r0 = nr[0];
+                            p.c0 = nr[1];
+                            p.r1 = nr[2];
+                            p.c1 = nr[3];
+                            recalc_pivots.push(si);
+                        }
+                        None => drop_pivot = true,
+                    }
+                }
+            }
+            if drop_pivot {
+                self.sheets[si].pivot = None;
+                self.sheets[si].pivot_stale = false;
+            }
+        }
+        for si in recalc_pivots {
+            let Some(spec) = self.sheets[si].pivot.clone() else { continue };
+            if pivot_auto_too_large(&spec) {
+                self.sheets[si].pivot_stale = true;
+                continue;
+            }
+            let mut engine = Engine::new();
+            match pivot_compute(&mut engine, self, &spec.source_sheet, &spec) {
+                Ok(res) => {
+                    pivot_write_sheet(&mut self.sheets[si], &res);
+                }
+                Err(_) => {
+                    self.sheets[si].pivot_stale = true;
+                }
+            }
+        }
+    }
+
+    pub fn insert_rows(&mut self, sheet: usize, pos: u32, count: u32) {
+        self.apply_sheet_op(sheet, SheetOp::InsertRows { pos, count });
+    }
+    pub fn delete_rows(&mut self, sheet: usize, pos: u32, count: u32) {
+        self.apply_sheet_op(sheet, SheetOp::DeleteRows { pos, count });
+    }
+    pub fn insert_cols(&mut self, sheet: usize, pos: u32, count: u32) {
+        self.apply_sheet_op(sheet, SheetOp::InsertCols { pos, count });
+    }
+    pub fn delete_cols(&mut self, sheet: usize, pos: u32, count: u32) {
+        self.apply_sheet_op(sheet, SheetOp::DeleteCols { pos, count });
+    }
+}
+
+/// Text einer Auswahlliste, wie er in der Datei steht (`"A,B,C"` oder `$A$1:$A$3`),
+/// in die Form für das Eingabefeld: `A;B;C` bzw. der Bereich.
+pub fn dv_list_input_text(formula1: &str) -> String {
+    let f = formula1.trim();
+    if f.starts_with('"') && f.ends_with('"') && f.len() >= 2 {
+        let inner = &f[1..f.len() - 1];
+        inner.split(|c| c == ',' || c == ';').map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(";")
+    } else {
+        f.to_string()
+    }
+}
+
+/// Werte einer Auswahlliste (feste Werte oder Zellbereich).
+pub fn dv_list_values(wb: &Workbook, engine: &mut Engine, sheet: usize, rule: &DataValidation) -> Vec<String> {
+    let f = rule.formula1.trim();
+    if f.starts_with('"') && f.ends_with('"') && f.len() >= 2 {
+        let inner = &f[1..f.len() - 1];
+        return inner.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    }
+    if let Some(range) = parse_range_text(f) {
+        let mut out = Vec::new();
+        let max = 500usize;
+        for r in range[0]..=range[2] {
+            for c in range[1]..=range[3] {
+                if out.len() >= max {
+                    return out;
+                }
+                let raw = wb.sheets.get(sheet).map(|s| s.input(r, c)).unwrap_or("");
+                let txt = if raw.trim().is_empty() {
+                    String::new()
+                } else {
+                    engine.display(wb, sheet, r, c)
+                };
+                if !txt.trim().is_empty() {
+                    out.push(txt);
+                }
+            }
+        }
+        return out;
+    }
+    // Fällt auf feste Werte mit Komma/Semikolon zurück (z. B. ohne Anführungszeichen importiert).
+    f.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+fn dv_number(text: &str) -> Option<f64> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Ok(v) = t.replace(',', ".").parse::<f64>() {
+        return Some(v);
+    }
+    parse_datetime_literal(t).map(|(v, _)| v)
+}
+
+fn dv_compare(v: f64, op: &str, a: f64, b: Option<f64>) -> bool {
+    match op {
+        "between" | "notBetween" => {
+            let (lo, hi) = (a.min(b.unwrap_or(a)), a.max(b.unwrap_or(a)));
+            let inside = v >= lo - 1e-9 && v <= hi + 1e-9;
+            if op == "notBetween" { !inside } else { inside }
+        }
+        "greaterThan" => v > a,
+        "greaterThanOrEqual" => v >= a,
+        "lessThan" => v < a,
+        "lessThanOrEqual" => v <= a,
+        "equal" => (v - a).abs() < 1e-9,
+        "notEqual" => (v - a).abs() >= 1e-9,
+        _ => true,
+    }
+}
+
 fn hex_rgb8(c: &str) -> Option<(f32, f32, f32)> {
     let v = c.trim().trim_start_matches('#');
     if v.len() != 6 || !v.chars().all(|ch| ch.is_ascii_hexdigit()) {
@@ -554,6 +1282,9 @@ pub struct Sheet {
     /// Bedingte Formatierungen.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditionals: Vec<Conditional>,
+    /// Datenüberprüfungen (Regeln je Zellbereich).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub validations: Vec<DataValidation>,
     /// Inhalte, die beim Import nicht übernommen wurden und deshalb auch
     /// nicht exportiert werden können (z. B. "Datenüberprüfungen").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -569,6 +1300,10 @@ pub struct Sheet {
     /// Verknüpfung dieses Blatts mit einer Pivot-Auswertung (Quelle, Felder, Rechenart).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot: Option<PivotSpec>,
+    /// Die Pivot-Auswertung konnte nach einer Quelländerung nicht automatisch
+    /// neu gerechnet werden; die angezeigten Zahlen sind möglicherweise alt.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pivot_stale: bool,
 }
 
 impl Sheet {
@@ -583,10 +1318,12 @@ impl Sheet {
             print_area: None,
             charts: Vec::new(),
             conditionals: Vec::new(),
+            validations: Vec::new(),
             unsupported: Vec::new(),
             hidden: false,
             hidden_rows: BTreeSet::new(),
             pivot: None,
+            pivot_stale: false,
         }
     }
 
@@ -633,6 +1370,10 @@ impl Sheet {
             self.shapes.insert(0, shape);
         }
         true
+    }
+    /// Erste Datenüberprüfung, die die Zelle enthält.
+    pub fn validation_at(&self, row: u32, col: u32) -> Option<(usize, &DataValidation)> {
+        self.validations.iter().enumerate().find(|(_, v)| v.contains(row, col))
     }
     pub fn input(&self, row: u32, col: u32) -> &str {
         self.cells.get(&(row, col)).map(|c| c.input.as_str()).unwrap_or("")
@@ -1435,6 +2176,7 @@ enum Tok {
     Percent,
     Bang,
     QIdent(String),
+    ErrLit(CalcError),
 }
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
@@ -1625,6 +2367,26 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
                 let text: String = chars[start..i].iter().collect();
                 out.push(Tok::Ident(text));
             }
+            '#' => {
+                let start = i;
+                i += 1;
+                while i < len && (chars[i].is_alphanumeric() || matches!(chars[i], '!' | '?' | '/' | '_' | '.')) {
+                    i += 1;
+                }
+                let text: String = chars[start..i].iter().collect();
+                let err = match text.to_uppercase().as_str() {
+                    "#BEZUG!" => CalcError::Ref,
+                    "#DIV/0!" => CalcError::DivZero,
+                    "#WERT!" => CalcError::Value,
+                    "#ZAHL!" => CalcError::Num,
+                    "#NV!" => CalcError::Na,
+                    "#ZKREIS!" => CalcError::Cycle,
+                    "#FEHLER!" => CalcError::Syntax(String::new()),
+                    "#NAME?" => CalcError::Name(String::new()),
+                    _ => return Err(CalcError::Syntax(format!("Unbekannter Fehlerwert: {text}"))),
+                };
+                out.push(Tok::ErrLit(err));
+            }
             _ => return Err(CalcError::Syntax(format!("Unerwartetes Zeichen: {c}"))),
         }
     }
@@ -1663,6 +2425,8 @@ enum Expr {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Percent(Box<Expr>),
     Call(String, Vec<Expr>),
+    /// Fehlerwert wie `#BEZUG!` direkt in der Formel.
+    Err(CalcError),
 }
 
 fn cell_ref_from_ident(ident: &str) -> Option<(u32, u32)> {
@@ -1822,6 +2586,7 @@ impl Parser {
         match self.next() {
             Some(Tok::Num(n)) => Ok(Expr::Num(n)),
             Some(Tok::Str(s)) => Ok(Expr::Str(s)),
+            Some(Tok::ErrLit(e)) => Ok(Expr::Err(e)),
             Some(Tok::QIdent(name)) => {
                 if matches!(self.peek(), Some(Tok::Bang)) {
                     self.next();
@@ -2085,6 +2850,66 @@ impl Engine {
         }
     }
 
+    /// Prüft einen Eingabetext gegen eine Datenüberprüfung (ohne die Zelle zu ändern).
+    /// Für `custom` muss die Zelle vorher den neuen Wert enthalten.
+    pub fn validation_text_ok(&mut self, wb: &Workbook, sheet: usize, r: u32, c: u32, rule: &DataValidation, text: &str) -> bool {
+        let t = text.trim();
+        if t.is_empty() {
+            return true;
+        }
+        match rule.kind.as_str() {
+            "list" => {
+                let vals = dv_list_values(wb, self, sheet, rule);
+                if vals.is_empty() {
+                    return true;
+                }
+                vals.iter().any(|v| {
+                    let vt = v.trim();
+                    vt == t
+                        || vt.eq_ignore_ascii_case(t)
+                        || match (vt.replace(',', ".").parse::<f64>(), t.replace(',', ".").parse::<f64>()) {
+                            (Ok(a), Ok(b)) => (a - b).abs() < 1e-9,
+                            _ => false,
+                        }
+                })
+            }
+            "whole" | "decimal" => {
+                let Some(v) = dv_number(t) else { return false };
+                if rule.kind == "whole" && (v.fract()).abs() > 1e-9 {
+                    return false;
+                }
+                let Some(a) = dv_number(&rule.formula1) else { return true };
+                let b = dv_number(&rule.formula2);
+                dv_compare(v, &rule.operator, a, b)
+            }
+            "textLength" => {
+                let Some(a) = dv_number(&rule.formula1) else { return true };
+                let b = dv_number(&rule.formula2);
+                dv_compare(t.chars().count() as f64, &rule.operator, a, b)
+            }
+            "date" => {
+                let Some(v) = dv_number(t) else { return false };
+                let Some(a) = dv_number(&rule.formula1) else { return true };
+                let b = dv_number(&rule.formula2);
+                dv_compare(v, &rule.operator, a, b)
+            }
+            "custom" => {
+                let f = rule.formula1.trim().trim_start_matches('=');
+                if f.is_empty() {
+                    return true;
+                }
+                self.eval_condition(wb, sheet, r, c, rule.range, f)
+            }
+            _ => true,
+        }
+    }
+
+    /// Gültigkeit des aktuellen Zellwerts.
+    pub fn validation_ok(&mut self, wb: &Workbook, sheet: usize, r: u32, c: u32, rule: &DataValidation) -> bool {
+        let text = wb.sheets.get(sheet).map(|s| s.input(r, c)).unwrap_or("");
+        self.validation_text_ok(wb, sheet, r, c, rule, text)
+    }
+
     fn eval(&mut self, wb: &Workbook, sheet: usize, expr: &Expr) -> Result<Value, CalcError> {
         match expr {
             Expr::Num(n) => Ok(Value::Number(*n)),
@@ -2127,6 +2952,7 @@ impl Engine {
                 binary_op(*op, &va, &vb)
             }
             Expr::Call(name, args) => self.call(wb, sheet, name, args),
+            Expr::Err(e) => Err(e.clone()),
         }
     }
 
@@ -3593,6 +4419,17 @@ fn pivot_agg_default() -> String {
     "sum".to_string()
 }
 
+/// Ab dieser Größe wird ein Pivot-Blatt nach einer Quelländerung nicht mehr
+/// automatisch neu gerechnet; es zeigt stattdessen den Hinweis „Pivot veraltet, bitte aktualisieren“.
+pub const PIVOT_AUTO_MAX_ROWS: u32 = 5_000;
+pub const PIVOT_AUTO_MAX_CELLS: u64 = 50_000;
+
+fn pivot_auto_too_large(spec: &PivotSpec) -> bool {
+    let rows = spec.r1.max(spec.r0).saturating_sub(spec.r1.min(spec.r0));
+    let cols = spec.c1.max(spec.c0).saturating_sub(spec.c1.min(spec.c0)) as u64 + 1;
+    rows > PIVOT_AUTO_MAX_ROWS || rows as u64 * cols > PIVOT_AUTO_MAX_CELLS
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PivotResult {
     pub row_field: String,
@@ -3801,6 +4638,7 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
     sheet.merges.clear();
     sheet.charts.clear();
     sheet.conditionals.clear();
+    sheet.pivot_stale = false;
     let head = CellFormat { bold: true, fill: Some("#dbe5f4".to_string()), ..Default::default() };
     let total = CellFormat { bold: true, fill: Some("#eef2f8".to_string()), ..Default::default() };
     let total_label = if res.agg == "sum" { "Summe" } else { "Gesamt" };
@@ -3859,4 +4697,422 @@ pub fn pivot_write_sheet(sheet: &mut Sheet, res: &PivotResult) {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests_dv {
+    use super::*;
+
+    fn rule(kind: &str, op: &str, f1: &str, f2: &str) -> DataValidation {
+        DataValidation { kind: kind.into(), operator: op.into(), formula1: f1.into(), formula2: f2.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn data_validation_list_inline_and_range() {
+        let mut wb = Workbook::default();
+        wb.set_input(0, 1, 1, "Offen");
+        wb.set_input(0, 2, 1, "In Arbeit");
+        wb.set_input(0, 3, 1, "Fertig");
+        let mut e = Engine::new();
+        let inline = DataValidation { range: [1, 2, 3, 2], formula1: "\"Offen,In Arbeit,Fertig\"".into(), ..rule("list", "", "", "") };
+        assert!(e.validation_text_ok(&wb, 0, 1, 2, &inline, "Offen"));
+        assert!(e.validation_text_ok(&wb, 0, 1, 2, &inline, "in arbeit"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 2, &inline, "Gesperrt"));
+        assert!(e.validation_text_ok(&wb, 0, 1, 2, &inline, ""));
+        let range = DataValidation { range: [1, 2, 3, 2], formula1: "A1:A3".into(), ..rule("list", "", "", "") };
+        let vals = dv_list_values(&wb, &mut e, 0, &range);
+        assert_eq!(vals, vec!["Offen", "In Arbeit", "Fertig"]);
+        assert!(e.validation_text_ok(&wb, 0, 2, 2, &range, "In Arbeit"));
+        assert!(!e.validation_text_ok(&wb, 0, 2, 2, &range, "Nein"));
+        assert_eq!(dv_list_input_text("\"A,B,C\""), "A;B;C");
+        assert_eq!(parse_range_text("$B$2:$B$10"), Some([2, 2, 10, 2]));
+        assert_eq!(parse_range_text("'Blatt 1'!A1:B3"), Some([1, 1, 3, 2]));
+        let sh = &wb.sheets[0];
+        let mut sh2 = sh.clone();
+        sh2.validations.push(inline.clone());
+        assert!(sh2.validation_at(2, 2).is_some());
+        assert!(sh2.validation_at(4, 2).is_none());
+    }
+
+    #[test]
+    fn data_validation_whole_decimal_length_date_custom() {
+        let mut wb = Workbook::default();
+        let mut e = Engine::new();
+        let whole = rule("whole", "between", "1", "10");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &whole, "5"));
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &whole, "10"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &whole, "0"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &whole, "5.5"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &whole, "abc"));
+        let greater = rule("whole", "greaterThan", "3", "");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &greater, "4"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &greater, "3"));
+        let dec = rule("decimal", "lessThan", "2.5", "");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &dec, "2,4"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &dec, "2,5"));
+        let eq = rule("decimal", "equal", "7", "");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &eq, "7,0"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &eq, "7,1"));
+        let len = rule("textLength", "between", "2", "5");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &len, "abc"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &len, "a"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &len, "abcdef"));
+        let date = rule("date", "between", "01.01.2025", "31.12.2025");
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &date, "15.06.2025"));
+        assert!(!e.validation_text_ok(&wb, 0, 1, 1, &date, "01.01.2026"));
+        assert!(e.validation_text_ok(&wb, 0, 1, 1, &date, "45672"));
+        let custom = DataValidation { range: [5, 2, 5, 2], formula1: "=B5<10".into(), ..rule("custom", "", "", "") };
+        wb.set_input(0, 5, 2, "5");
+        assert!(e.validation_ok(&wb, 0, 5, 2, &custom));
+        wb.set_input(0, 5, 2, "15");
+        e.invalidate();
+        assert!(!e.validation_ok(&wb, 0, 5, 2, &custom));
+    }
+}
+#[cfg(test)]
+mod tests_p7 {
+    use super::*;
+
+    fn put(wb: &mut Workbook, si: usize, addr: &str, input: &str) {
+        let (r, c) = parse_address(addr).unwrap();
+        wb.set_input(si, r, c, input);
+    }
+
+    #[test]
+    fn transform_refs_insert_delete_simple() {
+        let ins = SheetOp::InsertRows { pos: 2, count: 1 };
+        assert_eq!(transform_refs("=A5", ins, "Daten", "Daten"), "=A6");
+        assert_eq!(transform_refs("=A1", ins, "Daten", "Daten"), "=A1");
+        assert_eq!(transform_refs("=$A$2+A$1+B2", ins, "Daten", "Daten"), "=$A$3+A$1+B3");
+        assert_eq!(transform_refs("=SUMME(A1:A5)", ins, "Daten", "Daten"), "=SUMME(A1:A6)");
+        assert_eq!(transform_refs("=SUMME(A2:A5)", ins, "Daten", "Daten"), "=SUMME(A3:A6)");
+        // Andere Blätter: unqualifiziert bleibt, qualifiziert wandert mit.
+        assert_eq!(transform_refs("=A5+1", ins, "Daten", "Übersicht"), "=A5+1");
+        assert_eq!(transform_refs("=Daten!A5+1", ins, "Daten", "Übersicht"), "=Daten!A6+1");
+        assert_eq!(transform_refs("='Mein Blatt'!A5:B5", ins, "Mein Blatt", "Übersicht"), "='Mein Blatt'!A6:B6");
+        // Texte und Funktionsnamen bleiben unangetastet.
+        assert_eq!(transform_refs("=WENN(A5>0;\"A5 bleibt\";\"B2\")", ins, "Daten", "Daten"), "=WENN(A6>0;\"A5 bleibt\";\"B2\")");
+        let del = SheetOp::DeleteRows { pos: 5, count: 1 };
+        assert_eq!(transform_refs("=A5+1", del, "Daten", "Daten"), "=#BEZUG!+1");
+        assert_eq!(transform_refs("=SUMME(A1:A5)", del, "Daten", "Daten"), "=SUMME(A1:A4)");
+        assert_eq!(transform_refs("=SUMME(A5:A8)", del, "Daten", "Daten"), "=SUMME(A5:A7)");
+        assert_eq!(transform_refs("=SUMME(A5:A5)", del, "Daten", "Daten"), "=SUMME(#BEZUG!)");
+        assert_eq!(transform_refs("=SUMME(A6:A8)", del, "Daten", "Daten"), "=SUMME(A5:A7)");
+        let dc = SheetOp::DeleteCols { pos: 2, count: 1 };
+        assert_eq!(transform_refs("=B2+C2", dc, "Daten", "Daten"), "=#BEZUG!+B2");
+    }
+
+    #[test]
+    fn insert_row_moves_cells_formats_and_formulas() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        wb.add_sheet("Übersicht").unwrap();
+        put(&mut wb, 0, "A1", "10");
+        put(&mut wb, 0, "A2", "20");
+        put(&mut wb, 0, "A3", "30");
+        put(&mut wb, 0, "B1", "=A1*2");
+        put(&mut wb, 0, "B2", "=SUMME(A1:A3)");
+        put(&mut wb, 0, "B3", "=$A$2+A$1");
+        put(&mut wb, 0, "C2", "=Übersicht!A1");
+        put(&mut wb, 1, "A1", "=Daten!A2");
+        put(&mut wb, 1, "A2", "=A1");
+        wb.set_format(0, 2, 2, CellFormat { bold: true, ..Default::default() });
+        wb.set_column_width(0, 1, 140.0);
+        wb.set_row_height(0, 3, 33.0);
+        wb.sheets[0].merges.push([2, 2, 3, 3]);
+        wb.sheets[0].print_area = Some([1, 1, 4, 4]);
+        wb.insert_rows(0, 2, 1);
+        // Zellen verschoben, Formeln angepasst.
+        assert_eq!(wb.sheets[0].input(1, 1), "10");
+        assert_eq!(wb.sheets[0].input(2, 1), "");
+        assert_eq!(wb.sheets[0].input(3, 1), "20");
+        assert_eq!(wb.sheets[0].input(4, 1), "30");
+        assert_eq!(wb.sheets[0].input(1, 2), "=A1*2");
+        assert_eq!(wb.sheets[0].input(3, 2), "=SUMME(A1:A4)");
+        assert_eq!(wb.sheets[0].input(4, 2), "=$A$3+A$1");
+        assert_eq!(wb.sheets[0].input(3, 3), "=Übersicht!A1");
+        assert_eq!(wb.sheets[1].input(1, 1), "=Daten!A3");
+        assert_eq!(wb.sheets[1].input(2, 1), "=A1");
+        // Format, Breite, Höhe, Verbund, Druckbereich wandern.
+        assert!(wb.sheets[0].format(3, 2).bold);
+        assert!(!wb.sheets[0].format(2, 2).bold);
+        assert_eq!(wb.sheets[0].col_widths.get(&1), Some(&140.0));
+        assert_eq!(wb.sheets[0].row_heights.get(&4), Some(&33.0));
+        assert_eq!(wb.sheets[0].merges, vec![[3, 2, 4, 3]]);
+        assert_eq!(wb.sheets[0].print_area, Some([1, 1, 5, 4]));
+        // Werte stimmen nach Einfügen.
+        let mut e = Engine::new();
+        assert_eq!(e.display(&wb, 0, 3, 2), "60");
+        assert_eq!(e.display(&wb, 0, 4, 2), "30");
+        assert_eq!(e.display(&wb, 1, 1, 1), "20");
+    }
+
+    #[test]
+    fn insert_cols_moves_ranges_charts_conditionals_validations_and_pivot() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        wb.add_sheet("Pivot").unwrap();
+        put(&mut wb, 0, "A1", "1");
+        put(&mut wb, 0, "B1", "2");
+        put(&mut wb, 0, "C1", "3");
+        put(&mut wb, 0, "A2", "=C1+B1");
+        wb.sheets[0].charts.push(Chart {
+            id: 1, kind: "bar".into(), r0: 1, c0: 1, r1: 3, c1: 3,
+            x: 0.0, y: 0.0, w: 200.0, h: 120.0, title: String::new(), x_title: String::new(), y_title: String::new(), show_legend: true, show_labels: false,
+        });
+        wb.sheets[0].conditionals.push(Conditional {
+            range: [1, 1, 3, 1], op: "expression".into(), formulas: vec!["B2>5".into()],
+            fill: Some("#ff0000".into()), color: None, bold: false, colors: vec![],
+        });
+        wb.sheets[0].conditionals.push(Conditional {
+            range: [1, 3, 3, 3], op: "dataBar".into(), formulas: vec![], fill: None, color: None, bold: false, colors: vec!["#4a90d9".into()],
+        });
+        let mut dv_list = DataValidation::default();
+        dv_list.range = [1, 2, 2, 2];
+        dv_list.kind = "list".into();
+        dv_list.formula1 = "B1:B2".into();
+        wb.sheets[0].validations.push(dv_list);
+        let mut dv_custom = DataValidation::default();
+        dv_custom.range = [1, 4, 1, 4];
+        dv_custom.kind = "custom".into();
+        dv_custom.formula1 = "B1>0".into();
+        wb.sheets[0].validations.push(dv_custom);
+        wb.sheets[1].pivot = Some(PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: 4, c1: 3,
+            row_field: "A".into(), col_field: String::new(), val_field: "B".into(), agg: "sum".into(),
+        });
+        put(&mut wb, 1, "A5", "=Daten!B1");
+        wb.insert_cols(0, 2, 1);
+        assert_eq!(wb.sheets[0].input(1, 3), "2");
+        assert_eq!(wb.sheets[0].input(1, 2), "");
+        assert_eq!(wb.sheets[0].input(2, 1), "=D1+C1");
+        let ch = &wb.sheets[0].charts[0];
+        assert_eq!((ch.r0, ch.c0, ch.r1, ch.c1), (1, 2, 3, 4));
+        assert_eq!(wb.sheets[0].conditionals[0].range, [1, 1, 3, 1]);
+        assert_eq!(wb.sheets[0].conditionals[0].formulas[0], "C2>5");
+        assert_eq!(wb.sheets[0].conditionals[1].range, [1, 4, 3, 4]);
+        let v = &wb.sheets[0].validations[0];
+        assert_eq!(v.range, [1, 3, 2, 3]);
+        assert_eq!(v.formula1, "C1:C2");
+        let v2 = &wb.sheets[0].validations[1];
+        assert_eq!(v2.range, [1, 5, 1, 5]);
+        assert_eq!(v2.formula1, "C1>0");
+        let p = wb.sheets[1].pivot.as_ref().unwrap();
+        assert_eq!((p.r0, p.c0, p.r1, p.c1), (1, 1, 4, 4));
+        assert_eq!(wb.sheets[1].input(5, 1), "=Daten!C1");
+    }
+
+    #[test]
+    fn delete_rows_removes_or_shrinks_tables_and_gives_ref_error() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        wb.add_sheet("Pivot").unwrap();
+        put(&mut wb, 0, "A1", "1");
+        put(&mut wb, 0, "A2", "2");
+        put(&mut wb, 0, "A3", "3");
+        put(&mut wb, 0, "B1", "=A2+1");
+        put(&mut wb, 0, "D1", "=SUMME(A1:A3)");
+        put(&mut wb, 0, "B3", "=A3*10");
+        wb.sheets[0].merges.push([2, 2, 2, 2]);
+        wb.sheets[0].merges.push([1, 4, 3, 4]);
+        wb.sheets[0].charts.push(Chart {
+            id: 1, kind: "bar".into(), r0: 1, c0: 1, r1: 3, c1: 1,
+            x: 0.0, y: 0.0, w: 200.0, h: 120.0, title: String::new(), x_title: String::new(), y_title: String::new(), show_legend: true, show_labels: false,
+        });
+        wb.sheets[0].conditionals.push(Conditional {
+            range: [2, 2, 2, 2], op: "dataBar".into(), formulas: vec![], fill: None, color: None, bold: false, colors: vec!["#4a90d9".into()],
+        });
+        wb.sheets[0].conditionals.push(Conditional {
+            range: [1, 1, 3, 1], op: "expression".into(), formulas: vec!["A2>5".into()],
+            fill: Some("#ff0000".into()), color: None, bold: false, colors: vec![],
+        });
+        let mut dv = DataValidation::default();
+        dv.range = [2, 2, 2, 2];
+        dv.kind = "list".into();
+        dv.formula1 = "\"Ja,Nein\"".into();
+        wb.sheets[0].validations.push(dv);
+        let mut dv2 = DataValidation::default();
+        dv2.range = [1, 3, 3, 3];
+        dv2.kind = "list".into();
+        dv2.formula1 = "A1:A3".into();
+        wb.sheets[0].validations.push(dv2);
+        wb.sheets[1].pivot = Some(PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: 3, c1: 1,
+            row_field: "A".into(), col_field: String::new(), val_field: "B".into(), agg: "sum".into(),
+        });
+        wb.delete_rows(0, 2, 1);
+        assert_eq!(wb.sheets[0].input(1, 1), "1");
+        assert_eq!(wb.sheets[0].input(2, 1), "3");
+        assert_eq!(wb.sheets[0].input(3, 1), "");
+        assert_eq!(wb.sheets[0].input(1, 2), "=#BEZUG!+1");
+        assert_eq!(wb.sheets[0].input(1, 4), "=SUMME(A1:A2)");
+        assert_eq!(wb.sheets[0].input(2, 2), "=A2*10");
+        assert_eq!(wb.sheets[0].merges, vec![[1, 4, 2, 4]]);
+        let ch = &wb.sheets[0].charts[0];
+        assert_eq!((ch.r0, ch.c0, ch.r1, ch.c1), (1, 1, 2, 1));
+        assert_eq!(wb.sheets[0].conditionals.len(), 1);
+        assert_eq!(wb.sheets[0].conditionals[0].range, [1, 1, 2, 1]);
+        assert_eq!(wb.sheets[0].conditionals[0].formulas[0], "#BEZUG!>5");
+        assert_eq!(wb.sheets[0].validations.len(), 1);
+        assert_eq!(wb.sheets[0].validations[0].range, [1, 3, 2, 3]);
+        assert_eq!(wb.sheets[0].validations[0].formula1, "A1:A2");
+        let p = wb.sheets[1].pivot.as_ref().unwrap();
+        assert_eq!((p.r0, p.c0, p.r1, p.c1), (1, 1, 2, 1));
+        let mut e = Engine::new();
+        assert_eq!(e.display(&wb, 0, 1, 2), "#BEZUG!");
+        assert_eq!(e.display(&wb, 0, 2, 2), "30");
+    }
+
+    #[test]
+    fn delete_cols_and_fully_deleted_objects() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        put(&mut wb, 0, "A1", "1");
+        put(&mut wb, 0, "B1", "2");
+        put(&mut wb, 0, "C1", "3");
+        put(&mut wb, 0, "A2", "=C1+B1+SUMME(A1:C1)");
+        wb.sheets[0].charts.push(Chart {
+            id: 1, kind: "bar".into(), r0: 1, c0: 1, r1: 2, c1: 1,
+            x: 0.0, y: 0.0, w: 200.0, h: 120.0, title: String::new(), x_title: String::new(), y_title: String::new(), show_legend: true, show_labels: false,
+        });
+        let mut dv = DataValidation::default();
+        dv.range = [1, 2, 2, 2];
+        dv.kind = "list".into();
+        dv.formula1 = "A1:A2".into();
+        wb.sheets[0].validations.push(dv);
+        wb.delete_cols(0, 2, 1);
+        assert_eq!(wb.sheets[0].input(1, 1), "1");
+        assert_eq!(wb.sheets[0].input(1, 2), "3");
+        assert_eq!(wb.sheets[0].input(1, 3), "");
+        assert_eq!(wb.sheets[0].input(2, 1), "=B1+#BEZUG!+SUMME(A1:B1)");
+        assert!(wb.sheets[0].charts.is_empty());
+        assert!(wb.sheets[0].validations.is_empty());
+        let mut e = Engine::new();
+        assert_eq!(e.display(&wb, 0, 2, 1), "#BEZUG!");
+        // Einzelne gelöschte Zelle in Formel ergibt #BEZUG!.
+        put(&mut wb, 0, "B1", "=#BEZUG!+1");
+        e.invalidate();
+        assert_eq!(e.display(&wb, 0, 1, 2), "#BEZUG!");
+    }
+    #[test]
+    fn shapes_and_charts_move_with_anchor_and_vanish_on_delete() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        wb.sheets[0].row_heights.insert(2, 40.0);
+        wb.sheets[0].add_shape("rect", 0.0, 24.0); // Anker A2
+        wb.sheets[0].add_shape("ellipse", 100.0, 0.0); // Anker B1
+        wb.sheets[0].charts.push(Chart {
+            id: 1, kind: "bar".into(), r0: 0, c0: 0, r1: 2, c1: 1,
+            x: 0.0, y: 0.0, w: 200.0, h: 120.0, title: String::new(), x_title: String::new(), y_title: String::new(), show_legend: true, show_labels: false,
+        });
+        // Zwei Zeilen vor A2 einfügen: die Form auf A2 wandert um 2 Standardzeilen nach unten.
+        wb.insert_rows(0, 2, 2);
+        let s0 = &wb.sheets[0].shapes[0];
+        assert_eq!((s0.x, s0.y), (0.0, 72.0));
+        let s1 = &wb.sheets[0].shapes[1];
+        assert_eq!((s1.x, s1.y), (100.0, 0.0));
+        let ch = &wb.sheets[0].charts[0];
+        assert_eq!((ch.r0, ch.c0, ch.r1, ch.c1), (0, 0, 4, 1));
+        assert_eq!((ch.x, ch.y), (0.0, 0.0));
+        // Eine Spalte vor B einfügen: die Form auf B1 wandert um eine Standardspalte nach rechts.
+        wb.insert_cols(0, 2, 1);
+        let s1 = &wb.sheets[0].shapes[1];
+        assert_eq!((s1.x, s1.y), (196.0, 0.0));
+        let ch = &wb.sheets[0].charts[0];
+        assert_eq!((ch.r0, ch.c0, ch.r1, ch.c1), (0, 0, 4, 2));
+        // Die Zeile mit der ersten Form (alte Zeile 2, jetzt Zeile 4) löschen: Form weg, Rest bleibt.
+        wb.delete_rows(0, 4, 1);
+        assert_eq!(wb.sheets[0].shapes.len(), 1);
+        assert_eq!(wb.sheets[0].shapes[0].id, 2);
+        assert_eq!(wb.sheets[0].charts.len(), 1);
+        assert_eq!((wb.sheets[0].charts[0].r0, wb.sheets[0].charts[0].r1), (0, 3));
+        // Zeile 1 mit Diagramm- und Formanker löschen: nichts Verwaistes bleibt zurück.
+        wb.delete_rows(0, 1, 1);
+        assert!(wb.sheets[0].shapes.is_empty());
+        assert!(wb.sheets[0].charts.is_empty());
+
+        // Löschen einer benutzerdefiniert hohen Zeile verschiebt Objekte darunter um deren Höhe.
+        let mut wb2 = Workbook::default();
+        wb2.sheets[0].row_heights.insert(2, 50.0);
+        wb2.sheets[0].add_shape("rect", 0.0, 74.0); // Anker A3, Beginn = 24 + 50
+        wb2.delete_rows(0, 2, 1);
+        assert_eq!(wb2.sheets[0].shapes[0].y, 24.0);
+        // Löschen einer Spalte entfernt Formen mit Anker in dieser Spalte.
+        let mut wb3 = Workbook::default();
+        wb3.sheets[0].col_widths.insert(2, 150.0);
+        wb3.sheets[0].add_shape("rect", 96.0, 0.0); // Anker B1
+        wb3.sheets[0].add_shape("rect", 300.0, 0.0); // Anker D1
+        wb3.delete_cols(0, 2, 1);
+        assert_eq!(wb3.sheets[0].shapes.len(), 1);
+        assert_eq!(wb3.sheets[0].shapes[0].x, 150.0); // 300 - 150 (Breite alte Spalte B)
+    }
+
+    #[test]
+    fn pivot_recalculates_after_source_insert_delete_and_marks_stale_when_too_large() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        wb.add_sheet("Pivot").unwrap();
+        put(&mut wb, 0, "A1", "Monat");
+        put(&mut wb, 0, "B1", "Produkt");
+        put(&mut wb, 0, "C1", "Umsatz");
+        put(&mut wb, 0, "A2", "Jan");
+        put(&mut wb, 0, "B2", "A");
+        put(&mut wb, 0, "C2", "10");
+        put(&mut wb, 0, "A3", "Jan");
+        put(&mut wb, 0, "B3", "B");
+        put(&mut wb, 0, "C3", "20");
+        put(&mut wb, 0, "A4", "Feb");
+        put(&mut wb, 0, "B4", "A");
+        put(&mut wb, 0, "C4", "15");
+        let spec = PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: 4, c1: 3,
+            row_field: "Monat".into(), col_field: "Produkt".into(), val_field: "Umsatz".into(), agg: "sum".into(),
+        };
+        let mut e = Engine::new();
+        let res = pivot_compute(&mut e, &wb, "Daten", &spec).unwrap();
+        wb.sheets[1].pivot = Some(spec);
+        pivot_write_sheet(&mut wb.sheets[1], &res);
+        assert_eq!(wb.sheets[1].input(5, 4), "45");
+        assert!(!wb.sheets[1].pivot_stale);
+
+        // Zeile einfügen: Bereich wandert mit, Pivot rechnet sich selbst neu.
+        wb.insert_rows(0, 2, 1);
+        let p = wb.sheets[1].pivot.as_ref().unwrap();
+        assert_eq!((p.r0, p.c0, p.r1, p.c1), (1, 1, 5, 3));
+        assert_eq!(wb.sheets[1].input(5, 4), "45");
+        assert!(!wb.sheets[1].pivot_stale);
+        // Neue Daten in die eingefügte Zeile, dann alte Zeile mit 10 löschen: Pivot zieht nach.
+        put(&mut wb, 0, "A2", "Jan");
+        put(&mut wb, 0, "B2", "A");
+        put(&mut wb, 0, "C2", "30");
+        wb.delete_rows(0, 3, 1);
+        let p = wb.sheets[1].pivot.as_ref().unwrap();
+        assert_eq!((p.r0, p.c0, p.r1, p.c1), (1, 1, 4, 3));
+        assert_eq!(wb.sheets[1].input(3, 2), "30");
+        assert_eq!(wb.sheets[1].input(5, 4), "65");
+        assert!(!wb.sheets[1].pivot_stale);
+
+        // Sehr große Quelle: kein automatisches Neu-Rechnen, alter Inhalt bleibt,
+        // stale-Flag setzt den Hinweis; manuelles Rechnen löscht das Flag wieder.
+        assert!(!pivot_auto_too_large(p));
+        let big = PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: PIVOT_AUTO_MAX_ROWS + 2, c1: 3,
+            row_field: "Monat".into(), col_field: "Produkt".into(), val_field: "Umsatz".into(), agg: "sum".into(),
+        };
+        assert!(pivot_auto_too_large(&big));
+        wb.sheets[1].pivot = Some(big);
+        wb.sheets[1].pivot_stale = false;
+        wb.sheets[1].cells.insert((10, 10), Cell { input: "ALT".into(), format: CellFormat::default() });
+        wb.insert_rows(0, 2, 1);
+        assert!(wb.sheets[1].pivot_stale);
+        assert_eq!(wb.sheets[1].input(10, 10), "ALT");
+        assert_eq!(wb.sheets[1].input(5, 4), "65");
+        let spec2 = wb.sheets[1].pivot.clone().unwrap();
+        let mut e2 = Engine::new();
+        let res2 = pivot_compute(&mut e2, &wb, "Daten", &spec2).unwrap();
+        pivot_write_sheet(&mut wb.sheets[1], &res2);
+        assert!(!wb.sheets[1].pivot_stale);
+        assert_eq!(wb.sheets[1].input(10, 10), "");
+    }
+
 }

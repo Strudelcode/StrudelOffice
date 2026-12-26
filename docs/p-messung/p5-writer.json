@@ -1,0 +1,361 @@
+{
+ "docx": {
+  "datei": "downloads/p5/p5-writer.docx",
+  "bytes": 14996,
+  "name": "Dokument1.docx",
+  "errors": []
+ },
+ "pdf": {
+  "datei": "downloads/p5/p5-writer.pdf",
+  "bytes": 11206,
+  "seiten": 1,
+  "text": "Hallo schöne Welt Neu",
+  "preview": "Dokument1 – Druckvorschau 1 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument Drucken / Als PDF speichern Schließen Hallo schöne Welt Neu Tipp: Wählen Sie im Druckdialog als Ziel „Als PDF speichern“, um eine PDF-Datei zu erzeugen. Esc schließt die Vorschau.",
+  "preview_marks": 0,
+  "preview_bold": "700"
+ },
+ "anzeige": {
+  "1280": {
+   "buttons": 16,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  },
+  "800": {
+   "buttons": 9,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  },
+  "480": {
+   "buttons": 5,
+   "overlap": [],
+   "overflow": false,
+   "page_fits": true
+  }
+ },
+ "docx_xml": {
+  "rPrChange": [
+   {
+    "id": "5",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:27.088Z",
+    "old": "<ns0:rPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />"
+   }
+  ],
+  "pPrChange": [
+   {
+    "id": "6",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:27.966Z",
+    "old": "<ns0:pPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />"
+   }
+  ],
+  "mark_ins": [
+   {
+    "id": "3",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:25.913Z"
+   }
+  ],
+  "mark_del": [],
+  "ins": [
+   {
+    "id": "2",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:25.322Z",
+    "text": "schöne"
+   },
+   {
+    "id": "1",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:25.298Z",
+    "text": " "
+   },
+   {
+    "id": "4",
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:26.229Z",
+    "text": "Neu"
+   }
+  ],
+  "del": []
+ },
+ "python_docx": {
+  "absaetze": [
+   "Hallo Welt"
+  ],
+  "teile": [
+   "/word/document.xml"
+  ]
+ },
+ "fremd_datei": {
+  "xml_rPrChange": true,
+  "xml_pPrChange": true,
+  "xml_mark_del": true
+ },
+ "fremd_import": {
+  "text": "Fremd fett Zweiter",
+  "paras": 1,
+  "fmt_revs": [
+   {
+    "para": 0,
+    "art": "para",
+    "id": 21,
+    "author": "Erika Fremd",
+    "date": "2026-12-26T12:00:00Z",
+    "old": {
+     "align": "left"
+    }
+   },
+   {
+    "para": 0,
+    "art": "mark",
+    "kind": "del",
+    "id": 22,
+    "author": "Erika Fremd",
+    "date": "2026-12-26T12:00:01Z"
+   },
+   {
+    "para": 0,
+    "art": "char",
+    "text": "fett",
+    "id": 23,
+    "author": "Erika Fremd",
+    "date": "2026-12-26T12:00:02Z",
+    "old": {
+     "bold": false
+    }
+   }
+  ],
+  "notes": [
+   "fett geändert · Ausrichtung zentriert · ¶ Absatz gelöscht"
+  ]
+ },
+ "rundlauf": {
+  "text": "Hallo schöne Welt\nNeu",
+  "paras": 2,
+  "fmt_revs": [
+   {
+    "para": 0,
+    "art": "para",
+    "id": 6,
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:27.966Z",
+    "old": {
+     "align": "left"
+    }
+   },
+   {
+    "para": 0,
+    "art": "char",
+    "text": "Hallo",
+    "id": 5,
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:27.088Z",
+    "old": {
+     "bold": false
+    }
+   },
+   {
+    "para": 1,
+    "art": "mark",
+    "kind": "ins",
+    "id": 3,
+    "author": "Anna Prüfer",
+    "date": "2026-12-26T04:18:25.913Z"
+   }
+  ],
+  "notes": [
+   "fett geändert · Ausrichtung zentriert",
+   "¶ Absatz eingefügt"
+  ]
+ },
+ "results": [
+  {
+   "name": "P5 Zeichenformate einzeln erfasst (Fett, Kursiv, Unterstreichen, Schriftart, Größe, Farbe) mit alten Werten",
+   "ok": true,
+   "detail": "[{'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}}, {'text': ' '}, {'text': 'Zwei', 'italic': True, 'format_rev': {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:58.508Z', 'old': {'italic': False}}}, {'text': ' '}, {'text': 'Drei', 'underline': True, 'format_rev': {'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:59.302Z', 'old': {'underline': False}}}, {'text': ' '}, {'text': 'Vier"
+  },
+  {
+   "name": "P5 Absatzformate erfasst (Ausrichtung zentriert, Formatvorlage Titel) mit alten Werten",
+   "ok": true,
+   "detail": "['center', {'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:02.488Z', 'old': {'align': 'left'}}, 'title', {'id': 8, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:03.273Z', 'old': {'style': None}}]"
+  },
+  {
+   "name": "P5 Randmarken nennen die Formatänderungen",
+   "ok": true,
+   "detail": "['fett geändert · kursiv geändert · unterstrichen geändert · Schriftart Georgia · Schriftgröße 16 · Schriftfarbe #c00000 · Ausrichtung zentriert', 'Schriftfarbe #1f3864 · Schriftart Calibri Light · Schriftgröße 28 · Formatvorlage Titel']"
+  },
+  {
+   "name": "P5 Randnotizen bleiben innerhalb der Seitenbreite (kein Überlauf)",
+   "ok": true,
+   "detail": "[[{'l': 200, 'r': 794}, {'l': 200, 'r': 742}], {'x': 96, 'y': 201, 'width': 794, 'height': 1123}]"
+  },
+  {
+   "name": "P5 Format an Auswahl über mehrere Absätze erfasst (Unterstreichen in Absatz 1 und 2)",
+   "ok": true,
+   "detail": "[{'para': 0, 'art': 'para', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:02.488Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Eins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}, {'para': 0, 'art': 'char', 'text': 'Zwei', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:58.508Z', 'old': {'italic': False}}, {'para': 0, 'art': 'char', 'text': 'Drei', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T"
+  },
+  {
+   "name": "P5 Anzeigearten: Alle mit Marken, Ohne Markierungen neu (fett, Georgia, rot, zentriert), Original alt (normal, schwarz, links)",
+   "ok": true,
+   "detail": "[2, 0, 0, {'align': 'center', 'vals': [{'t': 'Eins', 'w': '700', 'f': 'Calibri, Carlito, \"Segoe UI\", sans-serif', 'c': 'rgb(0, 0, 0)', 'sz': '14.6667px'}, {'t': 'Vier', 'w': '400', 'f': 'Georgia, \"Times New Roman\", serif', 'c': 'rgb(0, 0, 0)', 'sz': '14.6667px'}, {'t': 'Sechs', 'w': '400', 'f': 'Calibri, Carlito, \"Segoe UI\", sans-serif', 'c': 'rgb(192, 0, 0)', 'sz': '14.6667px'}]}, {'align': 'left', 'vals': [{'t': 'Eins', 'w': '400', 'f': 'Calibri, Carlito, \"Segoe UI\", sans-serif', 'c': 'rgb(0, "
+  },
+  {
+   "name": "P5 Absatz- und Zeichenformat einzeln übernehmen/ablehnen mit Undo",
+   "ok": true,
+   "detail": "[(None, 'center'), (True, None), True, True, (None, 'left'), {}, {'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}}, True]"
+  },
+  {
+   "name": "P5 „Alle übernehmen“ behält neuen Text und neue Formate, entfernt alle Marken",
+   "ok": true,
+   "detail": "('Eins Zwei Drei Vier Fünf Sechs\\nTitelzeile', 0, 0, 0, 'center', 'title', True, 'Georgia')"
+  },
+  {
+   "name": "P5 „Alle ablehnen“ setzt Formate zurück (normal, links, keine Vorlage), Undo stellt Marken her",
+   "ok": true,
+   "detail": "[('Eins Zwei Drei Vier Fünf Sechs\\nTitelzeile', 0, 0, 0, 'left', None, None, None), (True, True), (True, True, True)]"
+  },
+  {
+   "name": "P5 Abschnitt A keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P5 Enter: neuer Absatz mit Marke ¶ erfasst",
+   "ok": true,
+   "detail": "(['Eins Zwei', 'Drei'], ['¶ Absatz eingefügt'], 'ins')"
+  },
+  {
+   "name": "P5 Enter-Marke einzeln ablehnen/übernehmen mit Undo und korrekter Absatzzahl",
+   "ok": true,
+   "detail": "[(['Eins ZweiDrei'], 0), (2, ['¶ Absatz eingefügt']), (2, 0, [None, None])]"
+  },
+  {
+   "name": "P5 Absatz löschen: Absatzmarke ¶ gelöscht erfasst, Absätze zusammengeführt",
+   "ok": true,
+   "detail": "(['Eins ZweiDrei'], ['¶ Absatz gelöscht'], 'del')"
+  },
+  {
+   "name": "P5 Absatzmarke löschen einzeln ablehnen/übernehmen mit Undo (Absatzzahl 1/2)",
+   "ok": true,
+   "detail": "[(['Eins Zwei', 'Drei'], 0), (1, ['¶ Absatz gelöscht']), (1, 0)]"
+  },
+  {
+   "name": "P5 Abschnitt B keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P5 Gemischt: Textänderungen, Fett, Ausrichtung und Enter-Marke gleichzeitig erfasst",
+   "ok": true,
+   "detail": "('Hallo schöne Welt\\nNeu', 2, [{'text': 'schöne', 'kind': 'ins', 'id': 2}, {'text': ' ', 'kind': 'ins', 'id': 1}, {'text': 'Neu', 'kind': 'ins', 'id': 4}], [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'dat"
+  },
+  {
+   "name": "P5 Springen zur nächsten/vorherigen Änderung erfasst Text- und Formatänderungen",
+   "ok": true,
+   "detail": "['schöne', 'Hallo']"
+  },
+  {
+   "name": "P5 Gemischt „Alle ablehnen“ ergibt den Originaltext ohne Format, Undo stellt alles her",
+   "ok": true,
+   "detail": "[('Hallo Welt', 1, 0, 0, None, 'left'), ('Hallo schöne Welt\\nNeu', True)]"
+  },
+  {
+   "name": "P5 .docx speichern ohne JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[14996, []]"
+  },
+  {
+   "name": "P5 Gemischt „Alle übernehmen“: Endtext, 2 Absätze, Fett und zentriert, keine Marken",
+   "ok": true,
+   "detail": "('Hallo schöne Welt\\nNeu', 2, 0, 0, 0, True, 'center')"
+  },
+  {
+   "name": "P5 Druck/PDF: Endstand mit neuer Formatierung (fett), ohne Marken",
+   "ok": true,
+   "detail": "{'datei': 'downloads/p5/p5-writer.pdf', 'bytes': 11206, 'seiten': 1, 'text': 'Hallo schöne Welt Neu', 'preview': 'Dokument1 – Druckvorschau 1 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument Drucken / Als PDF speichern Schließen Hallo schöne Welt Neu Tipp: Wählen Sie im Druckdialog als Ziel „Als PDF speichern“, um eine PDF-Datei zu erzeugen. Esc schließt die Vorschau.', 'preview_marks': 0, 'preview_bold': '700'}"
+  },
+  {
+   "name": "P5 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 16, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P5 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 9, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P5 Anzeige 480px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
+   "ok": true,
+   "detail": "{'buttons': 5, 'overlap': [], 'overflow': False, 'page_fits': True}"
+  },
+  {
+   "name": "P5 Hauptlauf keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P5 docx: w:rPrChange, w:pPrChange und Absatzmarke w:rPr/w:ins mit Autor und Datum",
+   "ok": true,
+   "detail": "{'rPrChange': [{'id': '5', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': '<ns0:rPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'pPrChange': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': '<ns0:pPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'mark_ins': [{'id': '3', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:25.913Z'}], 'mark_del': [], 'ins': [{'id': '2', 'author"
+  },
+  {
+   "name": "P5 docx: python-docx öffnet die Datei gültig",
+   "ok": true,
+   "detail": "{'absaetze': ['Hallo Welt'], 'teile': ['/word/document.xml']}"
+  },
+  {
+   "name": "P5 Fremddatei mit python-docx erzeugt (w:rPrChange, w:pPrChange, Absatzmarke w:del)",
+   "ok": true,
+   "detail": "{'xml_rPrChange': True, 'xml_pPrChange': True, 'xml_mark_del': True}"
+  },
+  {
+   "name": "P5 Fremdimport: w:rPrChange, w:pPrChange und Absatzmarke w:del gelesen und angezeigt",
+   "ok": true,
+   "detail": "{'text': 'Fremd fett Zweiter', 'paras': 1, 'fmt_revs': [{'para': 0, 'art': 'para', 'id': 21, 'author': 'Erika Fremd', 'date': '2026-12-26T12:00:00Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'mark', 'kind': 'del', 'id': 22, 'author': 'Erika Fremd', 'date': '2026-12-26T12:00:01Z'}, {'para': 0, 'art': 'char', 'text': 'fett', 'id': 23, 'author': 'Erika Fremd', 'date': '2026-12-26T12:00:02Z', 'old': {'bold': False}}], 'notes': ['fett geändert · Ausrichtung zentriert · ¶ Absatz gelöscht']}"
+  },
+  {
+   "name": "P5 Fremdimport: Original alt (links, nicht fett, 2 Absätze), Ohne Markierungen neu (zentriert, fett, 1 Absatz)",
+   "ok": true,
+   "detail": "[{'align': 'left', 'bold': '400', 'notes': 0, 'pars': 2}, {'align': 'center', 'bold': '700', 'notes': 0, 'pars': 1}]"
+  },
+  {
+   "name": "P5 Fremdimport: Ablehnen ergibt 2 Absätze alt (nicht fett, links), Übernehmen ergibt Endstand (fett, zentriert, 1 Absatz), Undo dazwischen",
+   "ok": true,
+   "detail": "[(['Fremd fett', ' Zweiter'], 0, None, 'left'), ('Fremd fett Zweiter', True), ('Fremd fett Zweiter', 1, 0, True, 'center')]"
+  },
+  {
+   "name": "P5 Fremdimport: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P5 Rundlauf: frisches Profil zeigt Format- und Absatzmarken mit Autoren",
+   "ok": true,
+   "detail": "{'text': 'Hallo schöne Welt\\nNeu', 'paras': 2, 'fmt_revs': [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:25.913Z'}], 'notes': ['fett geändert · Ausrichtung zentriert', '¶ Absatz ei"
+  },
+  {
+   "name": "P5 Rundlauf: nach „Alle übernehmen“ Endtext mit neuer Formatierung ohne Marken",
+   "ok": true,
+   "detail": "('Hallo schöne Welt\\nNeu', 2, 0, True, 'center')"
+  },
+  {
+   "name": "P5 Rundlauf: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P5 Rundlauf: erneut gespeicherte Datei in frischem Profil hat Endtext und Endformat",
+   "ok": true,
+   "detail": "['Hallo schöne Welt\\nNeu', True, 'center', 0]"
+  },
+  {
+   "name": "P5 Rundlauf: keine JS-/Konsolenfehler (Endstand)",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}

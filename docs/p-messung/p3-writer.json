@@ -9,10 +9,10 @@
     "author": "StrudelOffice",
     "num": "1",
     "replies": [],
-    "top": 311,
+    "top": 299,
     "left": 904,
     "right": 1184,
-    "bottom": 396,
+    "bottom": 384,
     "pos": "absolute"
    }
   ],
@@ -20,7 +20,7 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-25T04:03:54.318Z",
+    "date": "2026-12-26T04:16:43.162Z",
     "text": "Bitte prüfen."
    }
   ]
@@ -34,10 +34,10 @@
     "author": "StrudelOffice",
     "num": "1",
     "replies": [],
-    "top": 403.296875,
+    "top": 391.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 488.296875,
+    "bottom": 476.296875,
     "pos": "absolute"
    },
    {
@@ -47,16 +47,16 @@
     "author": "Anna Prüfer",
     "num": "2",
     "replies": [],
-    "top": 310.296875,
+    "top": 298.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 395.296875,
+    "bottom": 383.296875,
     "pos": "absolute"
    }
   ],
   "anker": [
    {
-    "cls": "w-cmt-mark",
+    "cls": "w-cmt-mark ",
     "ids": "1",
     "text": "Erster Satz"
    },
@@ -70,13 +70,13 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-25T04:03:54.318Z",
+    "date": "2026-12-26T04:16:43.162Z",
     "text": "Bitte prüfen."
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-25T04:03:55.285Z",
+    "date": "2026-12-26T04:16:44.222Z",
     "text": "Am Cursor."
    }
   ]
@@ -95,10 +95,10 @@
       "text": "Antwort eins."
      }
     ],
-    "top": 403.296875,
+    "top": 391.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 534.484375,
+    "bottom": 522.484375,
     "pos": "absolute"
    },
    {
@@ -108,10 +108,10 @@
     "author": "Anna Prüfer",
     "num": "2",
     "replies": [],
-    "top": 310.296875,
+    "top": 298.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 395.296875,
+    "bottom": 383.296875,
     "pos": "absolute"
    }
   ],
@@ -119,19 +119,19 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-25T04:03:54.318Z",
+    "date": "2026-12-26T04:16:43.162Z",
     "text": "Bitte prüfen."
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-25T04:03:55.285Z",
+    "date": "2026-12-26T04:16:44.222Z",
     "text": "Am Cursor."
    },
    {
     "id": 3,
     "author": "Bert",
-    "date": "2026-12-25T04:03:55.987Z",
+    "date": "2026-12-26T04:16:45.058Z",
     "text": "Antwort eins.",
     "parent": 1
    }
@@ -151,10 +151,10 @@
       "text": "Antwort eins."
      }
     ],
-    "top": 403.296875,
+    "top": 391.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 534.484375,
+    "bottom": 522.484375,
     "pos": "absolute"
    },
    {
@@ -164,10 +164,10 @@
     "author": "Anna Prüfer",
     "num": "2",
     "replies": [],
-    "top": 310.296875,
+    "top": 298.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 395.296875,
+    "bottom": 383.296875,
     "pos": "absolute"
    },
    {
@@ -177,10 +177,10 @@
     "author": "Bert",
     "num": "3",
     "replies": [],
-    "top": 542.296875,
+    "top": 530.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 627.296875,
+    "bottom": 615.296875,
     "pos": "absolute"
    }
   ],
@@ -197,10 +197,10 @@
       "text": "Antwort eins."
      }
     ],
-    "top": 403.296875,
+    "top": 391.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 534.484375,
+    "bottom": 522.484375,
     "pos": "absolute"
    },
    {
@@ -210,10 +210,10 @@
     "author": "Anna Prüfer",
     "num": "2",
     "replies": [],
-    "top": 310.296875,
+    "top": 298.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 395.296875,
+    "bottom": 383.296875,
     "pos": "absolute"
    }
   ],
@@ -230,10 +230,10 @@
       "text": "Antwort eins."
      }
     ],
-    "top": 403.296875,
+    "top": 391.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 534.484375,
+    "bottom": 522.484375,
     "pos": "absolute"
    },
    {
@@ -243,10 +243,10 @@
     "author": "Anna Prüfer",
     "num": "2",
     "replies": [],
-    "top": 310.296875,
+    "top": 298.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 395.296875,
+    "bottom": 383.296875,
     "pos": "absolute"
    },
    {
@@ -256,10 +256,10 @@
     "author": "Bert",
     "num": "3",
     "replies": [],
-    "top": 542.296875,
+    "top": 530.296875,
     "left": 904,
     "right": 1184,
-    "bottom": 627.296875,
+    "bottom": 615.296875,
     "pos": "absolute"
    }
   ]
@@ -280,10 +280,10 @@
        "text": "Antwort eins."
       }
      ],
-     "top": 403.296875,
+     "top": 391.296875,
      "left": 904,
      "right": 1184,
-     "bottom": 534.484375,
+     "bottom": 522.484375,
      "pos": "absolute"
     },
     {
@@ -293,23 +293,23 @@
      "author": "Anna Prüfer",
      "num": "2",
      "replies": [],
-     "top": 310.296875,
+     "top": 298.296875,
      "left": 904,
      "right": 1184,
-     "bottom": 395.296875,
+     "bottom": 383.296875,
      "pos": "absolute"
     }
    ],
    "ueberlappung": [],
    "seite": {
     "x": 96,
-    "y": 213,
+    "y": 201,
     "width": 794,
     "height": 1123
    },
    "randspalte": {
     "x": 904,
-    "y": 213,
+    "y": 201,
     "width": 280,
     "height": 1123
    },
@@ -332,10 +332,10 @@
        "text": "Antwort eins."
       }
      ],
-     "top": 1272.671875,
+     "top": 1270.671875,
      "left": 80,
      "right": 720,
-     "bottom": 1403.859375,
+     "bottom": 1401.859375,
      "pos": "static"
     },
     {
@@ -345,23 +345,23 @@
      "author": "Anna Prüfer",
      "num": "2",
      "replies": [],
-     "top": 1411.859375,
+     "top": 1409.859375,
      "left": 80,
      "right": 720,
-     "bottom": 1496.859375,
+     "bottom": 1494.859375,
      "pos": "static"
     }
    ],
    "ueberlappung": [],
    "seite": {
     "x": 42,
-    "y": 232,
+    "y": 230,
     "width": 716,
     "height": 1012.671875
    },
    "randspalte": {
     "x": 80,
-    "y": 1272.671875,
+    "y": 1270.671875,
     "width": 640,
     "height": 224.1875
    },
@@ -384,10 +384,10 @@
        "text": "Antwort eins."
       }
      ],
-     "top": 820.078125,
+     "top": 818.078125,
      "left": 40,
      "right": 440,
-     "bottom": 951.265625,
+     "bottom": 949.265625,
      "pos": "static"
     },
     {
@@ -397,23 +397,23 @@
      "author": "Anna Prüfer",
      "num": "2",
      "replies": [],
-     "top": 959.265625,
+     "top": 957.265625,
      "left": 40,
      "right": 440,
-     "bottom": 1044.265625,
+     "bottom": 1042.265625,
      "pos": "static"
     }
    ],
    "ueberlappung": [],
    "seite": {
     "x": 42,
-    "y": 232,
+    "y": 230,
     "width": 396,
     "height": 560.078125
    },
    "randspalte": {
     "x": 40,
-    "y": 820.078125,
+    "y": 818.078125,
     "width": 400,
     "height": 224.1875
    },
@@ -424,7 +424,7 @@
  },
  "pdf": {
   "datei": "downloads/p3/p3-writer.pdf",
-  "bytes": 7845,
+  "bytes": 7692,
   "seiten": 1,
   "text": "Erster Satz mit Hinweis. Zweiter Satz. Dritter Satz.",
   "leaks": [],
@@ -447,7 +447,7 @@
    {
     "id": "1",
     "author": "StrudelOffice",
-    "date": "2026-12-25T04:03:54.318Z",
+    "date": "2026-12-26T04:16:43.162Z",
     "text": "Bitte prüfen.",
     "paras": [
      "20000001"
@@ -456,7 +456,7 @@
    {
     "id": "2",
     "author": "Anna Prüfer",
-    "date": "2026-12-25T04:03:55.285Z",
+    "date": "2026-12-26T04:16:44.222Z",
     "text": "Am Cursor.",
     "paras": [
      "20000002"
@@ -465,7 +465,7 @@
    {
     "id": "3",
     "author": "Bert",
-    "date": "2026-12-25T04:03:55.987Z",
+    "date": "2026-12-26T04:16:45.058Z",
     "text": "Antwort eins.",
     "paras": [
      "20000003"
@@ -559,12 +559,12 @@
   ],
   "anker": [
    {
-    "cls": "w-cmt-mark",
+    "cls": "w-cmt-mark ",
     "ids": "0",
     "text": "Fremder Absatz mit Hinweis."
    },
    {
-    "cls": "w-cmt-mark",
+    "cls": "w-cmt-mark ",
     "ids": "1",
     "text": "Zweiter fremder Absatz."
    }
@@ -573,13 +573,13 @@
    {
     "id": 0,
     "author": "Erika Fremd",
-    "date": "2026-12-25T04:04:10Z",
+    "date": "2026-12-26T04:17:01Z",
     "text": "Fremder Kommentar"
    },
    {
     "id": 1,
     "author": "Max Mustermann",
-    "date": "2026-12-25T04:04:10Z",
+    "date": "2026-12-26T04:17:01Z",
     "text": "Zweite Anmerkung"
    }
   ]
@@ -620,7 +620,7 @@
   ],
   "anker": [
    {
-    "cls": "w-cmt-mark",
+    "cls": "w-cmt-mark ",
     "ids": "1",
     "text": "Erster Satz"
    },
@@ -634,20 +634,20 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-25T04:03:54.318Z",
+    "date": "2026-12-26T04:16:43.162Z",
     "text": "Bitte prüfen.",
     "done": true
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-25T04:03:55.285Z",
+    "date": "2026-12-26T04:16:44.222Z",
     "text": "Am Cursor."
    },
    {
     "id": 3,
     "author": "Bert",
-    "date": "2026-12-25T04:03:55.987Z",
+    "date": "2026-12-26T04:16:45.058Z",
     "text": "Antwort eins.",
     "parent": 1
    }
@@ -663,82 +663,82 @@
   {
    "name": "P3 Kommentar 1 auf markiertem Text angelegt (Nummer 1, Autor StrudelOffice, Text, Kästchen)",
    "ok": true,
-   "detail": "[{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [], 'top': 311, 'left': 904, 'right': 1184, 'bottom': 396, 'pos': 'absolute'}]"
+   "detail": "[{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [], 'top': 299, 'left': 904, 'right': 1184, 'bottom': 384, 'pos': 'absolute'}]"
   },
   {
    "name": "P3 Kommentar 1 im Modell an der richtigen Stelle (Lauf 'Erster Satz' mit comments=[1])",
    "ok": true,
-   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-25T04:03:54.318Z', 'text': 'Bitte prüfen.'}]"
+   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.'}]"
   },
   {
    "name": "P3 Kommentar 2 als Punkt-Anker an der Cursorstelle (Nummer 2, Autor Anna Prüfer)",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 488.296875, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card active', 'text': 'Am Cursor.', 'author': 'Anna Prüfer', 'num': '2'"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 476.296875, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card active', 'text': 'Am Cursor.', 'author': 'Anna Prüfer', 'num': '2'"
   },
   {
    "name": "P3 Autor änderbar (Einstellung im Register Überprüfen)",
    "ok": true,
-   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-25T04:03:54.318Z', 'text': 'Bitte prüfen.'}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-25T04:03:55.285Z', 'text': 'Am Cursor.'}]"
+   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.'}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.'}]"
   },
   {
    "name": "P3 Antwort auf Kommentar 1 (Autor Bert, Text, genau eine Ebene)",
    "ok": true,
-   "detail": "[[{'id': 3, 'author': 'Bert', 'date': '2026-12-25T04:03:55.987Z', 'text': 'Antwort eins.', 'parent': 1}], [{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904,"
+   "detail": "[[{'id': 3, 'author': 'Bert', 'date': '2026-12-26T04:16:45.058Z', 'text': 'Antwort eins.', 'parent': 1}], [{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904,"
   },
   {
    "name": "P3 Erledigt markiert Kommentar 1, bleibt sichtbar",
    "ok": true,
-   "detail": "[{'id': '1', 'cls': 'w-cmt-card active done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'A"
+   "detail": "[{'id': '1', 'cls': 'w-cmt-card active done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'A"
   },
   {
    "name": "P3 Rückgängig/Wiederholen für Erledigt-Markieren",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cu"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cu"
   },
   {
    "name": "P3 Kommentar löschen entfernt Kommentar 2, Nummern bleiben fortlaufend",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 311, 'left': 904, 'right': 1184, 'bottom': 442.1875, 'pos': 'absolute'}], [{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-25"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 299, 'left': 904, 'right': 1184, 'bottom': 430.1875, 'pos': 'absolute'}], [{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26"
   },
   {
    "name": "P3 Rückgängig/Wiederholen für Löschen stellt Kommentar 2 samt Nummer wieder her",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
   },
   {
    "name": "P3 Rückgängig/Wiederholen für Anlegen",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
   },
   {
    "name": "P3 Anzeige 1280px: keine Überlappung der Kommentarkästchen",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Curs"
   },
   {
    "name": "P3 Anzeige 1280px: Kästchen am rechten Rand, Verbindungslinien vorhanden",
    "ok": true,
-   "detail": "['w-work', True, 2, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 403.296875, 'left': 904, 'right': 1184, 'bottom': 534.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card"
+   "detail": "['w-work', True, 2, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904, 'right': 1184, 'bottom': 522.484375, 'pos': 'absolute'}, {'id': '2', 'cls': 'w-cmt-card"
   },
   {
    "name": "P3 Anzeige 800px: keine Überlappung der Kommentarkästchen",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 1272.671875, 'left': 80, 'right': 720, 'bottom': 1403.859375, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cursor"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 1270.671875, 'left': 80, 'right': 720, 'bottom': 1401.859375, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cursor"
   },
   {
    "name": "P3 Anzeige 800px: schmales Fenster – Liste unter der Seite",
    "ok": true,
-   "detail": "['w-work narrow', True, 0, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 1272.671875, 'left': 80, 'right': 720, 'bottom': 1403.859375, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt"
+   "detail": "['w-work narrow', True, 0, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 1270.671875, 'left': 80, 'right': 720, 'bottom': 1401.859375, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt"
   },
   {
    "name": "P3 Anzeige 480px: keine Überlappung der Kommentarkästchen",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 820.078125, 'left': 40, 'right': 440, 'bottom': 951.265625, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cursor.'"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 818.078125, 'left': 40, 'right': 440, 'bottom': 949.265625, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-card', 'text': 'Am Cursor.'"
   },
   {
    "name": "P3 Anzeige 480px: schmales Fenster – Liste unter der Seite",
    "ok": true,
-   "detail": "['w-work narrow', True, 0, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 820.078125, 'left': 40, 'right': 440, 'bottom': 951.265625, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-c"
+   "detail": "['w-work narrow', True, 0, [{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 818.078125, 'left': 40, 'right': 440, 'bottom': 949.265625, 'pos': 'static'}, {'id': '2', 'cls': 'w-cmt-c"
   },
   {
    "name": "P3 Schalter „Kommentare anzeigen“ blendet Kästchen und Linien aus/ein",
@@ -758,12 +758,12 @@
   {
    "name": "P3 Klick auf „Zur Stelle“ springt zur markierten Stelle und hebt das Kästchen hervor",
    "ok": true,
-   "detail": "[530, 119, {'top': 191.328125, 'bottom': 208.1875, 'vh': 900}, True]"
+   "detail": "[518, 119, {'top': 179.328125, 'bottom': 196.1875, 'vh': 900}, True]"
   },
   {
    "name": "P3 Druck/PDF: keine Kommentarkästchen, keine Markierungen, keine Kommentartexte/Autoren",
    "ok": true,
-   "detail": "{'datei': 'downloads/p3/p3-writer.pdf', 'bytes': 7845, 'seiten': 1, 'text': 'Erster Satz mit Hinweis. Zweiter Satz. Dritter Satz.', 'leaks': [], 'preview_cards': 0, 'preview_marks': 0}"
+   "detail": "{'datei': 'downloads/p3/p3-writer.pdf', 'bytes': 7692, 'seiten': 1, 'text': 'Erster Satz mit Hinweis. Zweiter Satz. Dritter Satz.', 'leaks': [], 'preview_cards': 0, 'preview_marks': 0}"
   },
   {
    "name": "P3 docx: Speichern als .docx ohne JS-/Konsolenfehler",
@@ -773,7 +773,7 @@
   {
    "name": "P3 docx: echtes word/comments.xml mit 3 Kommentaren (2 Wurzeln + Antwort), Autoren, Datum, Texten",
    "ok": true,
-   "detail": "[{'id': '1', 'author': 'StrudelOffice', 'date': '2026-12-25T04:03:54.318Z', 'text': 'Bitte prüfen.', 'paras': ['20000001']}, {'id': '2', 'author': 'Anna Prüfer', 'date': '2026-12-25T04:03:55.285Z', 'text': 'Am Cursor.', 'paras': ['20000002']}, {'id': '3', 'author': 'Bert', 'date': '2026-12-25T04:03:"
+   "detail": "[{'id': '1', 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.', 'paras': ['20000001']}, {'id': '2', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.', 'paras': ['20000002']}, {'id': '3', 'author': 'Bert', 'date': '2026-12-26T04:16:"
   },
   {
    "name": "P3 docx: commentRangeStart/End/commentReference im Dokument (Bereich + Punkt-Anker, Antwort am selben Anker)",
@@ -808,7 +808,7 @@
   {
    "name": "P3 Fremdimport: Kommentare sitzen an der richtigen Stelle (Absatz 1 und 2, nicht vertauscht)",
    "ok": true,
-   "detail": "[[('Fremder Absatz mit Hinweis.', [0]), ('Zweiter fremder Absatz.', [1])], [{'cls': 'w-cmt-mark', 'ids': '0', 'text': 'Fremder Absatz mit Hinweis.'}, {'cls': 'w-cmt-mark', 'ids': '1', 'text': 'Zweiter fremder Absatz.'}], '0', '1']"
+   "detail": "[[('Fremder Absatz mit Hinweis.', [0]), ('Zweiter fremder Absatz.', [1])], [{'cls': 'w-cmt-mark ', 'ids': '0', 'text': 'Fremder Absatz mit Hinweis.'}, {'cls': 'w-cmt-mark ', 'ids': '1', 'text': 'Zweiter fremder Absatz.'}], '0', '1']"
   },
   {
    "name": "P3 Fremdimport: keine JS-/Konsolenfehler",
@@ -828,7 +828,7 @@
   {
    "name": "P3 Rundlauf: Modell mit 3 Kommentaren, Antwort mit Elternverweis, Anker an richtiger Stelle",
    "ok": true,
-   "detail": "[[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-25T04:03:54.318Z', 'text': 'Bitte prüfen.', 'done': True}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-25T04:03:55.285Z', 'text': 'Am Cursor.'}, {'id': 3, 'author': 'Bert', 'date': '2026-12-25T04:03:55.987Z', 'text': 'Antwort eins.', 'p"
+   "detail": "[[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.', 'done': True}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.'}, {'id': 3, 'author': 'Bert', 'date': '2026-12-26T04:16:45.058Z', 'text': 'Antwort eins.', 'p"
   },
   {
    "name": "P3 Rundlauf: keine JS-/Konsolenfehler",

@@ -1,0 +1,99 @@
+{
+ "writer": {
+  "datei": "downloads/p1/p1-serienbrief.docx",
+  "bytes": 14345,
+  "vorgabe": "Dokument1.docx",
+  "errors": [],
+  "vorlage_text": "«Anrede»  «Name»  «Straße»  «PLZ» «Ort»   ",
+  "errors_open_frisch": [],
+  "merge_bar": "Seriendruck · Empfänger 1 von 3 · Erika Mustermann\n◀ Zurück\nWeiter ▶\nZur Vorlage",
+  "merge_text": "Frau  Erika Mustermann  Hauptstraße 1  10115 Berlin   ",
+  "errors_open": []
+ },
+ "diagramm": {
+  "datei": "downloads/p1/p1-diagramm.xlsx",
+  "bytes": 13559,
+  "vorgabe": "Arbeitsmappe1.xlsx",
+  "errors": [],
+  "svg_text": "Umsatz je Monat051015201010202015155588MonatEuroBC",
+  "cells_ok": true,
+  "chart_box": {
+   "x": 46,
+   "y": 352,
+   "width": 460,
+   "height": 280
+  },
+  "cell_6_3": {
+   "x": 238,
+   "y": 320,
+   "width": 96,
+   "height": 24
+  },
+  "errors_open": []
+ },
+ "pivot": {
+  "datei": "downloads/p1/p1-pivot.xlsx",
+  "bytes": 12363,
+  "vorgabe": "Arbeitsmappe1.xlsx",
+  "errors": [],
+  "tabs": [
+   "Tabelle1",
+   "Pivot"
+  ],
+  "grid": {
+   "2,1": "Monat \\ Produkt",
+   "2,2": "A",
+   "2,3": "B",
+   "2,4": "Summe",
+   "3,1": "Jan",
+   "3,2": "10",
+   "3,3": "30",
+   "3,4": "40",
+   "4,1": "Feb",
+   "4,2": "15",
+   "4,3": "5",
+   "4,4": "20",
+   "5,1": "Mär",
+   "5,2": "8",
+   "5,3": "",
+   "5,4": "8",
+   "6,1": "Summe",
+   "6,2": "33",
+   "6,3": "35",
+   "6,4": "68"
+  },
+  "bar": "PIVOT\nQuelle: Blatt „Tabelle1“ · Bereich A1:C6 · Zeilen: Monat · Spalten: Produkt · Werte: Summe von Umsatz\nAktualisieren\nZurück zur Quelle",
+  "errors_open": []
+ },
+ "slides": {
+  "datei": "downloads/p1/p1-folienmaster.pptx",
+  "bytes": 16671,
+  "vorgabe": "Präsentation1.pptx",
+  "errors": [],
+  "master": {
+   "bg-color": "#eef2ff",
+   "title-font": "Georgia",
+   "title-color": "#112233",
+   "body-font": "Verdana",
+   "body-color": "#334455"
+  },
+  "bg": "rgb(238, 242, 255)",
+  "canvas_has_fonts": [
+   true,
+   true
+  ],
+  "timeline": [
+   {
+    "eff": "fade-in",
+    "trig": "click",
+    "dur": "0.5"
+   },
+   {
+    "eff": "fly-left",
+    "trig": "after",
+    "dur": "0.7"
+   }
+  ],
+  "errors_open": []
+ }
+}

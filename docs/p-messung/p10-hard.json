@@ -1,0 +1,41 @@
+{
+ "laeufe": {
+  "writer": {
+   "start_mb": 2.46,
+   "ende_mb": 2.68,
+   "start": 2582804,
+   "ende": 2811044,
+   "wachstum_prozent": 8.84,
+   "dauer_s": 5.81,
+   "errors": [],
+   "gespeichert": 14329,
+   "hat_text": true
+  },
+  "calc": {
+   "start_mb": 2.38,
+   "ende_mb": 2.57,
+   "start": 2496332,
+   "ende": 2693724,
+   "wachstum_prozent": 7.91,
+   "dauer_s": 5.85,
+   "errors": [],
+   "gespeichert": 8890,
+   "a1": "198"
+  },
+  "slides": {
+   "start_mb": 2.37,
+   "ende_mb": 2.56,
+   "start": 2489252,
+   "ende": 2681924,
+   "wachstum_prozent": 7.74,
+   "dauer_s": 5.97,
+   "errors": [],
+   "gespeichert": 17338,
+   "folien": 2
+  }
+ },
+ "checks": {
+  "ok": 3,
+  "fails": 0
+ }
+}

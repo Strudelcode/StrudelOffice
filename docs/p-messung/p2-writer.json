@@ -70,7 +70,7 @@
  },
  "pdf": {
   "datei": "downloads/p2/p2-writer.pdf",
-  "bytes": 23474,
+  "bytes": 17733,
   "seiten_pdf": 2,
   "seiten_vorschau": 2,
   "groessen_pt": [
@@ -96,7 +96,7 @@
     {
      "t": "Erste Fußnote",
      "size": 12.0,
-     "x": 79.5,
+     "x": 80.2,
      "y": 87.4
     },
     {
@@ -108,7 +108,7 @@
     {
      "t": "1",
      "size": 14.7,
-     "x": 517.3,
+     "x": 515.8,
      "y": 734.7
     },
     {
@@ -120,7 +120,7 @@
     {
      "t": "2",
      "size": 14.7,
-     "x": 517.3,
+     "x": 515.8,
      "y": 716.7
     },
     {
@@ -158,13 +158,13 @@
     {
      "t": "Zweite Fußnote",
      "size": 12.0,
-     "x": 79.5,
+     "x": 80.2,
      "y": 87.4
     },
     {
      "t": "2",
      "size": 10.6,
-     "x": 121.5,
+     "x": 132.0,
      "y": 729.4
     },
     {
@@ -202,7 +202,7 @@
  },
  "docx": {
   "datei": "downloads/p2/p2-writer.docx",
-  "bytes": 17473,
+  "bytes": 18022,
   "vorgabe": "Dokument1.docx",
   "errors": []
  },
@@ -422,7 +422,7 @@
   {
    "name": "P2 PDF: Fußnotenmarken (hochgestellte Zahlen) stehen am Text",
    "ok": true,
-   "detail": "[[{'t': '1', 'size': 10.7, 'x': 72.0, 'y': 89.7}, {'t': 'Erste Fußnote', 'size': 12.0, 'x': 79.5, 'y': 87.4}, {'t': 'Kapitel Eins Neu', 'size': 14.7, 'x': 93.0, 'y': 734.7}, {'t': '1', 'size': 14.7, 'x': 517.3, 'y': 734.7}, {'t': 'Kapitel Zwei', 'size': 14.7, 'x': 93.0, 'y': 716.7}, {'t': '2', 'size"
+   "detail": "[[{'t': '1', 'size': 10.7, 'x': 72.0, 'y': 89.7}, {'t': 'Erste Fußnote', 'size': 12.0, 'x': 80.2, 'y': 87.4}, {'t': 'Kapitel Eins Neu', 'size': 14.7, 'x': 93.0, 'y': 734.7}, {'t': '1', 'size': 14.7, 'x': 515.8, 'y': 734.7}, {'t': 'Kapitel Zwei', 'size': 14.7, 'x': 93.0, 'y': 716.7}, {'t': '2', 'size"
   },
   {
    "name": "P2 PDF: Verzeichnis steht auf Seite 1, Eintrag Kapitel Zwei zeigt Seite 2 und Überschrift steht auf Seite 2",
@@ -437,7 +437,7 @@
   {
    "name": "P2 docx: Speichern als .docx ohne JS-/Konsolenfehler",
    "ok": true,
-   "detail": "[17473, []]"
+   "detail": "[18022, []]"
   },
   {
    "name": "P2 Gegenprüfung: word/footnotes.xml mit 2 echten Word-Fußnoten (footnoteRef, Texte)",

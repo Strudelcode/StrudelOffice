@@ -156,8 +156,8 @@ with sync_playwright() as pw:
     pg.click('[data-action="writer:style:h1"]'); pg.wait_for_timeout(260)
     pg.locator("#w-page .w-p").nth(2).click(); pg.wait_for_timeout(100)
     pg.keyboard.press("Home")
-    pg.keyboard.press("Control+Enter")
-    pg.wait_for_timeout(380)
+    pg.click('[data-action="writer:tab:layout"]'); pg.wait_for_timeout(140)
+    pg.click('[data-action="writer:page-break"]'); pg.wait_for_timeout(420)
     check("P2 Fußnoten: Dokument hat 2 Seiten nach Seitenumbruch", pg.locator("#w-page .w-sheet").count() == 2, pg.locator("#w-page .w-sheet").count())
 
     # Fußnote 1 auf Seite 1 (Kapitel Eins), Fußnote 2 auf Seite 2 (Mehr Text.).

@@ -10,6 +10,7 @@ pub mod ooxml;
 pub mod pptx;
 pub mod roundtrip;
 pub mod slides;
+pub mod spell;
 pub mod writer;
 pub mod xlsx;
 

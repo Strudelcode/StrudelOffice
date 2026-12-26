@@ -1,0 +1,712 @@
+{
+ "anzeige": {
+  "1280": {
+   "buttons": 7,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "dialog_fits": true,
+   "dialog_overlap": [],
+   "dialog_visible_controls": 22
+  },
+  "800": {
+   "buttons": 7,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "dialog_fits": true,
+   "dialog_overlap": [],
+   "dialog_visible_controls": 22
+  },
+  "480": {
+   "buttons": 7,
+   "overlap": [],
+   "overflow": false,
+   "calc_fits": true,
+   "dialog_fits": true,
+   "dialog_overlap": [],
+   "dialog_visible_controls": 20
+  }
+ },
+ "errors_main": [],
+ "xlsx": {
+  "datei": "downloads/p6/p6-calc.xlsx",
+  "bytes": 13014,
+  "vorgabe": "Arbeitsmappe1.xlsx",
+  "count": 10,
+  "dataValidations_xml": "<ns0:dataValidations xmlns:ns0=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"10\"><ns0:dataValidation type=\"list\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"1\" errorTitle=\"Falscher Status\" error=\"Bitte Status aus der Liste wählen.\" promptTitle=\"Status wählen\" prompt=\"Bitte einen Status wählen.\" sqref=\"B2:B6\"><ns0:formula1>\"Offen,In Arbeit,Fertig\"</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" sqref=\"B7:B8\"><ns0:formula1>A2:A4</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"1\" showErrorMessage=\"0\" showInputMessage=\"0\" sqref=\"K2:K2\"><ns0:formula1>\"X,Y\"</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"whole\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Zahl 1–10\" error=\"Bitte 1 bis 10.\" operator=\"between\" sqref=\"C2:C6\"><ns0:formula1>1</ns0:formula1><ns0:formula2>10</ns0:formula2></ns0:dataValidation><ns0:dataValidation type=\"decimal\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Dezimal &gt; 2,5\" error=\"Bitte größer als 2,5.\" operator=\"greaterThan\" sqref=\"D2:D5\"><ns0:formula1>2.5</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"textLength\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Textlänge 2–5\" error=\"Bitte 2 bis 5 Zeichen.\" operator=\"between\" sqref=\"E2:E5\"><ns0:formula1>2</ns0:formula1><ns0:formula2>5</ns0:formula2></ns0:dataValidation><ns0:dataValidation type=\"date\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Datum 2025\" error=\"Bitte ein Datum in 2025.\" operator=\"between\" sqref=\"F2:F5\"><ns0:formula1>01.01.2025</ns0:formula1><ns0:formula2>31.12.2025</ns0:formula2></ns0:dataValidation><ns0:dataValidation type=\"custom\" errorStyle=\"stop\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Formel\" error=\"Höchstens 5 Zeichen (Formel).\" sqref=\"G2:G2\"><ns0:formula1>LÄNGE(G2)&lt;=5</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"warning\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Warnung\" error=\"Wert nicht in der Liste. Trotzdem übernehmen?\" sqref=\"H2:H3\"><ns0:formula1>\"Ja,Nein\"</ns0:formula1></ns0:dataValidation><ns0:dataValidation type=\"list\" errorStyle=\"information\" allowBlank=\"1\" showDropDown=\"0\" showErrorMessage=\"1\" showInputMessage=\"0\" errorTitle=\"Hinweis\" error=\"Nur ein Hinweis, Wert wird angenommen.\" sqref=\"I2:I2\"><ns0:formula1>\"A,B\"</ns0:formula1></ns0:dataValidation></ns0:dataValidations>"
+ },
+ "openpyxl": {
+  "B2:B6": {
+   "type": "list",
+   "operator": null,
+   "formula1": "\"Offen,In Arbeit,Fertig\"",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": "Status wählen",
+   "prompt": "Bitte einen Status wählen.",
+   "errorTitle": "Falscher Status",
+   "error": "Bitte Status aus der Liste wählen."
+  },
+  "B7:B8": {
+   "type": "list",
+   "operator": null,
+   "formula1": "A2:A4",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": null,
+   "error": null
+  },
+  "K2": {
+   "type": "list",
+   "operator": null,
+   "formula1": "\"X,Y\"",
+   "formula2": null,
+   "showDropDown": true,
+   "showErrorMessage": false,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": null,
+   "error": null
+  },
+  "C2:C6": {
+   "type": "whole",
+   "operator": "between",
+   "formula1": "1",
+   "formula2": "10",
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Zahl 1–10",
+   "error": "Bitte 1 bis 10."
+  },
+  "D2:D5": {
+   "type": "decimal",
+   "operator": "greaterThan",
+   "formula1": "2.5",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Dezimal > 2,5",
+   "error": "Bitte größer als 2,5."
+  },
+  "E2:E5": {
+   "type": "textLength",
+   "operator": "between",
+   "formula1": "2",
+   "formula2": "5",
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Textlänge 2–5",
+   "error": "Bitte 2 bis 5 Zeichen."
+  },
+  "F2:F5": {
+   "type": "date",
+   "operator": "between",
+   "formula1": "01.01.2025",
+   "formula2": "31.12.2025",
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Datum 2025",
+   "error": "Bitte ein Datum in 2025."
+  },
+  "G2": {
+   "type": "custom",
+   "operator": null,
+   "formula1": "LÄNGE(G2)<=5",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "stop",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Formel",
+   "error": "Höchstens 5 Zeichen (Formel)."
+  },
+  "H2:H3": {
+   "type": "list",
+   "operator": null,
+   "formula1": "\"Ja,Nein\"",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "warning",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Warnung",
+   "error": "Wert nicht in der Liste. Trotzdem übernehmen?"
+  },
+  "I2": {
+   "type": "list",
+   "operator": null,
+   "formula1": "\"A,B\"",
+   "formula2": null,
+   "showDropDown": false,
+   "showErrorMessage": true,
+   "errorStyle": "information",
+   "promptTitle": null,
+   "prompt": null,
+   "errorTitle": "Hinweis",
+   "error": "Nur ein Hinweis, Wert wird angenommen."
+  }
+ },
+ "fremd": {
+  "datei": "downloads/p6/p6-fremd.xlsx",
+  "bytes": 5177,
+  "errors": []
+ },
+ "rundlauf": {
+  "datei": "downloads/p6/p6-calc.xlsx",
+  "errors": []
+ },
+ "results": [
+  {
+   "name": "P6 Dialog: öffnet für markierten Bereich B2:B6, noch keine Regeln",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Dialog: Art Auswahlliste, Pfeil und Fehlerhinweis vorbelegt",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Anlegen: Regel hinzugefügt, Dialog listet sie",
+   "ok": true,
+   "detail": "['Regel hinzugefügt.', 1]"
+  },
+  {
+   "name": "P6 Eingabemeldung: erscheint beim Anklicken von B2",
+   "ok": true,
+   "detail": "Status wählen\nBitte einen Status wählen."
+  },
+  {
+   "name": "P6 Auswahlliste: Zelle B2 zeigt Pfeil",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Auswahlliste: Aufklappen zeigt die drei Werte",
+   "ok": true,
+   "detail": "['Offen', 'In Arbeit', 'Fertig']"
+  },
+  {
+   "name": "P6 Auswahlliste: Auswahl setzt B2 auf „In Arbeit“",
+   "ok": true,
+   "detail": "In Arbeit"
+  },
+  {
+   "name": "P6 Fehlerstil Stopp: ungültiger Wert zeigt Fehlermeldung",
+   "ok": true,
+   "detail": "Falscher Status\n\nNur Offen, In Arbeit oder Fertig.\n\nOK"
+  },
+  {
+   "name": "P6 Fehlerstil Stopp: alter Wert „In Arbeit“ bleibt",
+   "ok": true,
+   "detail": "In Arbeit"
+  },
+  {
+   "name": "P6 Auswahlliste: gültiger getippter Wert „Offen“ wird angenommen",
+   "ok": true,
+   "detail": "Offen"
+  },
+  {
+   "name": "P6 Auswahlliste Bereichsquelle: Werte aus A2:A4 erscheinen",
+   "ok": true,
+   "detail": "['Offen', 'In Arbeit', 'Fertig']"
+  },
+  {
+   "name": "P6 Auswahlliste Bereichsquelle: Auswahl setzt B7 auf „Fertig“",
+   "ok": true,
+   "detail": "Fertig"
+  },
+  {
+   "name": "P6 Häkchen „Pfeil anzeigen“ aus: kein Pfeil an K2",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Häkchen „Fehlerhinweis anzeigen“ aus: ungültiges Z wird ohne Meldung angenommen",
+   "ok": true,
+   "detail": "['Z', '']"
+  },
+  {
+   "name": "P6 Bestehende Regel: Fenster zeigt Bereich, Art, Liste, Meldungen und Häkchen",
+   "ok": true,
+   "detail": "{'range': 'B2:B6', 'kind': 'list', 'list': 'Offen;In Arbeit;Fertig', 'op': 'between', 'val1': '', 'val2': '', 'formula': '', 'prompt_title': 'Status wählen', 'prompt': 'Bitte einen Status wählen.', 'error_title': 'Falscher Status', 'error': 'Nur Offen, In Arbeit oder Fertig.', 'error_style': 'stop',"
+  },
+  {
+   "name": "P6 Ändern: Änderung übernommen",
+   "ok": true,
+   "detail": "Regel geändert."
+  },
+  {
+   "name": "P6 Ändern: neue Fehlermeldung erscheint bei ungültiger Eingabe",
+   "ok": true,
+   "detail": "Falscher Status\n\nBitte Status aus der Liste wählen.\n\nOK"
+  },
+  {
+   "name": "P6 Ändern: B2 bleibt „Offen“",
+   "ok": true,
+   "detail": "Offen"
+  },
+  {
+   "name": "P6 Ganze Zahl: 5 liegt zwischen 1 und 10 und wird angenommen",
+   "ok": true,
+   "detail": "5"
+  },
+  {
+   "name": "P6 Ganze Zahl: 0 wird mit Stopp abgelehnt",
+   "ok": true,
+   "detail": "Zahl 1–10\n\nBitte 1 bis 10.\n\nOK"
+  },
+  {
+   "name": "P6 Ganze Zahl: 5,5 wird als Nicht-Ganzzahl abgelehnt, alter Wert 5 bleibt",
+   "ok": true,
+   "detail": "['Zahl 1–10\\n\\nBitte 1 bis 10.\\n\\nOK', '5']"
+  },
+  {
+   "name": "P6 Ganze Zahl: Wert bleibt 5",
+   "ok": true,
+   "detail": "5"
+  },
+  {
+   "name": "P6 Dezimalzahl: 2,6 ist größer als 2,5",
+   "ok": true,
+   "detail": "2,6"
+  },
+  {
+   "name": "P6 Dezimalzahl: 2,5 wird abgelehnt, alter Wert bleibt",
+   "ok": true,
+   "detail": "['Dezimal > 2,5\\n\\nBitte größer als 2,5.\\n\\nOK', '2,6']"
+  },
+  {
+   "name": "P6 Textlänge: „abc“ (3 Zeichen) wird angenommen",
+   "ok": true,
+   "detail": "abc"
+  },
+  {
+   "name": "P6 Textlänge: „a“ und „abcdef“ werden abgelehnt, „abc“ bleibt",
+   "ok": true,
+   "detail": "['Textlänge 2–5\\n\\nBitte 2 bis 5 Zeichen.\\n\\nOK', 'Textlänge 2–5\\n\\nBitte 2 bis 5 Zeichen.\\n\\nOK', 'abc']"
+  },
+  {
+   "name": "P6 Datum: 15.06.2025 liegt in 2025 und wird angenommen",
+   "ok": true,
+   "detail": "15.06.2025"
+  },
+  {
+   "name": "P6 Datum: 01.01.2026 wird abgelehnt, alter Wert bleibt",
+   "ok": true,
+   "detail": "['Datum 2025\\n\\nBitte ein Datum in 2025.\\n\\nOK', '15.06.2025']"
+  },
+  {
+   "name": "P6 Eigene Formel: „abc“ erfüllt LÄNGE(G2)<=5",
+   "ok": true,
+   "detail": "abc"
+  },
+  {
+   "name": "P6 Eigene Formel: „abcdef“ wird abgelehnt, „abc“ bleibt",
+   "ok": true,
+   "detail": "['Formel\\n\\nHöchstens 5 Zeichen (Formel).\\n\\nOK', 'abc']"
+  },
+  {
+   "name": "P6 Warnung: gültiges „Nein“ wird ohne Rückfrage angenommen",
+   "ok": true,
+   "detail": "Nein"
+  },
+  {
+   "name": "P6 Fehlerstil Warnung: fragt mit Ja/Abbrechen nach",
+   "ok": true,
+   "detail": "['Warnung\\n\\nWert nicht in der Liste. Trotzdem übernehmen?\\n\\nAbbrechen\\nJa', True, True]"
+  },
+  {
+   "name": "P6 Warnung: Abbrechen lässt alten Wert „Nein“ stehen",
+   "ok": true,
+   "detail": "Nein"
+  },
+  {
+   "name": "P6 Warnung: Ja übernimmt „Vielleicht“",
+   "ok": true,
+   "detail": "Vielleicht"
+  },
+  {
+   "name": "P6 Markierung: verletzte gewählte Zelle H2 ist markiert",
+   "ok": true,
+   "detail": "calc-cell dv-invalid"
+  },
+  {
+   "name": "P6 Fehlerstil Information: zeigt nur Hinweis",
+   "ok": true,
+   "detail": "Hinweis\n\nNur ein Hinweis, Wert wird angenommen.\n\nOK"
+  },
+  {
+   "name": "P6 Information: „X“ wird angenommen und als verletzt markiert",
+   "ok": true,
+   "detail": "['X', 'calc-cell dv-invalid']"
+  },
+  {
+   "name": "P6 Bereich ändern: neuer Bereich C2:C6, C6 nimmt 7 an",
+   "ok": true,
+   "detail": "7"
+  },
+  {
+   "name": "P6 Bereich ändern: C6 lehnt 99 mit Regel ab, 7 bleibt",
+   "ok": true,
+   "detail": "['Zahl 1–10\\n\\nBitte 1 bis 10.\\n\\nOK', '7']"
+  },
+  {
+   "name": "P6 Bereich ändern: gespeicherter Bereich C2:C6 wird angezeigt",
+   "ok": true,
+   "detail": "C2:C6"
+  },
+  {
+   "name": "P6 Temporäre Regel J2: Pfeil vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Löschen: Regel J2 entfernt",
+   "ok": true,
+   "detail": "['Regel gelöscht.', 10]"
+  },
+  {
+   "name": "P6 Löschen: kein Pfeil mehr an J2",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Rückgängig: gelöschte Regel J2 ist wieder da (Pfeil)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Rückgängig: Anlegen rückgängig, J2 ohne Pfeil",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Rückgängig: andere Regeln bleiben (B2 Pfeil)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Einfügen: 50 und -3 landen in C3/C4 (Regel bleibt)",
+   "ok": true,
+   "detail": "['50', '-3', '2 Zelle(n) eingefügt.']"
+  },
+  {
+   "name": "P6 Füllen: 50 wird von C3 nach C5 gefüllt",
+   "ok": true,
+   "detail": "['50', True, True]"
+  },
+  {
+   "name": "P6 Löschen: C3:C5 geleert",
+   "ok": true,
+   "detail": "['', '', '']"
+  },
+  {
+   "name": "P6 Rückgängig: Löschen rückgängig, 50/50/50 wieder da",
+   "ok": true,
+   "detail": "['50', '50', '50']"
+  },
+  {
+   "name": "P6 Rückgängig: Füllen rückgängig, C5 leer, C3/C4 bleiben",
+   "ok": true,
+   "detail": "['50', '-3', '']"
+  },
+  {
+   "name": "P6 Regel bleibt nach Einfügen/Füllen/Löschen/Undo: C5 nimmt 6 an",
+   "ok": true,
+   "detail": "6"
+  },
+  {
+   "name": "P6 Regel bleibt: C5 lehnt 88 ab",
+   "ok": true,
+   "detail": "['Zahl 1–10\\n\\nBitte 1 bis 10.\\n\\nOK', '6']"
+  },
+  {
+   "name": "P6 Regeln prüfen: meldet verletzte Zellen",
+   "ok": true,
+   "detail": "4 Zelle(n) verstoßen gegen eine Regel und sind rot markiert."
+  },
+  {
+   "name": "P6 Regeln prüfen: markiert C3, C4, H2, I2, aber NICHT K2 (Fehlerhinweis aus)",
+   "ok": true,
+   "detail": "['2:8', '2:9', '3:3', '4:3']"
+  },
+  {
+   "name": "P6 Regeln prüfen: gültige Zellen B2, C2, C6, F2 nicht markiert",
+   "ok": true,
+   "detail": "['2:8', '2:9', '3:3', '4:3']"
+  },
+  {
+   "name": "P6 Markierung: verletzte gewählte Zelle C3 bleibt markiert",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Eingabemeldung: bei Zelle ohne Meldung ausgeblendet",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Druck: Vorschau zeigt Werte, aber keine Prüfmarkierungen",
+   "ok": true,
+   "detail": "[0, 'Arbeitsmappe1 – Druckvorschau\\nAlle Blätter mit Daten · Spalten- und Zeilenüberschriften, Zahlenforma']"
+  },
+  {
+   "name": "P6 Anzeige 1280px: keine Überlappung, kein Überlauf, Blatt und Dialog passen",
+   "ok": true,
+   "detail": "{'buttons': 7, 'overlap': [], 'overflow': False, 'calc_fits': True, 'dialog_fits': True, 'dialog_overlap': [], 'dialog_visible_controls': 22}"
+  },
+  {
+   "name": "P6 Anzeige 800px: keine Überlappung, kein Überlauf, Blatt und Dialog passen",
+   "ok": true,
+   "detail": "{'buttons': 7, 'overlap': [], 'overflow': False, 'calc_fits': True, 'dialog_fits': True, 'dialog_overlap': [], 'dialog_visible_controls': 22}"
+  },
+  {
+   "name": "P6 Anzeige 480px: keine Überlappung, kein Überlauf, Blatt und Dialog passen",
+   "ok": true,
+   "detail": "{'buttons': 7, 'overlap': [], 'overflow': False, 'calc_fits': True, 'dialog_fits': True, 'dialog_overlap': [], 'dialog_visible_controls': 20}"
+  },
+  {
+   "name": "P6 keine JS-/Konsolenfehler (Hauptlauf)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P6 XML: genau 10 dataValidation-Einträge je Blatt",
+   "ok": true,
+   "detail": "10"
+  },
+  {
+   "name": "P6 XML: Typ list vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Typ whole vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Typ decimal vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Typ textLength vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Typ date vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Typ custom vorhanden",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Operatoren between/greaterThan und Formel1/Formel2",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: Listenformel und Bereichsformel",
+   "ok": true,
+   "detail": "['\"Offen,In Arbeit,Fertig\"', 'A2:A4', '\"X,Y\"', '1', '2.5', '2', '01.01.2025', 'LÄNGE(G2)<=5', '\"Ja,Nein\"', '\"A,B\"']"
+  },
+  {
+   "name": "P6 XML: showDropDown 0 (Pfeil an) und 1 (Pfeil aus)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: showErrorMessage 0 für K2",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: errorStyle stop/warning/information",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: promptTitle/prompt und errorTitle/error",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 XML: sqref für alle Bereiche",
+   "ok": true,
+   "detail": "['B2:B6', 'B7:B8', 'K2:K2', 'C2:C6', 'D2:D5', 'E2:E5', 'F2:F5', 'G2:G2', 'H2:H3', 'I2:I2']"
+  },
+  {
+   "name": "P6 openpyxl: Liste B2:B6 mit Formel, Meldungen, Stil Stopp",
+   "ok": true,
+   "detail": "{'type': 'list', 'operator': None, 'formula1': '\"Offen,In Arbeit,Fertig\"', 'formula2': None, 'showDropDown': False, 'showErrorMessage': True, 'errorStyle': 'stop', 'promptTitle': 'Status wählen', 'prompt': 'Bitte einen Status wählen.', 'errorTitle': 'Falscher Status', 'error': 'Bitte Status aus der "
+  },
+  {
+   "name": "P6 openpyxl: Ganze Zahl C2:C6 zwischen 1 und 10",
+   "ok": true,
+   "detail": "{'type': 'whole', 'operator': 'between', 'formula1': '1', 'formula2': '10', 'showDropDown': False, 'showErrorMessage': True, 'errorStyle': 'stop', 'promptTitle': None, 'prompt': None, 'errorTitle': 'Zahl 1–10', 'error': 'Bitte 1 bis 10.'}"
+  },
+  {
+   "name": "P6 openpyxl: Dezimal, Textlänge, Datum, Eigene Formel",
+   "ok": true,
+   "detail": "[{'type': 'decimal', 'operator': 'greaterThan', 'formula1': '2.5', 'formula2': None, 'showDropDown': False, 'showErrorMessage': True, 'errorStyle': 'stop', 'promptTitle': None, 'prompt': None, 'errorTitle': 'Dezimal > 2,5', 'error': 'Bitte größer als 2,5.'}, {'type': 'textLength', 'operator': 'betwe"
+  },
+  {
+   "name": "P6 openpyxl: Stile Warnung und Information",
+   "ok": true,
+   "detail": "[{'type': 'list', 'operator': None, 'formula1': '\"Ja,Nein\"', 'formula2': None, 'showDropDown': False, 'showErrorMessage': True, 'errorStyle': 'warning', 'promptTitle': None, 'prompt': None, 'errorTitle': 'Warnung', 'error': 'Wert nicht in der Liste. Trotzdem übernehmen?'}, {'type': 'list', 'operator"
+  },
+  {
+   "name": "P6 openpyxl: Pfeil aus (showDropDown True) und Fehlerhinweis aus an K2",
+   "ok": true,
+   "detail": "{'type': 'list', 'operator': None, 'formula1': '\"X,Y\"', 'formula2': None, 'showDropDown': True, 'showErrorMessage': False, 'errorStyle': 'stop', 'promptTitle': None, 'prompt': None, 'errorTitle': None, 'error': None}"
+  },
+  {
+   "name": "P6 openpyxl: Bereichsquelle B7:B8",
+   "ok": true,
+   "detail": "{'type': 'list', 'operator': None, 'formula1': 'A2:A4', 'formula2': None, 'showDropDown': False, 'showErrorMessage': True, 'errorStyle': 'stop', 'promptTitle': None, 'prompt': None, 'errorTitle': None, 'error': None}"
+  },
+  {
+   "name": "P6 Fremdimport: Regel C2:C10 wird mit Art, Liste, Meldungen und Stil angezeigt",
+   "ok": true,
+   "detail": "[{'range': 'C2:C10', 'kind': 'list', 'list': 'Rot;Gelb;Grün', 'op': 'between', 'val1': '', 'val2': '', 'formula': '', 'prompt_title': 'Farbe', 'prompt': 'Bitte Farbe wählen.', 'error_title': 'Falsche Farbe', 'error': 'Nur Rot, Gelb oder Grün.', 'error_style': 'stop', 'arrow': True, 'show_error': Tru"
+  },
+  {
+   "name": "P6 Fremdimport: drei Regeln auf dem Blatt",
+   "ok": true,
+   "detail": "['Auswahlliste · C2:C10 · Rot;Gelb;Grün · Stopp\\nBearbeiten\\nLöschen', 'Ganze Zahl · D2:D5 · zwischen 1 bis 100 · Warnung\\nBearbeiten\\nLöschen', 'Eigene Formel · E2:E5 · =LEN(E2)<=4 · Information\\nBearbeiten\\nLöschen']"
+  },
+  {
+   "name": "P6 Fremdimport: Eingabemeldung und Pfeil an C2",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Fremdimport: Auswahlliste zeigt Rot/Gelb/Grün",
+   "ok": true,
+   "detail": "['Rot', 'Gelb', 'Grün']"
+  },
+  {
+   "name": "P6 Fremdimport: Auswahl setzt C2 auf „Gelb“",
+   "ok": true,
+   "detail": "Gelb"
+  },
+  {
+   "name": "P6 Fremdimport: Ganze Zahl D2:D5 zwischen 1 und 100, Stil Warnung",
+   "ok": true,
+   "detail": "{'range': 'D2:D5', 'kind': 'whole', 'list': '', 'op': 'between', 'val1': '1', 'val2': '100', 'formula': '', 'prompt_title': '', 'prompt': '', 'error_title': 'Zahl 1 bis 100', 'error': 'Bitte eine ganze Zahl von 1 bis 100.', 'error_style': 'warning', 'arrow': True, 'show_error': True}"
+  },
+  {
+   "name": "P6 Fremdimport: Warnung bei 200 aus Fremdregel",
+   "ok": true,
+   "detail": "Zahl 1 bis 100\n\nBitte eine ganze Zahl von 1 bis 100.\n\nAbbrechen\nJa"
+  },
+  {
+   "name": "P6 Fremdimport: Ja übernimmt 200",
+   "ok": true,
+   "detail": "200"
+  },
+  {
+   "name": "P6 Fremdimport: Eigene Formel E2:E5 LEN(E2)<=4, Stil Information",
+   "ok": true,
+   "detail": "{'range': 'E2:E5', 'kind': 'custom', 'list': '', 'op': 'between', 'val1': '', 'val2': '', 'formula': 'LEN(E2)<=4', 'prompt_title': '', 'prompt': '', 'error_title': 'Höchstens 4', 'error': 'Bitte höchstens 4 Zeichen.', 'error_style': 'information', 'arrow': True, 'show_error': True}"
+  },
+  {
+   "name": "P6 Fremdimport: Information zeigt Hinweis bei zu langem Text",
+   "ok": true,
+   "detail": "Höchstens 4\n\nBitte höchstens 4 Zeichen.\n\nOK"
+  },
+  {
+   "name": "P6 Fremdimport: Information nimmt „abcdef“ an",
+   "ok": true,
+   "detail": "abcdef"
+  },
+  {
+   "name": "P6 Fremdimport: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "P6 Rundlauf: B2 nach dem Öffnen „Offen“",
+   "ok": true,
+   "detail": "Offen"
+  },
+  {
+   "name": "P6 Rundlauf: Eingabemeldung und Pfeil an B2 wieder da",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "P6 Rundlauf: Regel B2:B6 vollständig (Liste, Meldungen, Stil) und 10 Regeln",
+   "ok": true,
+   "detail": "[{'range': 'B2:B6', 'kind': 'list', 'list': 'Offen;In Arbeit;Fertig', 'op': 'between', 'val1': '', 'val2': '', 'formula': '', 'prompt_title': 'Status wählen', 'prompt': 'Bitte einen Status wählen.', 'error_title': 'Falscher Status', 'error': 'Bitte Status aus der Liste wählen.', 'error_style': 'stop"
+  },
+  {
+   "name": "P6 Rundlauf: Auswahlliste öffnet mit den drei Werten",
+   "ok": true,
+   "detail": "['Offen', 'In Arbeit', 'Fertig']"
+  },
+  {
+   "name": "P6 Rundlauf: Auswahl setzt B2 auf „Fertig“",
+   "ok": true,
+   "detail": "Fertig"
+  },
+  {
+   "name": "P6 Rundlauf: Stopp lehnt „Gesperrt“ mit gespeicherter Meldung ab",
+   "ok": true,
+   "detail": "['Falscher Status\\n\\nBitte Status aus der Liste wählen.\\n\\nOK', 'Fertig']"
+  },
+  {
+   "name": "P6 Rundlauf: ganze Zahl C2 lehnt 99 ab",
+   "ok": true,
+   "detail": "['Zahl 1–10\\n\\nBitte 1 bis 10.\\n\\nOK', '5']"
+  },
+  {
+   "name": "P6 Rundlauf: Warnung H2 fragt nach, Ja übernimmt",
+   "ok": true,
+   "detail": "Warnung\n\nWert nicht in der Liste. Trotzdem übernehmen?\n\nAbbrechen\nJa"
+  },
+  {
+   "name": "P6 Rundlauf: H2 übernimmt „Eventuell“",
+   "ok": true,
+   "detail": "Eventuell"
+  },
+  {
+   "name": "P6 Rundlauf: K2 ohne Pfeil und ohne Fehlerhinweis (Z wird angenommen)",
+   "ok": true,
+   "detail": "[0, 'Z', '']"
+  },
+  {
+   "name": "P6 Rundlauf: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}
