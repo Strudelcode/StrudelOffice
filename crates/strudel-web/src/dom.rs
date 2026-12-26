@@ -96,14 +96,22 @@ pub fn set_input_value(id: &str, value: &str) {
 
 pub fn set_text(id: &str, text: &str) {
     if let Some(el) = el_by_id::<HtmlElement>(id) {
-        el.set_text_content(Some(text));
+        el.set_text_content(Some(&crate::i18n::tr(text)));
     }
 }
 
 pub fn set_html(id: &str, html: &str) {
     if let Some(el) = el_by_id::<HtmlElement>(id) {
         el.set_inner_html(html);
+        crate::i18n::localize_element(&el);
     }
+}
+
+/// Replace the whole app view and localize the rendered UI.
+pub fn set_root_html(html: &str) {
+    let root = root();
+    root.set_inner_html(html);
+    crate::i18n::localize_element(&root);
 }
 
 pub fn add_class(id: &str, class: &str) {
@@ -193,6 +201,7 @@ pub fn now_ms() -> f64 {
 
 /// Show a short message at the bottom of the screen.
 pub fn toast(msg: &str) {
+    let msg = &crate::i18n::tr(msg);
     let d = doc();
     let el = match d.get_element_by_id("toast") {
         Some(el) => el.dyn_into::<HtmlElement>().ok(),

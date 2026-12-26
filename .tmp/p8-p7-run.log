@@ -1,0 +1,70 @@
+/workspace/homes/414930c9ff5ca99841ee0a9c/.local/lib/python3.12/site-packages/openpyxl/worksheet/_reader.py:329: UserWarning: Unknown extension is not supported and will be removed
+  warn(msg)
+PASS P7 Ausgangslage: Formeln liefern 20/30/60/60/60/60
+PASS P7 Ausgangslage: Datenbalken an C2:C4
+PASS P7 Ausgangslage: Regeln Datenbalken C2:C4 und Formel D2:D4 (=B2>15) gespeichert
+PASS P7 P6-Kleinigkeit: J2 mit Fehlerhinweis aus nimmt „Z“ ohne Meldung an
+PASS P7 P6-Kleinigkeit: K2 Information zeigt Hinweis
+PASS P7 P6-Kleinigkeit: K2 nimmt ungültiges „Q“ an
+PASS P7 P6-Kleinigkeit: Regeln prüfen meldet verletzte Zelle
+PASS P7 P6-Kleinigkeit: K2 (Information, Fehlerhinweis an) markiert, J2 (Fehlerhinweis aus) NICHT markiert
+PASS P7 Pivot angelegt: Blätter Tabelle1/Pivot, Quelle Tabelle1!A1:F5
+PASS P7 Start-Register: vier Knöpfe Zeilen/Spalten einfügen/löschen vorhanden
+PASS P7 Einfügen über Knopf: Toast „1 Zeile eingefügt.“
+PASS P7 Einfügen: neue Zeile 2 leer, alte Daten ab Zeile 3
+PASS P7 Einfügen: Formeln wandern mit (C3=20, C4=30, C5=60, B6=60, C6=60, D6=60)
+PASS P7 Einfügen: Formeltexte angepasst (C3=B3*2, C4=SUMME(B3:B4), B6=SUMME(B3:B5), C6=B3+B4+B5, D6=B6*1, D3=B3*3)
+PASS P7 Einfügen: Datenbalken wandern an C3:C5, C2 leer
+PASS P7 Einfügen: bedingte Formatierung Bereich/Formel mitgeführt (Datenbalken C3:C5, Formel D3:D5 =B3>15)
+PASS P7 Einfügen: Datenüberprüfung A3:A5 mit Bereichsquelle F3:F5
+PASS P7 Einfügen: Pivot-Quelle auf A1:F6 erweitert
+PASS P7 Einfügen: Datenüberprüfungs-Dialog zeigt A3:A5 und Quelle F3:F5
+PASS P7 Einfügen: Auswahlliste an A3 zeigt verschobene Quelle (Apfel/Birne/Kirsche)
+PASS P7 Einfügen: Regel A3:A5 lehnt „Quitte“ weiterhin ab
+PASS P7 xlsx: nur Zellen verschoben (Formeln C3=B3*2, C4=SUMME(B3:B4), B6=SUMME(B3:B5), D3=B3*3)
+PASS P7 XML: dataValidation-Bereiche verschoben (A3:A5, J3, K3)
+PASS P7 XML: Listenquelle F3:F5 nach Verschieben
+PASS P7 openpyxl: Formeln im verschobenen Blatt
+PASS P7 openpyxl: dataValidation A3:A5 mit Quelle F3:F5 und J3 ohne Fehlerhinweis
+PASS P7 Kontextmenü Kopfleiste: Spalten einfügen/löschen vorhanden
+PASS P7 Löschen über Kontextmenü: Toast Spalte gelöscht
+PASS P7 Spalte B gelöscht: Formeln zeigen #BEZUG!
+PASS P7 Spalte B gelöscht: übrige Zellen bleiben (A3=Apfel, A4=Birne, D3/E3 leer, E3? F->E)
+PASS P7 Spalte B gelöscht: Formeltext B3 = #BEZUG!*2
+PASS P7 Spalte gelöscht: Datenbalken-Regel auf B3:B5, Formelregel auf C3:C5 mit #BEZUG!>15
+PASS P7 Spalte gelöscht: Datenüberprüfung A3:A5 Quelle E3:E5, Pivot-Quelle A1:E6
+PASS P7 Undo: Spalte ist zurück, C3=20, B6=60, D3=30, Formel C3 =B3*2
+PASS P7 Undo: Datenbalken C3:C5, bedingte Formatierung/Formel, Datenüberprüfung, Pivot wiederhergestellt
+PASS P7 Redo: Spalte wieder gelöscht, B3=#BEZUG!
+PASS P7 Undo nach Redo: Spalte wieder da, C3=20
+PASS P7 nach Struktur: Kopieren/Einfügen funktioniert (A3 -> A8)
+PASS P7 nach Struktur: Ausschneiden/Einfügen verschiebt A8 -> A9
+PASS P7 nach Struktur: Füllen A11 -> A12/A13
+PASS P7 nach Struktur: Autofilter aktiv, Kopfknöpfe und Werte der Spalte A vorhanden
+PASS P7 Autofilter: nur Apfel-Zeile bleibt sichtbar (Zeile 3), Birne/Kirsche/Gesamt ausgeblendet
+PASS P7 Autofilter bleibt nach Einfügen aktiv und filtert die verschobene Apfel-Zeile (Zeile 4)
+PASS P7 Autofilter entfernt und Einfügen zurückgenommen: Zeile 3 Apfel und Zeile 4 Birne wieder sichtbar
+PASS P7 nach Struktur: Text in Spalten teilt H20 an Komma in H20/I20
+PASS P7 Kontextmenü Kopfleiste: Zeilen einfügen/löschen vorhanden
+PASS P7 Kontextmenü Zeile einfügen: neue Zeile 3 leer, Apfel nach Zeile 4, C4=20 (=B4*2)
+PASS P7 Undo nach Kontextmenü-Zeile: Apfel wieder in Zeile 3
+PASS P7 Kontextmenü Zeile löschen: Apfel-Zeile weg, Birne rutscht in Zeile 3
+PASS P7 Undo nach Zeile löschen: Apfel wieder in Zeile 3
+PASS P7 Knopf Zeilen löschen: Apfel-Zeile entfernt, Birne in Zeile 3
+PASS P7 Undo nach Knopf Zeilen löschen: Apfel wieder da
+PASS P7 Mehrfachauswahl Zeilen: 3 markierte Zeilen -> 3 Zeilen eingefügt, Apfel in Zeile 6, C6=20
+PASS P7 Undo nach 3 Zeilen: Apfel wieder in Zeile 3
+PASS P7 Mehrfachauswahl Spalten: 2 markierte Spalten -> 2 Spalten eingefügt, alter Wert 10 in D3, Formel D3? =D3*2 in E3=20
+PASS P7 Knopf Spalten löschen: Spalte B weg, B3=#BEZUG!
+PASS P7 Undo nach Knopf Spalten löschen: Spalte B zurück, C3=20
+PASS P7 Anzeige 480px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)
+PASS P7 Anzeige 800px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)
+PASS P7 Anzeige 1280px: kein Überlauf, keine Überlappung, Blatt passt, vier Struktur-Knöpfe erreichbar (direkt oder unter Mehr)
+PASS P7 keine JS-/Konsolenfehler (Hauptlauf)
+PASS P7 Rundlauf: Datei geöffnet, Blätter Tabelle1/Pivot
+PASS P7 Rundlauf: Werte/Formeln nach dem Öffnen (C3=20, C4=30, B6=60, C6=60, D6=60)
+PASS P7 Rundlauf: Formeltexte C3=B3*2, B6=SUMME(B3:B5), D3=B3*3
+PASS P7 Rundlauf: dataValidation A3:A5 mit Quelle F3:F5 wieder da
+PASS P7 Rundlauf: Auswahlliste der verschobenen Quelle funktioniert
+PASS P7 Rundlauf: keine JS-/Konsolenfehler
+== P7: 67 ok, 0 fails

@@ -1,0 +1,39 @@
+PASS P4 Standard-Autor für Änderungen ist StrudelOffice
+PASS P4 Schalter „Änderungen verfolgen“ zeigt sichtbaren An-Zustand
+PASS P4 Tippen: „Hallo Welt“ als ein Einfüge-Block mit Autor Anna Prüfer
+PASS P4 Einfügung unterstrichen und mit Autor im Rand/Attribut
+PASS P4 Einfügen mitten im Satz („schöne “) landet an der richtigen Stelle
+PASS P4 Löschen von eingefügtem Text entfernt die Einfügung (keine Löschmarke)
+PASS P4 Ganzer Satz am Ende wird als Einfügung erfasst
+PASS P4 „Alle übernehmen“: Endtext bleibt, keine Markierungen mehr
+PASS P4 Zweiter Durchgang: nach „Alle übernehmen“ wird erneut getippt und erfasst
+PASS P4 „Alle ablehnen“: eingefügter Text verschwindet, Endtext wie vorher
+PASS P4 Rückgängig/Wiederholen für „Alle ablehnen“
+PASS P4 Zwei Absätze angelegt
+PASS P4 Einfügen an Absatzgrenzen (Ende Absatz 1, Anfang Absatz 2) erfasst
+PASS P4 Ausschneiden/Einfügen erfasst Textänderungen ohne Verlust
+PASS P4 Ersetzen: Löschung „Zwei“ + Einfügung „ZweiPlus“ mit Autor und Datum
+PASS P4 Anzeige: Einfügung unterstrichen, Löschung durchgestrichen
+PASS P4 Anzeigearten: Alle = beide, Ohne Markierungen = Endtext, Original = Stand vor den Änderungen
+PASS P4 „Nächste Änderung“ und „Vorherige Änderung“ springen zu den Markierungen
+PASS P4 „Übernehmen“ einzeln: Löschung „Zwei“ weg, Einfügung bleibt; Undo stellt beides her
+PASS P4 „Ablehnen“ einzeln (Löschung, dann Einfügung) ergibt „Eins Zwei Drei“; Undo stellt Markierungen her
+PASS P4 Druck/PDF: Endstand „Eins ZweiPlus Drei“ ohne Markierungen
+PASS P4 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P4 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P4 Anzeige 480px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P4 .docx speichern ohne JS-/Konsolenfehler
+PASS P4 docx: echte w:ins und w:del mit w:delText, Autor und Datum
+PASS P4 docx: Markierungen stehen an der richtigen Stelle (del „Zwei“ vor ins „ZweiPlus“)
+PASS P4 docx: python-docx öffnet die Datei gültig (Absatz vorhanden, document.xml-Teil)
+PASS P4 Fremddatei mit python-docx erzeugt (w:ins, w:del, w:delText)
+PASS P4 Fremdimport: w:ins/w:del gelesen, richtig angezeigt (Autor Erika Fremd, „neu “ unterstrichen, „alt “ durchgestrichen)
+PASS P4 Fremdimport: Anzeigearten stimmen (Endtext / Original)
+PASS P4 Fremdimport: Ablehnen ergibt Originaltext, Übernehmen ergibt Endtext (Undo dazwischen)
+PASS P4 Fremdimport: keine JS-/Konsolenfehler
+PASS P4 Rundlauf: frisches Profil zeigt Markierungen und Autoren
+PASS P4 Rundlauf: nach „Alle übernehmen“ Endtext ohne Markierungen
+PASS P4 Rundlauf: keine JS-/Konsolenfehler
+PASS P4 Rundlauf: erneut gespeicherte Datei in frischem Profil hat den Endtext
+PASS P4 Rundlauf: keine JS-/Konsolenfehler (Endtext)
+== P4 Writer: 38 ok, 0 fails

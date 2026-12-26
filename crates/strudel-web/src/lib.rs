@@ -4,6 +4,7 @@
 mod calc_ui;
 mod dom;
 mod icons;
+mod i18n;
 mod print_ui;
 mod slides_ui;
 mod writer_ui;

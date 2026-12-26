@@ -1,0 +1,37 @@
+PASS P3 Standard-Autor ist StrudelOffice
+PASS P3 Kommentar 1 auf markiertem Text angelegt (Nummer 1, Autor StrudelOffice, Text, Kästchen)
+PASS P3 Kommentar 1 im Modell an der richtigen Stelle (Lauf 'Erster Satz' mit comments=[1])
+PASS P3 Kommentar 2 als Punkt-Anker an der Cursorstelle (Nummer 2, Autor Anna Prüfer)
+PASS P3 Autor änderbar (Einstellung im Register Überprüfen)
+PASS P3 Antwort auf Kommentar 1 (Autor Bert, Text, genau eine Ebene)
+PASS P3 Erledigt markiert Kommentar 1, bleibt sichtbar
+PASS P3 Rückgängig/Wiederholen für Erledigt-Markieren
+PASS P3 Kommentar löschen entfernt Kommentar 2, Nummern bleiben fortlaufend
+PASS P3 Rückgängig/Wiederholen für Löschen stellt Kommentar 2 samt Nummer wieder her
+PASS P3 Rückgängig/Wiederholen für Anlegen
+PASS P3 Anzeige 1280px: keine Überlappung der Kommentarkästchen
+PASS P3 Anzeige 1280px: Kästchen am rechten Rand, Verbindungslinien vorhanden
+PASS P3 Anzeige 800px: keine Überlappung der Kommentarkästchen
+PASS P3 Anzeige 800px: schmales Fenster – Liste unter der Seite
+PASS P3 Anzeige 480px: keine Überlappung der Kommentarkästchen
+PASS P3 Anzeige 480px: schmales Fenster – Liste unter der Seite
+PASS P3 Schalter „Kommentare anzeigen“ blendet Kästchen und Linien aus/ein
+PASS P3 Schalter „Markup anzeigen“ schaltet die farbige Markierung im Text
+PASS P3 Klick auf Kästchen hebt es hervor, Klick auf die Stelle hebt das Kästchen hervor
+PASS P3 Klick auf „Zur Stelle“ springt zur markierten Stelle und hebt das Kästchen hervor
+PASS P3 Druck/PDF: keine Kommentarkästchen, keine Markierungen, keine Kommentartexte/Autoren
+PASS P3 docx: Speichern als .docx ohne JS-/Konsolenfehler
+PASS P3 docx: echtes word/comments.xml mit 3 Kommentaren (2 Wurzeln + Antwort), Autoren, Datum, Texten
+PASS P3 docx: commentRangeStart/End/commentReference im Dokument (Bereich + Punkt-Anker, Antwort am selben Anker)
+PASS P3 docx: commentsExtended.xml mit Elternverweis für Antwort und Erledigt-Zustand (1 erledigt, übrige offen)
+PASS P3 docx: Word-kompatible Styles/Beziehungen/ContentTypes
+PASS P3 docx: python-docx öffnet die Datei und liest 3 Kommentare mit Autor/Text
+PASS P3 Fremddatei: mit python-docx erzeugt und enthält word/comments.xml
+PASS P3 Fremdimport: beide Kommentare gelesen, nummeriert, mit Autor und Text angezeigt
+PASS P3 Fremdimport: Kommentare sitzen an der richtigen Stelle (Absatz 1 und 2, nicht vertauscht)
+PASS P3 Fremdimport: keine JS-/Konsolenfehler
+PASS P3 Rundlauf: frische Sitzung zeigt beide Kommentare samt Antwort und Nummern
+PASS P3 Rundlauf: Erledigt-Zustand erhalten (Kommentar 1 erledigt, Kommentar 2 offen)
+PASS P3 Rundlauf: Modell mit 3 Kommentaren, Antwort mit Elternverweis, Anker an richtiger Stelle
+PASS P3 Rundlauf: keine JS-/Konsolenfehler
+== P3 Writer: 36 ok, 0 fails

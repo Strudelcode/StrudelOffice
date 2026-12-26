@@ -1,0 +1,1 @@
+{"rustc":18191788662026315183,"features":"","declared_features":"","target":0,"profile":0,"path":0,"deps":[[5508051976647095748,"build_script_build",false,2091568899384358762]],"local":[{"RerunIfChanged":{"output":"release/build/wasm-bindgen-shared/de2cbafb9996994d/run/stdout","paths":["src/lib.rs","src/tys.rs"]}}],"rustflags":[],"config":0,"compile_kind":0}

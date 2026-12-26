@@ -1,0 +1,488 @@
+{
+ "fussnoten": {
+  "refs": [
+   "1",
+   "2"
+  ],
+  "texte": [
+   "Erste Fußnote",
+   "Zweite Fußnote"
+  ],
+  "pro_seite": [
+   [
+    "1Erste Fußnote"
+   ],
+   [
+    "2Zweite Fußnote"
+   ]
+  ],
+  "modell_footnotes": [
+   {
+    "id": 1,
+    "text": "Erste Fußnote"
+   },
+   {
+    "id": 2,
+    "text": "Zweite Fußnote"
+   }
+  ]
+ },
+ "toc": {
+  "vor_update": [
+   {
+    "text": "Kapitel Eins",
+    "page": "1",
+    "target": "3",
+    "level": "1",
+    "dots": true,
+    "link": true
+   },
+   {
+    "text": "Kapitel Zwei",
+    "page": "2",
+    "target": "5",
+    "level": "1",
+    "dots": true,
+    "link": true
+   }
+  ],
+  "hint": "2 Überschrift(en), 2 Fußnote(n). Das Verzeichnis nutzt die Formatvorlagen „Titel“ und „Überschrift 1“ bis „Überschrift 3“.",
+  "nach_update": [
+   {
+    "text": "Kapitel Eins Neu",
+    "page": "1",
+    "target": "3",
+    "level": "1",
+    "dots": true,
+    "link": true
+   },
+   {
+    "text": "Kapitel Zwei",
+    "page": "2",
+    "target": "5",
+    "level": "1",
+    "dots": true,
+    "link": true
+   }
+  ],
+  "ueberschriften_modell": 2,
+  "toc_absaetze_modell": 3
+ },
+ "pdf": {
+  "datei": "downloads/p2/p2-writer.pdf",
+  "bytes": 17733,
+  "seiten_pdf": 2,
+  "seiten_vorschau": 2,
+  "groessen_pt": [
+   [
+    595.0,
+    841.9
+   ],
+   [
+    595.0,
+    841.9
+   ]
+  ],
+  "text_seite1": "1 Erste Fußnote Kapitel Eins Neu 1 Kapitel Zwei 2 1 Inhaltsverzeichnis Kapitel Eins Neu Absatz mit Fußnote.",
+  "text_seite2": "2 Zweite Fußnote 2 Kapitel Zwei Mehr Text.",
+  "marken": [
+   [
+    {
+     "t": "1",
+     "size": 10.7,
+     "x": 72.0,
+     "y": 89.7
+    },
+    {
+     "t": "Erste Fußnote",
+     "size": 12.0,
+     "x": 80.2,
+     "y": 87.4
+    },
+    {
+     "t": "Kapitel Eins Neu",
+     "size": 14.7,
+     "x": 93.0,
+     "y": 734.7
+    },
+    {
+     "t": "1",
+     "size": 14.7,
+     "x": 515.8,
+     "y": 734.7
+    },
+    {
+     "t": "Kapitel Zwei",
+     "size": 14.7,
+     "x": 93.0,
+     "y": 716.7
+    },
+    {
+     "t": "2",
+     "size": 14.7,
+     "x": 515.8,
+     "y": 716.7
+    },
+    {
+     "t": "1",
+     "size": 10.6,
+     "x": 221.2,
+     "y": 695.7
+    },
+    {
+     "t": "Inhaltsverzeichnis",
+     "size": 18.7,
+     "x": 72.0,
+     "y": 754.9
+    },
+    {
+     "t": "Kapitel Eins Neu",
+     "size": 24.0,
+     "x": 72.0,
+     "y": 691.2
+    },
+    {
+     "t": "Absatz mit Fußnote.",
+     "size": 14.7,
+     "x": 72.0,
+     "y": 665.7
+    }
+   ],
+   [
+    {
+     "t": "2",
+     "size": 10.7,
+     "x": 72.0,
+     "y": 89.7
+    },
+    {
+     "t": "Zweite Fußnote",
+     "size": 12.0,
+     "x": 80.2,
+     "y": 87.4
+    },
+    {
+     "t": "2",
+     "size": 10.6,
+     "x": 132.0,
+     "y": 729.4
+    },
+    {
+     "t": "Kapitel Zwei",
+     "size": 24.0,
+     "x": 72.0,
+     "y": 750.4
+    },
+    {
+     "t": "Mehr Text.",
+     "size": 14.7,
+     "x": 72.0,
+     "y": 724.9
+    }
+   ]
+  ],
+  "preview_fn": [
+   [
+    "1Erste Fußnote"
+   ],
+   [
+    "2Zweite Fußnote"
+   ]
+  ],
+  "preview_toc": [
+   {
+    "text": "Kapitel Eins Neu",
+    "page": "1"
+   },
+   {
+    "text": "Kapitel Zwei",
+    "page": "2"
+   }
+  ]
+ },
+ "docx": {
+  "datei": "downloads/p2/p2-writer.docx",
+  "bytes": 18022,
+  "vorgabe": "Dokument1.docx",
+  "errors": []
+ },
+ "gegenpruefung": {
+  "parts": [
+   "word/document.xml",
+   "word/_rels/document.xml.rels",
+   "word/styles.xml",
+   "word/footnotes.xml"
+  ],
+  "footnotes_nummern": [
+   "1",
+   "2"
+  ],
+  "footnotes_texte": [
+   "Erste Fußnote",
+   "Zweite Fußnote"
+  ],
+  "footnoteReference_im_dokument": 2,
+  "toc_instr": [
+   "TOC \\o \"1-3\" \\h \\z \\u",
+   "PAGEREF _TocStrudel1 \\h",
+   "PAGEREF _TocStrudel2 \\h"
+  ],
+  "pageref_anzahl": 2,
+  "hyperlink_anzahl": 2,
+  "bookmark_anzahl": 2,
+  "leader_dot": true,
+  "styles": {
+   "Heading3": true,
+   "TOC1": true,
+   "TOC2": true,
+   "TOCHeading": true,
+   "FootnoteText": true,
+   "FootnoteReference": true
+  },
+  "rels_footnotes": true,
+  "content_type_footnotes": true,
+  "python_docx_teile": [
+   "/word/document.xml",
+   "/word/footnotes.xml"
+  ],
+  "python_docx_ueberschriften": [
+   [
+    "Heading 1",
+    "Kapitel Eins Neu"
+   ],
+   [
+    "Heading 1",
+    "Kapitel Zwei"
+   ]
+  ],
+  "python_docx_absaetze": [
+   "Inhaltsverzeichnis",
+   "Kapitel Eins Neu\t1",
+   "Kapitel Zwei\t2",
+   "Kapitel Eins Neu",
+   "Absatz mit Fußnote.",
+   "Kapitel Zwei",
+   "Mehr Text."
+  ]
+ },
+ "rundlauf": {
+  "datei": "downloads/p2/p2-writer.docx",
+  "seiten": 2,
+  "refs": [
+   "1",
+   "2"
+  ],
+  "texte": [
+   "Erste Fußnote",
+   "Zweite Fußnote"
+  ],
+  "pro_seite": [
+   [
+    "1Erste Fußnote"
+   ],
+   [
+    "2Zweite Fußnote"
+   ]
+  ],
+  "toc": [
+   {
+    "text": "Kapitel Eins Neu",
+    "page": "1",
+    "target": "3",
+    "level": "1",
+    "dots": true,
+    "link": true
+   },
+   {
+    "text": "Kapitel Zwei",
+    "page": "2",
+    "target": "5",
+    "level": "1",
+    "dots": true,
+    "link": true
+   }
+  ],
+  "ueberschriften": [
+   {
+    "style": "h1",
+    "text": "Kapitel Eins Neu"
+   },
+   {
+    "style": "h1",
+    "text": "Kapitel Zwei"
+   }
+  ],
+  "sprung": {
+   "style": "h1",
+   "text": "Kapitel Zwei",
+   "pi": "5"
+  },
+  "vorschau_seiten": 2,
+  "vorschau_fn": [
+   [
+    "1Erste Fußnote"
+   ],
+   [
+    "2Zweite Fußnote"
+   ]
+  ],
+  "modell_footnotes": [
+   {
+    "id": 1,
+    "text": "Erste Fußnote"
+   },
+   {
+    "id": 2,
+    "text": "Zweite Fußnote"
+   }
+  ],
+  "errors": []
+ },
+ "results": [
+  {
+   "name": "P2 Fußnoten: Dokument hat 2 Seiten nach Seitenumbruch",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "name": "P2 Fußnoten: Einfügen setzt Marke und Text (erste Fußnote)",
+   "ok": true,
+   "detail": "[['1'], ['Erste Fußnote']]"
+  },
+  {
+   "name": "P2 Fußnoten: zwei Fußnoten fortlaufend nummeriert (1, 2)",
+   "ok": true,
+   "detail": "[['1', '2'], [{'id': 1, 'text': 'Erste Fußnote'}, {'id': 2, 'text': 'Zweite Fußnote'}]]"
+  },
+  {
+   "name": "P2 Fußnoten: Seitenzuordnung – Seite 1 nur erste, Seite 2 nur zweite Fußnote",
+   "ok": true,
+   "detail": "[['1Erste Fußnote'], ['2Zweite Fußnote']]"
+  },
+  {
+   "name": "P2 Fußnoten: Löschen der ersten Fußnote nummeriert die zweite auf 1 neu",
+   "ok": true,
+   "detail": "[['1'], ['Zweite Fußnote'], [[], ['1Zweite Fußnote']]]"
+  },
+  {
+   "name": "P2 Fußnoten: Rückgängig stellt beide Fußnoten und Nummern 1, 2 wieder her",
+   "ok": true,
+   "detail": "[['1', '2'], ['Erste Fußnote', 'Zweite Fußnote'], [['1Erste Fußnote'], ['2Zweite Fußnote']]]"
+  },
+  {
+   "name": "P2 Fußnoten: Wiederholen löscht erneut und nummeriert neu",
+   "ok": true,
+   "detail": "[['1'], ['Zweite Fußnote']]"
+  },
+  {
+   "name": "P2 Fußnoten: Rückgängig/Wiederholen funktioniert auch für das Einfügen",
+   "ok": true,
+   "detail": "[['1', '2', '3'], ['1', '2'], ['1', '2', '3'], ['1', '2']]"
+  },
+  {
+   "name": "P2 Verzeichnis: Einträge für Überschrift 1 und 2 mit Text, Seite und Füllpunkten",
+   "ok": true,
+   "detail": "[{'text': 'Kapitel Eins', 'page': '1', 'target': '3', 'level': '1', 'dots': True, 'link': True}, {'text': 'Kapitel Zwei', 'page': '2', 'target': '5', 'level': '1', 'dots': True, 'link': True}]"
+  },
+  {
+   "name": "P2 Verzeichnis: Verzeichnis zählt nicht als Überschrift (Hinweis 2 Überschriften, 2 Fußnoten)",
+   "ok": true,
+   "detail": "2 Überschrift(en), 2 Fußnote(n). Das Verzeichnis nutzt die Formatvorlagen „Titel“ und „Überschrift 1“ bis „Überschrift 3“."
+  },
+  {
+   "name": "P2 Verzeichnis: Klick auf Eintrag springt zur Überschrift (Kapitel Zwei)",
+   "ok": true,
+   "detail": "{'style': 'h1', 'text': 'Kapitel Zwei', 'pi': '5'}"
+  },
+  {
+   "name": "P2 Verzeichnis: Aktualisieren übernimmt geänderten Überschrifttext und Seitenzahlen",
+   "ok": true,
+   "detail": "[{'text': 'Kapitel Eins Neu', 'page': '1', 'target': '3', 'level': '1', 'dots': True, 'link': True}, {'text': 'Kapitel Zwei', 'page': '2', 'target': '5', 'level': '1', 'dots': True, 'link': True}]"
+  },
+  {
+   "name": "P2 Verzeichnis: Verzeichnis selbst wird nicht als Überschrift gezählt (2 Überschriften, 3 TOC-Absätze)",
+   "ok": true,
+   "detail": "[2, 3, ['toc', 'toc', 'toc', 'h1', None, 'h1', None]]"
+  },
+  {
+   "name": "P2 Verzeichnis: nach Seitenumbruch/Verzeichnis weiterhin 2 Seiten",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "name": "P2 PDF: Vorschau und PDF haben 2 Seiten A4 hoch",
+   "ok": true,
+   "detail": "[2, 2, [[595.0, 841.9], [595.0, 841.9]]]"
+  },
+  {
+   "name": "P2 PDF: Fußnotentext steht auf der richtigen Seite (Erste auf Seite 1, Zweite auf Seite 2)",
+   "ok": true,
+   "detail": "['1 Erste Fußnote Kapitel Eins Neu 1 Kapitel Zwei 2 1 Inhaltsverzeichnis Kapitel Eins Neu Absatz mit Fußnote.', '2 Zweite Fußnote 2 Kapitel Zwei Mehr Text.']"
+  },
+  {
+   "name": "P2 PDF: Fußnotenmarken (hochgestellte Zahlen) stehen am Text",
+   "ok": true,
+   "detail": "[[{'t': '1', 'size': 10.7, 'x': 72.0, 'y': 89.7}, {'t': 'Erste Fußnote', 'size': 12.0, 'x': 80.2, 'y': 87.4}, {'t': 'Kapitel Eins Neu', 'size': 14.7, 'x': 93.0, 'y': 734.7}, {'t': '1', 'size': 14.7, 'x': 515.8, 'y': 734.7}, {'t': 'Kapitel Zwei', 'size': 14.7, 'x': 93.0, 'y': 716.7}, {'t': '2', 'size"
+  },
+  {
+   "name": "P2 PDF: Verzeichnis steht auf Seite 1, Eintrag Kapitel Zwei zeigt Seite 2 und Überschrift steht auf Seite 2",
+   "ok": true,
+   "detail": "['1 Erste Fußnote Kapitel Eins Neu 1 Kapitel Zwei 2 1 Inhaltsverzeichnis Kapitel Eins Neu Absatz mit Fußnote.', [{'text': 'Kapitel Eins Neu', 'page': '1'}, {'text': 'Kapitel Zwei', 'page': '2'}]]"
+  },
+  {
+   "name": "P2 PDF: Vorschau-Fußnoten je Seite wie im Dokument",
+   "ok": true,
+   "detail": "[['1Erste Fußnote'], ['2Zweite Fußnote']]"
+  },
+  {
+   "name": "P2 docx: Speichern als .docx ohne JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[18022, []]"
+  },
+  {
+   "name": "P2 Gegenprüfung: word/footnotes.xml mit 2 echten Word-Fußnoten (footnoteRef, Texte)",
+   "ok": true,
+   "detail": "['Erste Fußnote', 'Zweite Fußnote']"
+  },
+  {
+   "name": "P2 Gegenprüfung: document.xml hat 2 footnoteReference und echtes TOC-Feld mit PAGEREF/Hyperlinks/Textmarken",
+   "ok": true,
+   "detail": "{'footnoteReference_im_dokument': 2, 'toc_instr': ['TOC \\\\o \"1-3\" \\\\h \\\\z \\\\u', 'PAGEREF _TocStrudel1 \\\\h', 'PAGEREF _TocStrudel2 \\\\h'], 'pageref_anzahl': 2, 'hyperlink_anzahl': 2, 'bookmark_anzahl': 2}"
+  },
+  {
+   "name": "P2 Gegenprüfung: passende Word-Styles (Heading3, TOC1/2, TOCHeading, FootnoteText, FootnoteReference), Rel/ContentType",
+   "ok": true,
+   "detail": "[{'Heading3': True, 'TOC1': True, 'TOC2': True, 'TOCHeading': True, 'FootnoteText': True, 'FootnoteReference': True}, True, True]"
+  },
+  {
+   "name": "P2 Gegenprüfung: python-docx öffnet die Datei, Überschriften 1 und Fußnoten-Teil vorhanden",
+   "ok": true,
+   "detail": "[[('Heading 1', 'Kapitel Eins Neu'), ('Heading 1', 'Kapitel Zwei')], ['/word/footnotes.xml']]"
+  },
+  {
+   "name": "P2 Rundlauf: .docx in frischem Profil geöffnet – 2 Seiten, Fußnoten 1/2 mit Texten und richtiger Seite",
+   "ok": true,
+   "detail": "[2, ['1', '2'], ['Erste Fußnote', 'Zweite Fußnote'], [['1Erste Fußnote'], ['2Zweite Fußnote']]]"
+  },
+  {
+   "name": "P2 Rundlauf: Verzeichnis als interne TOC-Einträge erhalten (Texte, Seiten 1/2, keine Dublette)",
+   "ok": true,
+   "detail": "[[{'text': 'Kapitel Eins Neu', 'page': '1', 'target': '3', 'level': '1', 'dots': True, 'link': True}, {'text': 'Kapitel Zwei', 'page': '2', 'target': '5', 'level': '1', 'dots': True, 'link': True}], [{'style': 'h1', 'text': 'Kapitel Eins Neu'}, {'style': 'h1', 'text': 'Kapitel Zwei'}]]"
+  },
+  {
+   "name": "P2 Rundlauf: Klick auf Verzeichnis-Eintrag springt auch nach Reimport zur Überschrift",
+   "ok": true,
+   "detail": "{'style': 'h1', 'text': 'Kapitel Zwei', 'pi': '5'}"
+  },
+  {
+   "name": "P2 Rundlauf: Druckvorschau der wiedereingelesenen Datei zeigt 2 Seiten mit Fußnoten",
+   "ok": true,
+   "detail": "[2, [['1Erste Fußnote'], ['2Zweite Fußnote']]]"
+  },
+  {
+   "name": "P2 Rundlauf: keine JS-/Konsolenfehler",
+   "ok": true,
+   "detail": "[]"
+  }
+ ]
+}

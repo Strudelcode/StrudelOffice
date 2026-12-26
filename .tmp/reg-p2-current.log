@@ -1,0 +1,30 @@
+PASS P2 Fußnoten: Dokument hat 2 Seiten nach Seitenumbruch
+PASS P2 Fußnoten: Einfügen setzt Marke und Text (erste Fußnote)
+PASS P2 Fußnoten: zwei Fußnoten fortlaufend nummeriert (1, 2)
+PASS P2 Fußnoten: Seitenzuordnung – Seite 1 nur erste, Seite 2 nur zweite Fußnote
+PASS P2 Fußnoten: Löschen der ersten Fußnote nummeriert die zweite auf 1 neu
+PASS P2 Fußnoten: Rückgängig stellt beide Fußnoten und Nummern 1, 2 wieder her
+PASS P2 Fußnoten: Wiederholen löscht erneut und nummeriert neu
+PASS P2 Fußnoten: Rückgängig/Wiederholen funktioniert auch für das Einfügen
+PASS P2 Verzeichnis: Einträge für Überschrift 1 und 2 mit Text, Seite und Füllpunkten
+PASS P2 Verzeichnis: Verzeichnis zählt nicht als Überschrift (Hinweis 2 Überschriften, 2 Fußnoten)
+PASS P2 Verzeichnis: Klick auf Eintrag springt zur Überschrift (Kapitel Zwei)
+PASS P2 Verzeichnis: Aktualisieren übernimmt geänderten Überschrifttext und Seitenzahlen
+PASS P2 Verzeichnis: Verzeichnis selbst wird nicht als Überschrift gezählt (2 Überschriften, 3 TOC-Absätze)
+PASS P2 Verzeichnis: nach Seitenumbruch/Verzeichnis weiterhin 2 Seiten
+PASS P2 PDF: Vorschau und PDF haben 2 Seiten A4 hoch
+PASS P2 PDF: Fußnotentext steht auf der richtigen Seite (Erste auf Seite 1, Zweite auf Seite 2)
+PASS P2 PDF: Fußnotenmarken (hochgestellte Zahlen) stehen am Text
+PASS P2 PDF: Verzeichnis steht auf Seite 1, Eintrag Kapitel Zwei zeigt Seite 2 und Überschrift steht auf Seite 2
+PASS P2 PDF: Vorschau-Fußnoten je Seite wie im Dokument
+PASS P2 docx: Speichern als .docx ohne JS-/Konsolenfehler
+PASS P2 Gegenprüfung: word/footnotes.xml mit 2 echten Word-Fußnoten (footnoteRef, Texte)
+PASS P2 Gegenprüfung: document.xml hat 2 footnoteReference und echtes TOC-Feld mit PAGEREF/Hyperlinks/Textmarken
+PASS P2 Gegenprüfung: passende Word-Styles (Heading3, TOC1/2, TOCHeading, FootnoteText, FootnoteReference), Rel/ContentType
+PASS P2 Gegenprüfung: python-docx öffnet die Datei, Überschriften 1 und Fußnoten-Teil vorhanden
+PASS P2 Rundlauf: .docx in frischem Profil geöffnet – 2 Seiten, Fußnoten 1/2 mit Texten und richtiger Seite
+PASS P2 Rundlauf: Verzeichnis als interne TOC-Einträge erhalten (Texte, Seiten 1/2, keine Dublette)
+PASS P2 Rundlauf: Klick auf Verzeichnis-Eintrag springt auch nach Reimport zur Überschrift
+PASS P2 Rundlauf: Druckvorschau der wiedereingelesenen Datei zeigt 2 Seiten mit Fußnoten
+PASS P2 Rundlauf: keine JS-/Konsolenfehler
+== P2 Writer: 29 ok, 0 fails

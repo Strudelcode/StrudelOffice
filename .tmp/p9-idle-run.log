@@ -1,0 +1,4 @@
+PASS P9 Speicher/Leerlauf: ohne Datei – kein Fehler und kein Heap-Wachstum in der Kontrolle
+PASS P9 Speicher/Leerlauf: mit Fehlerdatei (.docx) und offenem Rechtschreibfenster – kein Fehler und kein Heap-Wachstum in der Kontrolle
+PASS P9 Speicher/Leerlauf: Fehlerdatei im Leerlauf mit 2 Markierungen und Fenster Fehler 1 von 2
+== P9 Speicher/Leerlauf: 3 ok, 0 fails

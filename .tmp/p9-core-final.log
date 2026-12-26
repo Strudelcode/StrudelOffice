@@ -1,0 +1,263 @@
+   Compiling strudel-core v0.1.0 (/workspace/chats/414930c9ff5ca99841ee0a9c/crates/strudel-core)
+warning: use of deprecated method `quick_xml::events::attributes::Attribute::<'a>::unescape_value`: use `Self::normalized_value()`
+   --> crates/strudel-core/src/ooxml.rs:254:27
+    |
+254 |         let val = match a.unescape_value() {
+    |                           ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: variable does not need to be mutable
+   --> crates/strudel-core/src/ooxml.rs:845:23
+    |
+845 |     let (mut hue, mut sat) = if (max - min).abs() < 1e-9 {
+    |                   ----^^^
+    |                   |
+    |                   help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `gi`
+    --> crates/strudel-core/src/pptx.rs:1052:14
+     |
+1052 |         for (gi, a) in g.iter().enumerate() {
+     |              ^^ help: if this is intentional, prefix it with an underscore: `_gi`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `f`
+    --> crates/strudel-core/src/pptx.rs:1075:22
+     |
+1075 |                 Some(f) => format!(
+     |                      ^ help: if this is intentional, prefix it with an underscore: `_f`
+
+warning: value assigned to `used` is never read
+    --> crates/strudel-core/src/writer.rs:2197:17
+     |
+2197 |                 used = 0.0;
+     |                 ^^^^^^^^^^ this value is reassigned later and never used
+...
+2202 |                 used = h2 + self.tables_height_after(i);
+     |                 --------------------------------------- `used` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> crates/strudel-core/src/writer.rs:3608:17
+     |
+3608 |         let mut doc = Document::default();
+     |             ----^^^
+     |             |
+     |             help: remove this `mut`
+
+warning: type `Expr` is more private than the item `parse_formula`
+    --> crates/strudel-core/src/calc.rs:2671:1
+     |
+2671 | pub fn parse_formula(formula: &str) -> Result<Expr, CalcError> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `parse_formula` is reachable at visibility `pub`
+     |
+note: but type `Expr` is only usable at visibility `pub(self)`
+    --> crates/strudel-core/src/calc.rs:2413:1
+     |
+2413 | enum Expr {
+     | ^^^^^^^^^
+     = note: `#[warn(private_interfaces)]` on by default
+
+warning: method `merge` is never used
+    --> crates/strudel-core/src/calc.rs:4473:8
+     |
+4463 | impl PivotAcc {
+     | ------------- method in this implementation
+...
+4473 |     fn merge(&mut self, o: &PivotAcc) {
+     |        ^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `pivot_range_ref` is never used
+    --> crates/strudel-core/src/calc.rs:4493:4
+     |
+4493 | fn pivot_range_ref(sheet: &str, r0: u32, c0: u32, r1: u32, c1: u32) -> String {
+     |    ^^^^^^^^^^^^^^^
+
+warning: variable `cTn` should have a snake case name
+   --> crates/strudel-core/src/pptx.rs:473:22
+    |
+473 | fn map_timing_effect(cTn: &XEl, filters: &[String]) -> Option<&'static str> {
+    |                      ^^^ help: convert the identifier to snake case: `c_tn`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: `strudel-core` (lib test) generated 10 warnings (run `cargo fix --lib -p strudel-core --tests` to apply 4 suggestions)
+warning: unused import: `Sheet`
+ --> crates/strudel-core/src/roundtrip.rs:5:31
+  |
+5 | use crate::calc::{CellFormat, Sheet, Workbook};
+  |                               ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ListKind`
+ --> crates/strudel-core/src/roundtrip.rs:9:31
+  |
+9 | use crate::writer::{Document, ListKind};
+  |                               ^^^^^^^^
+
+warning: `strudel-core` (lib) generated 11 warnings (9 duplicates) (run `cargo fix --lib -p strudel-core` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.45s
+     Running unittests src/lib.rs (target/debug/build/strudel-core/873e3057f60c1542/out/strudel_core-873e3057f60c1542)
+
+running 144 tests
+test calc::tests::column_names_and_addresses ... ok
+test calc::tests::cache_recalculation_and_invalidation ... ok
+test calc::tests::errors_are_reported_as_codes ... ok
+test calc::tests::conditionals_and_lookup_functions ... ok
+test calc::tests::formats_and_json_roundtrip ... ok
+test calc::tests::literals_and_basic_arithmetic ... ok
+test calc::tests::logic_comparison_text_and_math_functions ... ok
+test calc::tests::malformed_and_foreign_json_are_rejected_with_readable_messages ... ok
+test calc::tests::number_formatting ... ok
+test calc::tests::parse_number_german_and_english ... ok
+test calc::tests::repeated_sums_are_fast_after_caching ... ok
+test calc::tests::shapes_add_reorder_delete_and_roundtrip ... ok
+test calc::tests::sheet_management ... ok
+test calc::tests::shift_formula_moves_relative_refs ... ok
+test calc::tests::sum_average_if_and_ranges ... ok
+test calc::tests_dv::data_validation_list_inline_and_range ... ok
+test calc::tests_dv::data_validation_whole_decimal_length_date_custom ... ok
+test calc::tests_i::date_and_time_input_is_recognised_and_calculable ... ok
+test calc::tests_i::sheet_references_and_everyday_functions ... ok
+test calc::tests_j::conditionals_match_numbers_text_and_ranges ... ok
+test calc::tests_j::databar_bounds_read_fixed_values_or_auto ... ok
+test calc::tests_j::expression_rule_evaluates_formula_per_row ... ok
+test calc::tests_j::hidden_rows_collapse_height_and_are_not_saved ... ok
+test calc::tests_j::readme_unsupported_function_list_matches_the_engine ... ok
+test calc::tests_j::shift_refs_moves_relative_references_only ... ok
+test calc::tests_j::text_rule_and_color_scale ... ok
+test calc::tests_j::unknown_function_shows_its_name_and_hint_list ... ok
+test calc::tests_p7::delete_cols_and_fully_deleted_objects ... ok
+test calc::tests_p7::delete_rows_removes_or_shrinks_tables_and_gives_ref_error ... ok
+test calc::tests_p7::insert_cols_moves_ranges_charts_conditionals_validations_and_pivot ... ok
+test calc::tests_p7::insert_row_moves_cells_formats_and_formulas ... ok
+test calc::tests_p7::pivot_recalculates_after_source_insert_delete_and_marks_stale_when_too_large ... ok
+test calc::tests_p7::shapes_and_charts_move_with_anchor_and_vanish_on_delete ... ok
+test calc::tests_p7::transform_refs_insert_delete_simple ... ok
+test docx::tests::broken_or_foreign_files_give_clear_german_errors ... ok
+test calc::tests::large_sheet_edits_recalculate_dependents_correctly ... ok
+test docx::tests::imports_headings_text_formatting_lists_table_image_break_header_footer ... ok
+test docx::tests::typical_twenty_page_document_imports_completely ... ok
+test docx::tests_i::columns_textbox_and_theme_color_are_imported_with_hint ... ok
+test docx::tests_o::comments_and_replies_roundtrip_as_real_word_parts ... ok
+test docx::tests_o::footnotes_and_toc_roundtrip_as_real_word_parts ... ok
+test docx::tests_o::placeholders_stay_normal_text_in_docx_roundtrip ... ok
+test docx::tests_o::revisions_export_import_and_accept_roundtrip ... ok
+test docx::tests_o::revisions_format_and_paragraph_mark_roundtrip ... ok
+test docx::tests_j::columns_border_textbox_and_shape_import_export_and_roundtrip ... ok
+test docx::tests_o::square_left_image_offset_is_unchanged_through_docx_roundtrip ... ok
+test docx::tests_o::square_right_image_keeps_x_offset_through_docx_roundtrip ... ok
+test docx::tests_o::table_merges_borders_and_repeated_header_survive_docx_roundtrip ... ok
+test docx::tests_o::tight_image_keeps_wrap_through_docx_roundtrip ... ok
+test docx::tests_o::wrap_around_images_survive_docx_roundtrip_with_same_pages ... ok
+test ooxml::tests::base64_matches_known_values ... ok
+test ooxml::tests::parses_xml_with_entities_and_namespaces ... ok
+test ooxml::tests::rejects_garbage_as_zip ... ok
+test ooxml::tests::resolves_relative_and_absolute_targets ... ok
+test pptx::tests::broken_or_foreign_files_give_clear_german_errors ... ok
+test docx::tests_page_setup::page_format_margins_gutter_mirror_and_header_distance_roundtrip ... ok
+test pptx::tests::imports_slides_in_order_with_text_placeholders_shapes_picture_and_notes ... ok
+test pptx::tests_anim_timeline::effects_triggers_delays_and_durations_roundtrip ... ok
+test pptx::tests_i::transitions_animations_and_theme_colors_import_and_export ... ok
+test pptx::tests::typical_twenty_slides_import ... ok
+test pptx::tests_j::export_notes_report_what_was_not_imported ... ok
+test pptx::tests_master::slide_master_roundtrips_through_pptx ... ok
+test pptx::tests_j::every_transition_roundtrips_and_reports_unsupported_notes ... ok
+test roundtrip::tests::print_area_transition_and_merge_roundtrip ... ok
+test slides::tests::animation_schedule_uses_trigger_and_delay ... ok
+test slides::tests::animations_run_in_order_and_survive_save ... ok
+test slides::tests::broken_and_foreign_json_are_rejected_with_readable_messages ... ok
+test slides::tests::default_presentation_has_title_slide ... ok
+test slides::tests::json_roundtrip_preserves_presentation ... ok
+test slides::tests::objects_add_move_resize_and_z_order ... ok
+test slides::tests::picture_roundtrip_and_fit ... ok
+test slides::tests::shapes_get_theme_colors ... ok
+test slides::tests::slides_add_duplicate_remove_and_move ... ok
+test slides::tests::text_edit_and_bounds_are_clamped_to_the_slide ... ok
+test slides::tests::theme_switch_recolors_default_text_and_shapes ... ok
+test slides::tests::transition_and_theme_survive_save_and_load ... ok
+test slides::tests::word_count_counts_slide_text ... ok
+test slides::tests_j::finished_exit_animation_hides_object_and_back_shows_it_again ... ok
+test slides::tests_j::transition_list_and_validation ... ok
+test slides::tests_master::master_applies_to_inheriting_slides_and_keeps_own_formatting ... ok
+test spell::tests::capitalisation_and_sentence_start ... ok
+test spell::tests::compound_rule_accepts_known_and_new_compounds ... ok
+test spell::tests::correct_words_are_accepted ... ok
+test spell::tests::document_offsets_match_flat_text ... ok
+test spell::tests::numbers_dates_abbreviations_and_names_are_not_marked ... ok
+test spell::tests::own_dictionary_words_are_used ... ok
+test spell::tests::suggestion_order_is_by_similarity ... ok
+test spell::tests::umlauts_and_sharp_s ... ok
+test spell::tests::wrong_words_are_marked ... ok
+test tests::detects_all_three_file_kinds ... ok
+test tests::every_kind_round_trips_through_its_own_parser_only ... ok
+test roundtrip::tests::every_testdata_document_survives_the_roundtrip_without_deviations ... ok
+test tests::rejects_broken_empty_and_foreign_files ... ok
+test tests::import_office_recognises_content_and_reports_errors_clearly ... ok
+test writer::ext_tests::auto_pages_when_full ... ok
+test writer::ext_tests::comments_anchor_reply_done_and_renumber ... ok
+test writer::ext_tests::float_image_paragraphs_stay_in_paginated_pages ... ok
+test writer::ext_tests::float_images_have_no_line_height_and_do_not_overlap ... ok
+test writer::ext_tests::footnotes_number_paginate_and_renumber ... ok
+test writer::ext_tests::hard_page_break_splits_paragraph ... ok
+test writer::ext_tests::header_footer_and_page_numbers_roundtrip ... ok
+test writer::ext_tests::images_survive_formatting_and_serialization ... ok
+test writer::ext_tests::inline_image_uses_image_height_not_width_as_font_size ... ok
+test writer::ext_tests::merge_fields_replace_all_placeholders_without_undefined ... ok
+test writer::ext_tests::recipient_samples_and_storage_roundtrip ... ok
+test writer::ext_tests::replace_range_keeps_formatting_joins_and_splits_paragraphs ... ok
+test writer::ext_tests::revisions_accept_and_reject_one_by_one ... ok
+test writer::ext_tests::revisions_format_change_accept_reject_single_and_all ... ok
+test writer::ext_tests::revisions_insert_delete_accept_reject_all ... ok
+test writer::ext_tests::revisions_paragraph_format_alignment_style_and_marks ... ok
+test writer::ext_tests::tables_are_anchored_and_serialized ... ok
+test writer::ext_tests::toc_levels_page_numbers_and_update ... ok
+test writer::ext_tests::toc_lists_headings_only ... ok
+test writer::ext_tests::two_columns_fit_fewer_paragraphs_per_page ... ok
+test writer::tests::alignment_and_lists ... ok
+test writer::tests::bold_only_selected_chars ... ok
+test writer::tests::broken_and_foreign_json_are_rejected_with_readable_messages ... ok
+test writer::tests::default_document_has_one_empty_paragraph ... ok
+test writer::tests::empty_paragraphs_are_counted_in_flat_offsets ... ok
+test writer::tests::flat_text_and_locate ... ok
+test writer::tests::format_across_paragraphs_skips_newline ... ok
+test writer::tests::indent_changes_are_clamped ... ok
+test writer::tests::insert_break_keeps_style ... ok
+test writer::tests::json_roundtrip ... ok
+test writer::tests::reset_color_to_default_is_normalized_away ... ok
+test writer::tests::selection_format_reports_style_and_mixed ... ok
+test writer::tests::unicode_offsets_are_char_based ... ok
+test writer::tests::word_count_counts_words ... ok
+test xlsx::tests::broken_or_foreign_files_give_clear_german_errors ... ok
+test xlsx::tests::imports_sheets_values_formats_formulas_borders_fills_widths_and_merges ... ok
+test xlsx::tests::maps_excel_formats_and_shifts_shared_formulas ... ok
+test xlsx::tests::typical_five_thousand_cells_import ... ok
+test xlsx::tests_charts_edit::line_and_pie_charts_with_options_roundtrip ... ok
+test xlsx::tests_dv_xlsx::data_validation_export_import_roundtrip ... ok
+test xlsx::tests_i::everyday_file_imports_values_hints_row_heights_and_theme_colors ... ok
+test xlsx::tests_i::row_heights_and_datetime_formats_roundtrip ... ok
+test xlsx::tests_i::theme_colors_from_design_are_resolved ... ok
+test xlsx::tests_j::chart_conditional_formatting_and_shapes_import_export_and_roundtrip ... ok
+test xlsx::tests_j::conditional_matching_and_export_notes ... ok
+test xlsx::tests_j::databar_fixed_min_and_max_survive_xlsx_roundtrip ... ok
+test xlsx::tests_j::expression_databar_iconset_rules_roundtrip ... ok
+test xlsx::tests_j::text_and_color_scale_rules_roundtrip ... ok
+test xlsx::tests_pivot::pivot_rows_columns_aggregations_and_xlsx_roundtrip ... ok
+test tests::xml_parser_and_zip_limits_do_not_panic_on_hostile_input ... ok
+
+test result: ok. 144 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.74s
+
+   Doc-tests strudel_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

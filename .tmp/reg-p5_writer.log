@@ -1,0 +1,40 @@
+A_TEXT {"Eins": {"text": "Eins", "bold": true, "format_rev": {"id": 1, "author": "Anna Prüfer", "date": "2026-12-26T03:04:02.014Z", "old": {"bold": false}}}, " ": {"text": " "}, "Zwei": {"text": "Zwei", "italic": true, "format_rev": {"id": 2, "author": "Anna Prüfer", "date": "2026-12-26T03:04:02.815Z", "old": {"italic": false}}}, "Drei": {"text": "Drei", "underline": true, "format_rev": {"id": 3, "author": "Anna Prüfer", "date": "2026-12-26T03:04:03.597Z", "old": {"underline": false}}}, "Vier": {"text": "Vier", "font": "Georgia", "format_rev": {"id": 4, "author": "Anna Prüfer", "date": "2026-12-26T03:04:04.369Z", "old": {"font": null}}}, "Fünf": {"text": "Fünf", "size": 16.0, "format_rev": {"id": 5, "author": "Anna Prüfer", "date": "2026-12-26T03:04:05.127Z", "old": {"size": null}}}, "Sechs": {"text": "Sechs", "color": "#c00000", "format_rev": {"id": 6, "author": "Anna Prüfer", "date": "2026-12-26T03:04:05.872Z", "old": {"color": null}}}}
+PASS P5 Zeichenformate einzeln erfasst (Fett, Kursiv, Unterstreichen, Schriftart, Größe, Farbe) mit alten Werten
+PASS P5 Absatzformate erfasst (Ausrichtung zentriert, Formatvorlage Titel) mit alten Werten
+PASS P5 Randmarken nennen die Formatänderungen
+PASS P5 Randnotizen bleiben innerhalb der Seitenbreite (kein Überlauf)
+PASS P5 Format an Auswahl über mehrere Absätze erfasst (Unterstreichen in Absatz 1 und 2)
+A_STYLES {"final": {"align": "center", "vals": [{"t": "Eins", "w": "700", "f": "Calibri, Carlito, \"Segoe UI\", sans-serif", "c": "rgb(0, 0, 0)", "sz": "14.6667px"}, {"t": "Vier", "w": "400", "f": "Georgia, \"Times New Roman\", serif", "c": "rgb(0, 0, 0)", "sz": "14.6667px"}, {"t": "Sechs", "w": "400", "f": "Calibri, Carlito, \"Segoe UI\", sans-serif", "c": "rgb(192, 0, 0)", "sz": "14.6667px"}]}, "orig": {"align": "left", "vals": [{"t": "Eins", "w": "400", "f": "Calibri, Carlito, \"Segoe UI\", sans-serif", "c": "rgb(0, 0, 0)", "sz": "14.6667px"}, {"t": "Vier", "w": "400", "f": "Calibri, Carlito, \"Segoe UI\", sans-serif", "c": "rgb(0, 0, 0)", "sz": "14.6667px"}, {"t": "Sechs", "w": "400", "f": "Calibri, Carlito, \"Segoe UI\", sans-serif", "c": "rgb(0, 0, 0)", "sz": "14.6667px"}]}}
+PASS P5 Anzeigearten: Alle mit Marken, Ohne Markierungen neu (fett, Georgia, rot, zentriert), Original alt (normal, schwarz, links)
+PASS P5 Absatz- und Zeichenformat einzeln übernehmen/ablehnen mit Undo
+PASS P5 „Alle übernehmen“ behält neuen Text und neue Formate, entfernt alle Marken
+PASS P5 „Alle ablehnen“ setzt Formate zurück (normal, links, keine Vorlage), Undo stellt Marken her
+PASS P5 Abschnitt A keine JS-/Konsolenfehler
+PASS P5 Enter: neuer Absatz mit Marke ¶ erfasst
+PASS P5 Enter-Marke einzeln ablehnen/übernehmen mit Undo und korrekter Absatzzahl
+PASS P5 Absatz löschen: Absatzmarke ¶ gelöscht erfasst, Absätze zusammengeführt
+PASS P5 Absatzmarke löschen einzeln ablehnen/übernehmen mit Undo (Absatzzahl 1/2)
+PASS P5 Abschnitt B keine JS-/Konsolenfehler
+PASS P5 Gemischt: Textänderungen, Fett, Ausrichtung und Enter-Marke gleichzeitig erfasst
+PASS P5 Springen zur nächsten/vorherigen Änderung erfasst Text- und Formatänderungen
+PASS P5 Gemischt „Alle ablehnen“ ergibt den Originaltext ohne Format, Undo stellt alles her
+PASS P5 .docx speichern ohne JS-/Konsolenfehler
+PASS P5 Gemischt „Alle übernehmen“: Endtext, 2 Absätze, Fett und zentriert, keine Marken
+PASS P5 Druck/PDF: Endstand mit neuer Formatierung (fett), ohne Marken
+PASS P5 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P5 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P5 Anzeige 480px: keine Überlappung, kein waagerechter Überlauf, Seite passt
+PASS P5 Hauptlauf keine JS-/Konsolenfehler
+PASS P5 docx: w:rPrChange, w:pPrChange und Absatzmarke w:rPr/w:ins mit Autor und Datum
+PASS P5 docx: python-docx öffnet die Datei gültig
+PASS P5 Fremddatei mit python-docx erzeugt (w:rPrChange, w:pPrChange, Absatzmarke w:del)
+PASS P5 Fremdimport: w:rPrChange, w:pPrChange und Absatzmarke w:del gelesen und angezeigt
+PASS P5 Fremdimport: Original alt (links, nicht fett, 2 Absätze), Ohne Markierungen neu (zentriert, fett, 1 Absatz)
+PASS P5 Fremdimport: Ablehnen ergibt 2 Absätze alt (nicht fett, links), Übernehmen ergibt Endstand (fett, zentriert, 1 Absatz), Undo dazwischen
+PASS P5 Fremdimport: keine JS-/Konsolenfehler
+PASS P5 Rundlauf: frisches Profil zeigt Format- und Absatzmarken mit Autoren
+PASS P5 Rundlauf: nach „Alle übernehmen“ Endtext mit neuer Formatierung ohne Marken
+PASS P5 Rundlauf: keine JS-/Konsolenfehler
+PASS P5 Rundlauf: erneut gespeicherte Datei in frischem Profil hat Endtext und Endformat
+PASS P5 Rundlauf: keine JS-/Konsolenfehler (Endstand)
+== P5 Writer: 37 ok, 0 fails

@@ -379,6 +379,9 @@ impl Slide {
             })
             .collect();
         for (i, a) in self.animations.iter().take(played).enumerate() {
+            if !ANIM_EFFECTS.iter().any(|(id, _)| *id == a.effect) {
+                continue;
+            }
             let last = i + 1 == played;
             let Some(p) = plays.iter_mut().find(|p| p.id == a.object) else {
                 continue;
@@ -680,7 +683,7 @@ impl Default for Presentation {
         let mut p = Self {
             format: slides_format_id(),
             version: slides_version_id(),
-            title: "Präsentation1".to_string(),
+            title: crate::i18n::t("Präsentation1"),
             theme: default_theme_id(),
             width: SLIDE_W,
             height: SLIDE_H,
@@ -745,15 +748,15 @@ impl Presentation {
         let mut out = Vec::new();
         match layout {
             SlideLayout::Title => {
-                out.push(self.text_object(&t, 80.0, 150.0, 800.0, 120.0, "Präsentationstitel", true, 44.0, Align::Center, VAlign::Bottom));
-                out.push(self.text_object(&t, 80.0, 290.0, 800.0, 60.0, "Untertitel", false, 24.0, Align::Center, VAlign::Top));
+                out.push(self.text_object(&t, 80.0, 150.0, 800.0, 120.0, &crate::i18n::t("Präsentationstitel"), true, 44.0, Align::Center, VAlign::Bottom));
+                out.push(self.text_object(&t, 80.0, 290.0, 800.0, 60.0, &crate::i18n::t("Untertitel"), false, 24.0, Align::Center, VAlign::Top));
             }
             SlideLayout::TitleContent => {
-                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, "Titel hinzufügen", true, 36.0, Align::Left, VAlign::Bottom));
-                out.push(self.text_object(&t, 60.0, 140.0, 840.0, 340.0, "Text hinzufügen", false, 22.0, Align::Left, VAlign::Top));
+                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, &crate::i18n::t("Titel hinzufügen"), true, 36.0, Align::Left, VAlign::Bottom));
+                out.push(self.text_object(&t, 60.0, 140.0, 840.0, 340.0, &crate::i18n::t("Text hinzufügen"), false, 22.0, Align::Left, VAlign::Top));
             }
             SlideLayout::TitleOnly => {
-                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, "Titel hinzufügen", true, 36.0, Align::Left, VAlign::Bottom));
+                out.push(self.text_object(&t, 60.0, 36.0, 840.0, 80.0, &crate::i18n::t("Titel hinzufügen"), true, 36.0, Align::Left, VAlign::Bottom));
             }
             SlideLayout::Blank => {}
         }
@@ -840,7 +843,7 @@ impl Presentation {
             "text" => {
                 let t = *self.theme();
                 let kind = ShapeKind::Text {
-                    text: "Text hinzufügen".into(),
+                    text: crate::i18n::t("Text hinzufügen"),
                     font: t.font.to_string(),
                     size: 24.0,
                     color: t.text_color.to_string(),
@@ -1098,6 +1101,38 @@ impl Presentation {
             p.width = SLIDE_W;
             p.height = SLIDE_H;
         }
+        // Untrusted JSON must not reach CSS/HTML attributes or class lists.
+        p.transition = valid_transition(&p.transition);
+        crate::safety::clean_color(&mut p.master.bg_color);
+        crate::safety::clean_color(&mut p.master.title_color);
+        crate::safety::clean_color(&mut p.master.body_color);
+        crate::safety::clean_image(&mut p.master.bg_image);
+        for s in &mut p.slides {
+            crate::safety::clean_color(&mut s.background);
+            s.animations.retain(|a| {
+                ANIM_EFFECTS.iter().any(|(id, _)| *id == a.effect) && s.objects.iter().any(|o| o.id == a.object)
+            });
+            for a in &mut s.animations {
+                a.duration = a.duration.clamp(100, 5000);
+                a.delay = a.delay.min(60_000);
+                if !ANIM_TRIGGERS.iter().any(|(id, _)| *id == a.trigger) {
+                    a.trigger = "click".to_string();
+                }
+            }
+            for o in &mut s.objects {
+                crate::safety::clean_color(&mut o.fill);
+                crate::safety::clean_color(&mut o.line);
+                match &mut o.kind {
+                    ShapeKind::Text { color, .. } => {
+                        crate::safety::clean_color_or(color, &default_text_color());
+                    }
+                    ShapeKind::Picture { src } => {
+                        *src = crate::safety::data_image(src).unwrap_or_default();
+                    }
+                    _ => {}
+                }
+            }
+        }
         Ok(p)
     }
 }
@@ -1140,6 +1175,30 @@ fn apply_master_fields(slide: &mut Slide, master: &SlideMaster, pw: f32, ph: f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_import_sanitizes_markup_fields() {
+        let p = Presentation::default();
+        let mut v = serde_json::to_value(&p).unwrap();
+        v["transition"] = serde_json::json!("x\"><img src=x onerror=1>");
+        v["master"]["bg_color"] = serde_json::json!("red;background-image:url(http://x/leak)");
+        v["master"]["bg_image"] = serde_json::json!("url(http://x/leak.png)");
+        v["slides"][0]["background"] = serde_json::json!("red\"><img src=x onerror=1>");
+        v["slides"][0]["objects"][0]["color"] = serde_json::json!("#fff;background:url(http://x/leak)");
+        v["slides"][0]["objects"][0]["fill"] = serde_json::json!("red\"><img src=x onerror=1>");
+        let obj_id = p.slides[0].objects[0].id;
+        v["slides"][0]["animations"] = serde_json::json!([{"object": obj_id, "effect": "x\"><img src=x onerror=1>", "duration": 999999, "delay": 0, "trigger": "click"}]);
+        let parsed = Presentation::from_json(&v.to_string()).unwrap();
+        assert_eq!(parsed.transition, "none");
+        assert!(parsed.master.bg_color.is_none());
+        assert!(parsed.master.bg_image.is_none());
+        assert!(parsed.slides[0].background.is_none());
+        assert!(parsed.slides[0].animations.is_empty());
+        assert!(parsed.slides[0].objects[0].fill.is_none());
+        if let ShapeKind::Text { color, .. } = &parsed.slides[0].objects[0].kind {
+            assert_eq!(color, "#262626");
+        }
+    }
 
     #[test]
     fn default_presentation_has_title_slide() {
