@@ -123,6 +123,9 @@ fn localize_node(el: &Element, lang: Lang) {
         }
     }
     if protect_children(el) {
+        // Protected subtrees hold document content (text is never touched),
+        // but tooltips and ARIA labels on controls inside them are UI text.
+        localize_descendant_attrs(el, lang);
         return;
     }
     let children = el.child_nodes();
@@ -151,6 +154,26 @@ fn localize_node(el: &Element, lang: Lang) {
             Node::TEXT_NODE => localize_text_node(&node, lang),
             _ => {}
         }
+    }
+}
+
+fn localize_descendant_attrs(el: &Element, lang: Lang) {
+    let kids = el.children();
+    for i in 0..kids.length() {
+        let Some(child) = kids.item(i) else { continue };
+        for attr in ["title", "aria-label", "placeholder"] {
+            if let Some(value) = child.get_attribute(attr) {
+                let trimmed = value.trim();
+                if !trimmed.is_empty() {
+                    if let Some(done) = core_i18n::translate_opt(lang, trimmed) {
+                        if done != trimmed {
+                            let _ = child.set_attribute(attr, &done);
+                        }
+                    }
+                }
+            }
+        }
+        localize_descendant_attrs(&child, lang);
     }
 }
 
@@ -247,6 +270,12 @@ fn append_signature(node: &Node, out: &mut String, depth: usize) -> bool {
         Node::ELEMENT_NODE => {
             let Some(el) = node.dyn_ref::<Element>() else { return false };
             if el.get_attribute("data-i18n").as_deref() == Some("off") {
+                return false;
+            }
+            // Keep styled/identified spans intact: translating the outer innerHTML
+            // would drop ids, classes and data-actions. Their text nodes are
+            // translated one by one instead.
+            if el.has_attribute("id") || el.has_attribute("class") || el.has_attribute("data-action") {
                 return false;
             }
             let tag = el.tag_name().to_ascii_lowercase();

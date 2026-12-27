@@ -1,0 +1,59 @@
+{
+ "laeufe": {
+  "writer": {
+   "start_mb": 2.71,
+   "nach_20s_mb": 2.71,
+   "nach_30s_mb": 2.7,
+   "nach_40s_mb": 2.7,
+   "start": 2846152,
+   "nach_30s": 2835076,
+   "nach_40s": 2835076,
+   "errors": [],
+   "wachstum_40s_prozent": -0.39,
+   "sprache": "de"
+  },
+  "calc": {
+   "start_mb": 2.65,
+   "nach_20s_mb": 2.65,
+   "nach_30s_mb": 2.63,
+   "nach_40s_mb": 2.63,
+   "start": 2774340,
+   "nach_30s": 2756612,
+   "nach_40s": 2756612,
+   "errors": [],
+   "wachstum_40s_prozent": -0.64,
+   "sprache": "de"
+  },
+  "slides": {
+   "start_mb": 3.39,
+   "nach_20s_mb": 3.39,
+   "nach_30s_mb": 2.6,
+   "nach_40s_mb": 2.6,
+   "start": 3550884,
+   "nach_30s": 2728788,
+   "nach_40s": 2728788,
+   "errors": [],
+   "wachstum_40s_prozent": -23.15,
+   "sprache": "de"
+  }
+ },
+ "vorher_p10": {
+  "writer": {
+   "start_mb": 3.53,
+   "nach_40s_mb": 2.71
+  },
+  "calc": {
+   "start_mb": 2.64,
+   "nach_40s_mb": 2.63
+  },
+  "slides": {
+   "start_mb": 3.37,
+   "nach_40s_mb": 2.61
+  }
+ },
+ "wasm_bytes": 2870079,
+ "checks": {
+  "ok": 3,
+  "fails": 0
+ }
+}

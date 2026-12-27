@@ -1,0 +1,39 @@
+{
+ "laeufe": {
+  "de": {
+   "start_mb": 4.31,
+   "nach_20s_mb": 4.31,
+   "nach_30s_mb": 3.26,
+   "nach_40s_mb": 3.26,
+   "start": 4521128,
+   "nach_30s": 3422616,
+   "nach_40s": 3422616,
+   "wachstum_40s_prozent": -24.3,
+   "wachstum_bytes": -1098512,
+   "errors": [],
+   "highlights": 10,
+   "sprache": "de"
+  },
+  "en": {
+   "start_mb": 3.42,
+   "nach_20s_mb": 3.42,
+   "nach_30s_mb": 3.42,
+   "nach_40s_mb": 3.42,
+   "start": 3586604,
+   "nach_30s": 3584800,
+   "nach_40s": 3584800,
+   "wachstum_40s_prozent": -0.05,
+   "wachstum_bytes": -1804,
+   "errors": [],
+   "highlights": 10,
+   "sprache": "en"
+  }
+ },
+ "wasm_bytes": 3216336,
+ "js_bytes": 55489,
+ "checks": {
+  "ok": 2,
+  "fails": 0
+ },
+ "fehlgeschlagen": []
+}

@@ -1,37 +1,37 @@
 {
  "laeufe": {
   "writer": {
-   "start_mb": 2.53,
-   "nach_20s_mb": 2.54,
-   "nach_30s_mb": 2.52,
-   "nach_40s_mb": 2.52,
-   "start": 2657476,
-   "nach_30s": 2641504,
-   "nach_40s": 2641504,
+   "start_mb": 3.53,
+   "nach_20s_mb": 3.53,
+   "nach_30s_mb": 2.72,
+   "nach_40s_mb": 2.71,
+   "start": 3700956,
+   "nach_30s": 2850648,
+   "nach_40s": 2846776,
    "errors": [],
-   "wachstum_40s_prozent": -0.6
+   "wachstum_40s_prozent": -23.08
   },
   "calc": {
-   "start_mb": 2.45,
-   "nach_20s_mb": 2.45,
-   "nach_30s_mb": 2.44,
-   "nach_40s_mb": 2.44,
-   "start": 2570456,
-   "nach_30s": 2556040,
-   "nach_40s": 2556040,
+   "start_mb": 2.64,
+   "nach_20s_mb": 2.64,
+   "nach_30s_mb": 2.63,
+   "nach_40s_mb": 2.63,
+   "start": 2772788,
+   "nach_30s": 2755692,
+   "nach_40s": 2755692,
    "errors": [],
-   "wachstum_40s_prozent": -0.56
+   "wachstum_40s_prozent": -0.62
   },
   "slides": {
-   "start_mb": 3.06,
-   "nach_20s_mb": 3.06,
-   "nach_30s_mb": 2.42,
-   "nach_40s_mb": 2.42,
-   "start": 3212100,
-   "nach_30s": 2541332,
-   "nach_40s": 2541332,
+   "start_mb": 3.37,
+   "nach_20s_mb": 3.37,
+   "nach_30s_mb": 2.61,
+   "nach_40s_mb": 2.61,
+   "start": 3528704,
+   "nach_30s": 2733108,
+   "nach_40s": 2733108,
    "errors": [],
-   "wachstum_40s_prozent": -20.88
+   "wachstum_40s_prozent": -22.55
   }
  },
  "checks": {

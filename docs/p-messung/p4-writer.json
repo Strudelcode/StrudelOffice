@@ -12,7 +12,7 @@
  },
  "anzeige": {
   "1280": {
-   "buttons": 16,
+   "buttons": 18,
    "overlap": [],
    "overflow": false,
    "page_fits": true
@@ -41,7 +41,7 @@
    {
     "id": "7",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:17:22.559Z",
+    "date": "2026-12-27T04:09:36.613Z",
     "text": "ZweiPlus"
    }
   ],
@@ -49,7 +49,7 @@
    {
     "id": "6",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:17:22.559Z",
+    "date": "2026-12-27T04:09:36.613Z",
     "text": "Zwei"
    }
   ],
@@ -114,14 +114,14 @@
     "kind": "del",
     "id": 6,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:17:22.559Z"
+    "date": "2026-12-27T04:09:36.613Z"
    },
    {
     "text": "ZweiPlus",
     "kind": "ins",
     "id": 7,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:17:22.559Z"
+    "date": "2026-12-27T04:09:36.613Z"
    }
   ]
  },
@@ -139,7 +139,7 @@
   {
    "name": "P4 Tippen: „Hallo Welt“ als ein Einfüge-Block mit Autor Anna Prüfer",
    "ok": true,
-   "detail": "[{'text': 'Hallo Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+   "detail": "[{'text': 'Hallo Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:27.434Z'}]"
   },
   {
    "name": "P4 Einfügung unterstrichen und mit Autor im Rand/Attribut",
@@ -149,17 +149,17 @@
   {
    "name": "P4 Einfügen mitten im Satz („schöne “) landet an der richtigen Stelle",
    "ok": true,
-   "detail": "[{'text': 'Hallo schöne Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+   "detail": "[{'text': 'Hallo schöne Welt', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:27.434Z'}]"
   },
   {
    "name": "P4 Löschen von eingefügtem Text entfernt die Einfügung (keine Löschmarke)",
    "ok": true,
-   "detail": "[{'text': 'Hallo schöne ', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]"
+   "detail": "[{'text': 'Hallo schöne ', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:27.434Z'}]"
   },
   {
    "name": "P4 Ganzer Satz am Ende wird als Einfügung erfasst",
    "ok": true,
-   "detail": "['Hallo schöne  Das ist ein ganzer Satz.', [{'text': 'Hallo schöne  Das ist ein ganzer Satz.', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:11.197Z'}]]"
+   "detail": "['Hallo schöne  Das ist ein ganzer Satz.', [{'text': 'Hallo schöne  Das ist ein ganzer Satz.', 'kind': 'ins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:27.434Z'}]]"
   },
   {
    "name": "P4 „Alle übernehmen“: Endtext bleibt, keine Markierungen mehr",
@@ -169,7 +169,7 @@
   {
    "name": "P4 Zweiter Durchgang: nach „Alle übernehmen“ wird erneut getippt und erfasst",
    "ok": true,
-   "detail": "[{'text': ' Neu', 'kind': 'ins', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:16.064Z'}]"
+   "detail": "[{'text': ' Neu', 'kind': 'ins', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:30.515Z'}]"
   },
   {
    "name": "P4 „Alle ablehnen“: eingefügter Text verschwindet, Endtext wie vorher",
@@ -189,17 +189,17 @@
   {
    "name": "P4 Einfügen an Absatzgrenzen (Ende Absatz 1, Anfang Absatz 2) erfasst",
    "ok": true,
-   "detail": "[['Erster Absatz Ende', 'Anfang Zweiter Absatz'], [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:19.766Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 4, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:20.026Z'}]]"
+   "detail": "[['Erster Absatz Ende', 'Anfang Zweiter Absatz'], [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:33.805Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 4, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:34.103Z'}]]"
   },
   {
    "name": "P4 Ausschneiden/Einfügen erfasst Textänderungen ohne Verlust",
    "ok": true,
-   "detail": "['Erster Absatz Ende\\nZweiter Absatz', 'Erster Absatz Ende\\nAnfang Zweiter Absatz', [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:19.766Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:20.824Z'}]]"
+   "detail": "['Erster Absatz Ende\\nZweiter Absatz', 'Erster Absatz Ende\\nAnfang Zweiter Absatz', [{'text': ' Ende', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:33.805Z'}, {'text': 'Anfang ', 'kind': 'ins', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:34.920Z'}]]"
   },
   {
    "name": "P4 Ersetzen: Löschung „Zwei“ + Einfügung „ZweiPlus“ mit Autor und Datum",
    "ok": true,
-   "detail": "[{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]"
+   "detail": "[{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}]"
   },
   {
    "name": "P4 Anzeige: Einfügung unterstrichen, Löschung durchgestrichen",
@@ -219,7 +219,7 @@
   {
    "name": "P4 „Übernehmen“ einzeln: Löschung „Zwei“ weg, Einfügung bleibt; Undo stellt beides her",
    "ok": true,
-   "detail": "['Eins ZweiPlus Drei', [{'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}], ('Eins ZweiZweiPlus Drei', 2), [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]]"
+   "detail": "['Eins ZweiPlus Drei', [{'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}], ('Eins ZweiZweiPlus Drei', 2), [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}]]"
   },
   {
    "name": "P4 „Ablehnen“ einzeln (Löschung, dann Einfügung) ergibt „Eins Zwei Drei“; Undo stellt Markierungen her",
@@ -234,7 +234,7 @@
   {
    "name": "P4 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
    "ok": true,
-   "detail": "{'buttons': 16, 'overlap': [], 'overflow': False, 'page_fits': True}"
+   "detail": "{'buttons': 18, 'overlap': [], 'overflow': False, 'page_fits': True}"
   },
   {
    "name": "P4 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
@@ -254,7 +254,7 @@
   {
    "name": "P4 docx: echte w:ins und w:del mit w:delText, Autor und Datum",
    "ok": true,
-   "detail": "{'ins': [{'id': '7', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z', 'text': 'ZweiPlus'}], 'del': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z', 'text': 'Zwei'}], 'para_kids': [['r', 'del', 'ins', 'r']]}"
+   "detail": "{'ins': [{'id': '7', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z', 'text': 'ZweiPlus'}], 'del': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z', 'text': 'Zwei'}], 'para_kids': [['r', 'del', 'ins', 'r']]}"
   },
   {
    "name": "P4 docx: Markierungen stehen an der richtigen Stelle (del „Zwei“ vor ins „ZweiPlus“)",
@@ -294,7 +294,7 @@
   {
    "name": "P4 Rundlauf: frisches Profil zeigt Markierungen und Autoren",
    "ok": true,
-   "detail": "['Eins ZweiZweiPlus Drei', [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:22.559Z'}]]"
+   "detail": "['Eins ZweiZweiPlus Drei', [{'text': 'Zwei', 'kind': 'del', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}, {'text': 'ZweiPlus', 'kind': 'ins', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:09:36.613Z'}]]"
   },
   {
    "name": "P4 Rundlauf: nach „Alle übernehmen“ Endtext ohne Markierungen",

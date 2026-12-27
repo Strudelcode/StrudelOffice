@@ -1,0 +1,9 @@
+/workspace/chats/163695633b9c6bd035379946/target/debug/build/bumpalo/1dfe97aa64eda46f/out/bumpalo-1dfe97aa64eda46f.d: /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/lib.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/alloc.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/../README.md
+
+/workspace/chats/163695633b9c6bd035379946/target/debug/build/bumpalo/1dfe97aa64eda46f/out/libbumpalo-1dfe97aa64eda46f.rlib: /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/lib.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/alloc.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/../README.md
+
+/workspace/chats/163695633b9c6bd035379946/target/debug/build/bumpalo/1dfe97aa64eda46f/out/libbumpalo-1dfe97aa64eda46f.rmeta: /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/lib.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/alloc.rs /workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/../README.md
+
+/workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/lib.rs:
+/workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/alloc.rs:
+/workspace/homes/163695633b9c6bd035379946/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4/src/../README.md:

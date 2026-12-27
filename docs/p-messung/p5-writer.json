@@ -16,7 +16,7 @@
  },
  "anzeige": {
   "1280": {
-   "buttons": 16,
+   "buttons": 18,
    "overlap": [],
    "overflow": false,
    "page_fits": true
@@ -39,7 +39,7 @@
    {
     "id": "5",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:27.088Z",
+    "date": "2026-12-27T04:10:30.536Z",
     "old": "<ns0:rPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />"
    }
   ],
@@ -47,7 +47,7 @@
    {
     "id": "6",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:27.966Z",
+    "date": "2026-12-27T04:10:31.322Z",
     "old": "<ns0:pPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />"
    }
   ],
@@ -55,7 +55,7 @@
    {
     "id": "3",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:25.913Z"
+    "date": "2026-12-27T04:10:29.427Z"
    }
   ],
   "mark_del": [],
@@ -63,19 +63,19 @@
    {
     "id": "2",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:25.322Z",
+    "date": "2026-12-27T04:10:28.869Z",
     "text": "schöne"
    },
    {
     "id": "1",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:25.298Z",
+    "date": "2026-12-27T04:10:28.846Z",
     "text": " "
    },
    {
     "id": "4",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:26.229Z",
+    "date": "2026-12-27T04:10:29.740Z",
     "text": "Neu"
    }
   ],
@@ -141,7 +141,7 @@
     "art": "para",
     "id": 6,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:27.966Z",
+    "date": "2026-12-27T04:10:31.322Z",
     "old": {
      "align": "left"
     }
@@ -152,7 +152,7 @@
     "text": "Hallo",
     "id": 5,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:27.088Z",
+    "date": "2026-12-27T04:10:30.536Z",
     "old": {
      "bold": false
     }
@@ -163,7 +163,7 @@
     "kind": "ins",
     "id": 3,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:18:25.913Z"
+    "date": "2026-12-27T04:10:29.427Z"
    }
   ],
   "notes": [
@@ -175,12 +175,12 @@
   {
    "name": "P5 Zeichenformate einzeln erfasst (Fett, Kursiv, Unterstreichen, Schriftart, Größe, Farbe) mit alten Werten",
    "ok": true,
-   "detail": "[{'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}}, {'text': ' '}, {'text': 'Zwei', 'italic': True, 'format_rev': {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:58.508Z', 'old': {'italic': False}}}, {'text': ' '}, {'text': 'Drei', 'underline': True, 'format_rev': {'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:59.302Z', 'old': {'underline': False}}}, {'text': ' '}, {'text': 'Vier"
+   "detail": "[{'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:04.536Z', 'old': {'bold': False}}}, {'text': ' '}, {'text': 'Zwei', 'italic': True, 'format_rev': {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:05.319Z', 'old': {'italic': False}}}, {'text': ' '}, {'text': 'Drei', 'underline': True, 'format_rev': {'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:06.090Z', 'old': {'underline': False}}}, {'text': ' '}, {'text': 'Vier"
   },
   {
    "name": "P5 Absatzformate erfasst (Ausrichtung zentriert, Formatvorlage Titel) mit alten Werten",
    "ok": true,
-   "detail": "['center', {'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:02.488Z', 'old': {'align': 'left'}}, 'title', {'id': 8, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:03.273Z', 'old': {'style': None}}]"
+   "detail": "['center', {'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:09.170Z', 'old': {'align': 'left'}}, 'title', {'id': 8, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:09.954Z', 'old': {'style': None}}]"
   },
   {
    "name": "P5 Randmarken nennen die Formatänderungen",
@@ -195,7 +195,7 @@
   {
    "name": "P5 Format an Auswahl über mehrere Absätze erfasst (Unterstreichen in Absatz 1 und 2)",
    "ok": true,
-   "detail": "[{'para': 0, 'art': 'para', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:02.488Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Eins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}, {'para': 0, 'art': 'char', 'text': 'Zwei', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:58.508Z', 'old': {'italic': False}}, {'para': 0, 'art': 'char', 'text': 'Drei', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T"
+   "detail": "[{'para': 0, 'art': 'para', 'id': 7, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:09.170Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Eins', 'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:04.536Z', 'old': {'bold': False}}, {'para': 0, 'art': 'char', 'text': 'Zwei', 'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:05.319Z', 'old': {'italic': False}}, {'para': 0, 'art': 'char', 'text': 'Drei', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-27T"
   },
   {
    "name": "P5 Anzeigearten: Alle mit Marken, Ohne Markierungen neu (fett, Georgia, rot, zentriert), Original alt (normal, schwarz, links)",
@@ -205,7 +205,7 @@
   {
    "name": "P5 Absatz- und Zeichenformat einzeln übernehmen/ablehnen mit Undo",
    "ok": true,
-   "detail": "[(None, 'center'), (True, None), True, True, (None, 'left'), {}, {'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:17:57.672Z', 'old': {'bold': False}}}, True]"
+   "detail": "[(None, 'center'), (True, None), True, True, (None, 'left'), {}, {'text': 'Eins', 'bold': True, 'format_rev': {'id': 1, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:04.536Z', 'old': {'bold': False}}}, True]"
   },
   {
    "name": "P5 „Alle übernehmen“ behält neuen Text und neue Formate, entfernt alle Marken",
@@ -250,7 +250,7 @@
   {
    "name": "P5 Gemischt: Textänderungen, Fett, Ausrichtung und Enter-Marke gleichzeitig erfasst",
    "ok": true,
-   "detail": "('Hallo schöne Welt\\nNeu', 2, [{'text': 'schöne', 'kind': 'ins', 'id': 2}, {'text': ' ', 'kind': 'ins', 'id': 1}, {'text': 'Neu', 'kind': 'ins', 'id': 4}], [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'dat"
+   "detail": "('Hallo schöne Welt\\nNeu', 2, [{'text': 'schöne', 'kind': 'ins', 'id': 2}, {'text': ' ', 'kind': 'ins', 'id': 1}, {'text': 'Neu', 'kind': 'ins', 'id': 4}], [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:31.322Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:30.536Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'dat"
   },
   {
    "name": "P5 Springen zur nächsten/vorherigen Änderung erfasst Text- und Formatänderungen",
@@ -280,7 +280,7 @@
   {
    "name": "P5 Anzeige 1280px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
    "ok": true,
-   "detail": "{'buttons': 16, 'overlap': [], 'overflow': False, 'page_fits': True}"
+   "detail": "{'buttons': 18, 'overlap': [], 'overflow': False, 'page_fits': True}"
   },
   {
    "name": "P5 Anzeige 800px: keine Überlappung, kein waagerechter Überlauf, Seite passt",
@@ -300,7 +300,7 @@
   {
    "name": "P5 docx: w:rPrChange, w:pPrChange und Absatzmarke w:rPr/w:ins mit Autor und Datum",
    "ok": true,
-   "detail": "{'rPrChange': [{'id': '5', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': '<ns0:rPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'pPrChange': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': '<ns0:pPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'mark_ins': [{'id': '3', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:25.913Z'}], 'mark_del': [], 'ins': [{'id': '2', 'author"
+   "detail": "{'rPrChange': [{'id': '5', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:30.536Z', 'old': '<ns0:rPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'pPrChange': [{'id': '6', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:31.322Z', 'old': '<ns0:pPr xmlns:ns0=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" />'}], 'mark_ins': [{'id': '3', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:29.427Z'}], 'mark_del': [], 'ins': [{'id': '2', 'author"
   },
   {
    "name": "P5 docx: python-docx öffnet die Datei gültig",
@@ -335,7 +335,7 @@
   {
    "name": "P5 Rundlauf: frisches Profil zeigt Format- und Absatzmarken mit Autoren",
    "ok": true,
-   "detail": "{'text': 'Hallo schöne Welt\\nNeu', 'paras': 2, 'fmt_revs': [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.966Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:27.088Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:18:25.913Z'}], 'notes': ['fett geändert · Ausrichtung zentriert', '¶ Absatz ei"
+   "detail": "{'text': 'Hallo schöne Welt\\nNeu', 'paras': 2, 'fmt_revs': [{'para': 0, 'art': 'para', 'id': 6, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:31.322Z', 'old': {'align': 'left'}}, {'para': 0, 'art': 'char', 'text': 'Hallo', 'id': 5, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:30.536Z', 'old': {'bold': False}}, {'para': 1, 'art': 'mark', 'kind': 'ins', 'id': 3, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:10:29.427Z'}], 'notes': ['fett geändert · Ausrichtung zentriert', '¶ Absatz ei"
   },
   {
    "name": "P5 Rundlauf: nach „Alle übernehmen“ Endtext mit neuer Formatierung ohne Marken",

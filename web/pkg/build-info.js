@@ -1,1 +1,1 @@
-window.STRUDEL_BUILD = {"wasmBytes": 2473051, "jsBytes": 53580, "cssBytes": 104730};
+window.STRUDEL_BUILD = {"wasmBytes": 3216336, "jsBytes": 55489, "cssBytes": 114435};

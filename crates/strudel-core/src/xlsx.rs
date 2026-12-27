@@ -1398,6 +1398,7 @@ pub fn import_xlsx(data: &[u8], name: &str) -> Result<Workbook, String> {
             wb.sheets.iter_mut().for_each(|s| s.hidden = false);
         }
     }
+    wb.sanitize_loaded();
     Ok(wb)
 }
 

@@ -2,7 +2,7 @@
  {
   "teil": "writer",
   "datei": "downloads/p1/p1-writer-raender.pdf",
-  "bytes": 14229,
+  "bytes": 13630,
   "seiten_pdf": 2,
   "seiten_vorschau": 2,
   "seiten_erwartet_text": "2 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument",
@@ -16,10 +16,10 @@
     841.9
    ]
   ],
-  "text_seite1": "01 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem Buchlayout,  Spiegelrändern und Bundsteg. Satzspieg",
-  "text_seite2": "08 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem Buchlayout,  Spiegelrändern und Bundsteg. Satzspieg",
+  "text_seite1": "01 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem  Buchlayout, Spiegelrändern und Bundsteg. Satzspieg",
+  "text_seite2": "08 Satzspiegel und Ränder: Dieser Absatz prüft den PDF-Druck mit dem  Buchlayout, Spiegelrändern und Bundsteg. Satzspieg",
   "rand_links_p1_pt": 116.2,
-  "rand_unten_p1_pt": 263.7,
+  "rand_unten_p1_pt": 148.2,
   "oberkante_p1_pt": 745.2,
   "polsterung": "113.386px 75.5906px 75.5906px 154.961px",
   "preview": "2 Seite(n) · DIN A4 · Ränder, Kopf- und Fußzeile wie im Dokument",
@@ -28,7 +28,7 @@
  {
   "teil": "calc",
   "datei": "downloads/p1/p1-calc-diagramm.pdf",
-  "bytes": 20957,
+  "bytes": 20670,
   "seiten_pdf": 1,
   "seiten_vorschau": 1,
   "groessen_pt": [
@@ -59,7 +59,7 @@
  {
   "teil": "slides",
   "datei": "downloads/p1/p1-slides-handzettel2.pdf",
-  "bytes": 19955,
+  "bytes": 13408,
   "seiten_pdf": 2,
   "seiten_vorschau": 2,
   "seiten_hinweis": "3 Folie(n) · Handzettel mit 2 Folie(n) pro Seite · kleine Folienbilder mit Foliennummern",

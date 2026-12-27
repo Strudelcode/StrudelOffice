@@ -1,0 +1,61 @@
+{
+ "laeufe": {
+  "writer": {
+   "start_mb": 3.36,
+   "nach_20s_mb": 3.38,
+   "nach_30s_mb": 2.9,
+   "nach_40s_mb": 2.91,
+   "peer_start_mb": 4.49,
+   "peer_nach_40s_mb": 2.92,
+   "start": 3527212,
+   "nach_30s": 3040616,
+   "nach_40s": 3048188,
+   "peer_start": 4708084,
+   "peer_nach_40s": 3062764,
+   "wachstum_40s_prozent": -13.58,
+   "peer_wachstum_40s_prozent": -34.95,
+   "errors": [],
+   "sprache": "de"
+  },
+  "calc": {
+   "start_mb": 2.76,
+   "nach_20s_mb": 2.78,
+   "nach_30s_mb": 2.72,
+   "nach_40s_mb": 2.72,
+   "peer_start_mb": 2.84,
+   "peer_nach_40s_mb": 2.75,
+   "start": 2892544,
+   "nach_30s": 2847680,
+   "nach_40s": 2857168,
+   "peer_start": 2977584,
+   "peer_nach_40s": 2883344,
+   "wachstum_40s_prozent": -1.22,
+   "peer_wachstum_40s_prozent": -3.16,
+   "errors": [],
+   "sprache": "de"
+  },
+  "slides": {
+   "start_mb": 2.82,
+   "nach_20s_mb": 2.84,
+   "nach_30s_mb": 2.7,
+   "nach_40s_mb": 2.71,
+   "peer_start_mb": 3.92,
+   "peer_nach_40s_mb": 2.71,
+   "start": 2958988,
+   "nach_30s": 2832772,
+   "nach_40s": 2846332,
+   "peer_start": 4112644,
+   "peer_nach_40s": 2842932,
+   "wachstum_40s_prozent": -3.81,
+   "peer_wachstum_40s_prozent": -30.87,
+   "errors": [],
+   "sprache": "de"
+  }
+ },
+ "wasm_bytes": 2895724,
+ "checks": {
+  "ok": 9,
+  "fails": 0
+ },
+ "fehlgeschlagen": []
+}

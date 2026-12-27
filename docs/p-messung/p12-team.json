@@ -1,0 +1,25 @@
+{
+ "checks": {
+  "ok": 126,
+  "fails": 0
+ },
+ "fehlgeschlagen": [],
+ "sprachen": [
+  "de",
+  "en",
+  "ru"
+ ],
+ "apps": [
+  "writer",
+  "calc",
+  "slides"
+ ],
+ "screenshots": [
+  "01_sitzung_geteilt.png",
+  "02_zweites_fenster_fremder_cursor.png",
+  "03_gleichzeitige_aenderungen.png",
+  "04_sitzung_beendet.png",
+  "05_calc_geteilt.png",
+  "06_slides_geteilt.png"
+ ]
+}

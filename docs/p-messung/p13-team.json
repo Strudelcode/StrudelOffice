@@ -1,0 +1,24 @@
+{
+ "checks": {
+  "ok": 99,
+  "fails": 0
+ },
+ "fehlgeschlagen": [],
+ "sprachen": [
+  "de",
+  "en",
+  "ru"
+ ],
+ "beitritt_grosse_mappe_ms": {
+  "de": 1590,
+  "en": 1617,
+  "ru": 1539
+ },
+ "screenshots": [
+  "01_dialog_hinweis.png",
+  "02_rueckgaengig_empfaenger.png",
+  "03_nach_neuladen.png",
+  "04_sitzung_weg_nach_neuladen.png",
+  "05_grosse_mappe_geladen.png"
+ ]
+}

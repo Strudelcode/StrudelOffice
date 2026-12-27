@@ -577,3 +577,47 @@ Keine Produktionsseite, keine Commits.
 - Das Menüband erscheint beim Öffnen großer Dokumente zuerst mit der Breiten-Näherung und wird nach 500 ms exakt ausgerichtet; sichtbar ist kein Sprung im Inhalt.
 - Neue Screenshots in `shots/p10/`: `p10-writer-gross.png` (20k-Dokument mit Wellenlinien), `p10-calc-200k.png` (Calc mit 200.000 Formeln in Formelanzeige), `p10-speicher.png` (Speichertafel).
 - Übrige Oberfläche unverändert.
+
+## Nachtrag P11 (27.12.2026): Sprachrunde DE/EN/RU
+
+- Der Globus-Knopf oben rechts in der Titelleiste zeigt das Kürzel **DE**, **EN** oder **RU**; ein Klick öffnet ein kleines Menü mit den drei Sprachen inkl. Häkchen und Muttersprachnamen. Die Einstellungen haben den Abschnitt „SPRACHE“ mit drei großen Zeilenknöpfen (Deutsch / English / Русский) und „Fertig“. Beim ersten Start erscheint die Sprachwahl als heller Dialog mit Marke StrudelOffice, gold-blauem Rahmen wie die übrigen Dialoge, Badge „Vom Browser erkannt“ an der erkannten Sprache und Knopf „Weiter“.
+- Übersetzte Menübänder, Dialoge und Statusleisten behalten Aussehen, Farben, Symbole und Anordnung; nur Texte, Tooltips, ARIA-Beschriftungen und Platzhalter wechseln. Fehler behoben: Statusleisten-Spans in Writer/Calc/Slides verlieren ihre Kennung nicht mehr beim Übersetzen (Überschriften-Zähler und Zoom bleiben an ihrem Platz).
+- Rechtschreibung: In EN/RU erscheint im Register „Überprüfen“ statt der roten Linien der Hinweis „Eigene Prüfung nur für Deutsch …“; das Rechtschreibfenster zeigt einen hellgrünen Kasten mit dem Aus-Hinweis, die Statusleiste die Sprache (z. B. English (United States), Русский (Россия)). In DE bleibt alles wie P9.
+- Serienbrief-Platzhalter zeigen in EN/RU lokalisierte Namen (z. B. «Street», «Улица»), im Dokument selbst bleibt der Feldcode «Straße». Das Rechtschreibfenster nennt die Wörterbuchsprachen weiter auf Deutsch (Deutsch (Österreich), Deutsch (Schweiz)).
+- Screenshots `shots/p11/`: `p11-writer-de/en/ru.png`, `p11-calc-de/en/ru.png`, `p11-slides-de/en/ru.png`, `p11-settings-de/en/ru.png`, `p11-dialog-spell-de/en/ru.png`, `p11-home-de/en/ru.png`.
+- Übrige Oberfläche unverändert.
+
+## Nachtrag P12 (27.12.2026): Zusammenarbeit, erster Teil
+
+- Im Register „Überprüfen“ steht bei Writer, Calc und Slides rechts die neue Gruppe **Zusammenarbeiten** mit dem Befehl „Zusammenarbeiten“ (Dialog) und dem Schalter **Sitzung teilen** (aktiver Zustand grün hinterlegt, Symbol `◉`). Das Menüband bleibt in allen drei Programmen in seiner gewohnten Reihenfolge; der neue Befehl sitzt am rechten Rand der Gruppe „Überprüfen“.
+- In der Titelleiste erscheint bei aktiver Sitzung direkt neben dem Dateinamen ein grüner Badge **„Sitzung K7QF“** mit kleinem Live-Punkt; nach dem Ende wird daraus ein roter Badge **„Sitzung beendet“**. Rechts daneben zeigen farbige Punkte mit zweistelligem Kürzel und Cursorposition (z. B. `9W` · `Absatz 2 · Zeichen 2`) die anderen Fenster; in Calc heißt die Position `Zelle A1`, in Slides `Folie 1`.
+- Das Dialogfenster „Zusammenarbeiten“ nutzt denselben hellen Kartenstil wie die übrigen Dialoge: Statuszeile (grün bei aktiver Sitzung, rot bei beendet, grau bei keiner Sitzung), Schalter, großes Kennungsfeld in Monospace, Mitgliederliste mit farbigen Punkten, Beitrittszeile mit Code-Eingabefeld und blauem „Beitreten“ sowie „Schließen“. Angebotene Sitzungen erscheinen als fertige Knöpfe „Sitzung K7QF beitreten“.
+- Im Dokument zeigt eine dünne farbige Cursor-Markierung (2 px Strich im Writer mit kleinem Kürzelanhänger, Rahmen um Calc-Zelle oder Slides-Objekt) die Stelle des anderen Fensters; sie liegt über dem Inhalt, fängt keine Klicks ab und verschwindet mit dem Fenster.
+- Alle neuen Texte sind in DE/EN/RU übersetzt (einschließlich Tooltips und Positionsbeschriftungen). Screenshots `shots/p12/`: `01_sitzung_geteilt.png`, `02_zweites_fenster_fremder_cursor.png`, `03_gleichzeitige_aenderungen.png`, `04_sitzung_beendet.png`, `05_calc_geteilt.png`, `06_slides_geteilt.png`.
+- Übrige Oberfläche, Einzelfenster-Betrieb und Datei-Dialoge unverändert.
+
+
+
+## Nachtrag P13 (27.12.2026): Zusammenarbeit, zweiter Teil
+
+- Ladehinweis: Der Dialogstatus zeigt bei Beitritt/Wiederverbindung „Stand wird geladen …“ als gelbliche Zeile (`.collab-status.loading`, `#collab-status`), die Titelleiste während des Wiederverbindens einen kleinen gelben Badge „Stand wird geladen …“ (`.tb-collab-loading`, `#tb-collab-loading`) direkt neben dem Sitzungs-Badge. Nach dem Laden verschwinden beide.
+- Gerätehinweis: Im Dialog „Zusammenarbeiten“ steht unter dem Inhalt ein grauer Info-Kasten (`.collab-device-hint`, `#collab-device-hint`) mit „Eine Sitzung gilt nur im selben Browser auf demselben Gerät.“, in DE/EN/RU übersetzt. Der bestehende Hinweis im Kennungsfeld („Mit anderen Fenstern im selben Browser teilen. Kein Server, kein Netzwerk.“) bleibt.
+- Sitzung beendet nach F5: gleicher roter Badge „Sitzung beendet“ in der Titelleiste, Schalter „Sitzung teilen“ aus; nach dem Wiederverbinden steht der Schalter wieder grün auf „geteilt“.
+- Keine weiteren Oberflächenänderungen; Menübänder, Dialoge, Statusleisten und Einzelfenster-Betrieb bleiben wie in P12. Screenshots in `shots/p13/`: `01_dialog_hinweis.png`, `02_rueckgaengig_empfaenger.png`, `03_nach_neuladen.png`, `04_sitzung_weg_nach_neuladen.png`, `05_grosse_mappe_geladen.png`.
+
+
+
+## Nachtrag P14 (27.12.2026): Lebenszeichen und Fortschritt
+
+- Der Ladehinweis im Dialog und der gelbe Badge in der Titelleiste zeigen jetzt echte Prozentwerte: „Stand wird geladen … 17 %“, „… 52 %“, „… 95 %“, „… 96 %“ (DE/EN/RU, Vorlage `Stand wird geladen … {} %`). Die Prozentwerte laufen während der stückweisen Übertragung sichtbar durch; danach verschwindet der Dialog wie bisher.
+- Die Anwesenheitsanzeige bleibt optisch unverändert (grüner Sitzungs-Badge, farbige Punkte mit Kürzel und Position, dünne Cursor-Markierung im Dokument, Mitgliederliste im Dialog). Neu ist das Verhalten: Verschwindet das Lebenszeichen eines Fensters länger als 6 s, verschwinden Punkt, Cursor-Markierung und Dialogeintrag; der Dialog zeigt dann „Noch kein anderes Fenster beigetreten.“ (bzw. die verbleibenden Mitglieder). Kommt das Fenster zurück, erscheinen Punkt, Cursor und Eintrag wieder.
+- Rückgängig über F5 bleibt bewusst ohne Persistenz (Verlauf beginnt nach dem Neuladen leer); die Sitzung selbst verbindet sich weiter automatisch wieder.
+- Keine weiteren Oberflächenänderungen; Screenshots in `shots/p14/`: `01_fortschritt.png`, `02_peer_verschwunden.png`, `03_peer_wieder_da.png`.
+
+
+## Nachtrag P15 (27.12.2026): Englische Rechtschreibung
+
+- Keine sichtbare Umgestaltung: Die roten Wellenlinien, das Rechtschreibfenster, das Kontextmenü und der Wörterbuchbereich sehen in Englisch genauso aus wie in Deutsch. Neu ist nur, dass sie in englischer Oberfläche jetzt gefüllt und aktiv sind.
+- Hinweise: Im Menüband „Überprüfen“ steht jetzt „Eigene Prüfung für Deutsch und Englisch … In Russisch ist die Prüfung aus“ (DE/EN/RU übersetzt). Das Rechtschreibfenster zeigt den grauen Aus-Hinweis `#w-sp-off` nur noch in Russisch; in Englisch erscheinen Fehlerzähler, Vorschläge und Wörterbuch. Die Statusleiste zeigt in Englisch „English (United States)“ ohne Zusatz, in Russisch „Русский (Россия) · без проверки“ mit sichtbarem Aus-Hinweis.
+- Das Sprachfeld im Rechtschreibfenster bietet zusätzlich `English (United States)`, `English (United Kingdom)` und `Русский (Россия)`; die Oberflächensprache bestimmt die Prüfung. Fehlende Dialogtexte (Vorschläge:, Ändern, Ändern alle, Ignorieren alle, ‹ Zurück, Weiter ›) sind in EN/RU übersetzt.
+- Screenshots in `shots/p15/`: `p15-en-wellen.png`, `p15-en-vorschlaege.png`, `p15-en-fenster.png`, `p15-en-woerterbuch.png`, `p15-de-unveraendert.png`, `p15-ru-hinweis.png`, `p15-ru-fenster.png`, `p15-idle-de.png`, `p15-idle-en.png`.

@@ -5,6 +5,7 @@
 //! tested natively and reused by the WebAssembly front end.
 
 pub mod calc;
+pub mod collab;
 pub mod docx;
 pub mod i18n;
 pub mod ooxml;

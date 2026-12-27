@@ -20,7 +20,7 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-26T04:16:43.162Z",
+    "date": "2026-12-27T04:08:58.420Z",
     "text": "Bitte prüfen."
    }
   ]
@@ -70,13 +70,13 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-26T04:16:43.162Z",
+    "date": "2026-12-27T04:08:58.420Z",
     "text": "Bitte prüfen."
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:16:44.222Z",
+    "date": "2026-12-27T04:08:59.423Z",
     "text": "Am Cursor."
    }
   ]
@@ -119,19 +119,19 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-26T04:16:43.162Z",
+    "date": "2026-12-27T04:08:58.420Z",
     "text": "Bitte prüfen."
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:16:44.222Z",
+    "date": "2026-12-27T04:08:59.423Z",
     "text": "Am Cursor."
    },
    {
     "id": 3,
     "author": "Bert",
-    "date": "2026-12-26T04:16:45.058Z",
+    "date": "2026-12-27T04:09:00.156Z",
     "text": "Antwort eins.",
     "parent": 1
    }
@@ -447,7 +447,7 @@
    {
     "id": "1",
     "author": "StrudelOffice",
-    "date": "2026-12-26T04:16:43.162Z",
+    "date": "2026-12-27T04:08:58.420Z",
     "text": "Bitte prüfen.",
     "paras": [
      "20000001"
@@ -456,7 +456,7 @@
    {
     "id": "2",
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:16:44.222Z",
+    "date": "2026-12-27T04:08:59.423Z",
     "text": "Am Cursor.",
     "paras": [
      "20000002"
@@ -465,7 +465,7 @@
    {
     "id": "3",
     "author": "Bert",
-    "date": "2026-12-26T04:16:45.058Z",
+    "date": "2026-12-27T04:09:00.156Z",
     "text": "Antwort eins.",
     "paras": [
      "20000003"
@@ -573,13 +573,13 @@
    {
     "id": 0,
     "author": "Erika Fremd",
-    "date": "2026-12-26T04:17:01Z",
+    "date": "2026-12-27T04:09:14Z",
     "text": "Fremder Kommentar"
    },
    {
     "id": 1,
     "author": "Max Mustermann",
-    "date": "2026-12-26T04:17:01Z",
+    "date": "2026-12-27T04:09:14Z",
     "text": "Zweite Anmerkung"
    }
   ]
@@ -634,20 +634,20 @@
    {
     "id": 1,
     "author": "StrudelOffice",
-    "date": "2026-12-26T04:16:43.162Z",
+    "date": "2026-12-27T04:08:58.420Z",
     "text": "Bitte prüfen.",
     "done": true
    },
    {
     "id": 2,
     "author": "Anna Prüfer",
-    "date": "2026-12-26T04:16:44.222Z",
+    "date": "2026-12-27T04:08:59.423Z",
     "text": "Am Cursor."
    },
    {
     "id": 3,
     "author": "Bert",
-    "date": "2026-12-26T04:16:45.058Z",
+    "date": "2026-12-27T04:09:00.156Z",
     "text": "Antwort eins.",
     "parent": 1
    }
@@ -668,7 +668,7 @@
   {
    "name": "P3 Kommentar 1 im Modell an der richtigen Stelle (Lauf 'Erster Satz' mit comments=[1])",
    "ok": true,
-   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.'}]"
+   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-27T04:08:58.420Z', 'text': 'Bitte prüfen.'}]"
   },
   {
    "name": "P3 Kommentar 2 als Punkt-Anker an der Cursorstelle (Nummer 2, Autor Anna Prüfer)",
@@ -678,12 +678,12 @@
   {
    "name": "P3 Autor änderbar (Einstellung im Register Überprüfen)",
    "ok": true,
-   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.'}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.'}]"
+   "detail": "[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-27T04:08:58.420Z', 'text': 'Bitte prüfen.'}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:08:59.423Z', 'text': 'Am Cursor.'}]"
   },
   {
    "name": "P3 Antwort auf Kommentar 1 (Autor Bert, Text, genau eine Ebene)",
    "ok": true,
-   "detail": "[[{'id': 3, 'author': 'Bert', 'date': '2026-12-26T04:16:45.058Z', 'text': 'Antwort eins.', 'parent': 1}], [{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904,"
+   "detail": "[[{'id': 3, 'author': 'Bert', 'date': '2026-12-27T04:09:00.156Z', 'text': 'Antwort eins.', 'parent': 1}], [{'id': '1', 'cls': 'w-cmt-card active', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 391.296875, 'left': 904,"
   },
   {
    "name": "P3 Erledigt markiert Kommentar 1, bleibt sichtbar",
@@ -698,7 +698,7 @@
   {
    "name": "P3 Kommentar löschen entfernt Kommentar 2, Nummern bleiben fortlaufend",
    "ok": true,
-   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 299, 'left': 904, 'right': 1184, 'bottom': 430.1875, 'pos': 'absolute'}], [{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26"
+   "detail": "[[{'id': '1', 'cls': 'w-cmt-card done', 'text': 'Bitte prüfen.', 'author': 'StrudelOffice', 'num': '1', 'replies': [{'author': 'Bert', 'text': 'Antwort eins.'}], 'top': 299, 'left': 904, 'right': 1184, 'bottom': 430.1875, 'pos': 'absolute'}], [{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-27"
   },
   {
    "name": "P3 Rückgängig/Wiederholen für Löschen stellt Kommentar 2 samt Nummer wieder her",
@@ -773,7 +773,7 @@
   {
    "name": "P3 docx: echtes word/comments.xml mit 3 Kommentaren (2 Wurzeln + Antwort), Autoren, Datum, Texten",
    "ok": true,
-   "detail": "[{'id': '1', 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.', 'paras': ['20000001']}, {'id': '2', 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.', 'paras': ['20000002']}, {'id': '3', 'author': 'Bert', 'date': '2026-12-26T04:16:"
+   "detail": "[{'id': '1', 'author': 'StrudelOffice', 'date': '2026-12-27T04:08:58.420Z', 'text': 'Bitte prüfen.', 'paras': ['20000001']}, {'id': '2', 'author': 'Anna Prüfer', 'date': '2026-12-27T04:08:59.423Z', 'text': 'Am Cursor.', 'paras': ['20000002']}, {'id': '3', 'author': 'Bert', 'date': '2026-12-27T04:09:"
   },
   {
    "name": "P3 docx: commentRangeStart/End/commentReference im Dokument (Bereich + Punkt-Anker, Antwort am selben Anker)",
@@ -828,7 +828,7 @@
   {
    "name": "P3 Rundlauf: Modell mit 3 Kommentaren, Antwort mit Elternverweis, Anker an richtiger Stelle",
    "ok": true,
-   "detail": "[[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-26T04:16:43.162Z', 'text': 'Bitte prüfen.', 'done': True}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-26T04:16:44.222Z', 'text': 'Am Cursor.'}, {'id': 3, 'author': 'Bert', 'date': '2026-12-26T04:16:45.058Z', 'text': 'Antwort eins.', 'p"
+   "detail": "[[{'id': 1, 'author': 'StrudelOffice', 'date': '2026-12-27T04:08:58.420Z', 'text': 'Bitte prüfen.', 'done': True}, {'id': 2, 'author': 'Anna Prüfer', 'date': '2026-12-27T04:08:59.423Z', 'text': 'Am Cursor.'}, {'id': 3, 'author': 'Bert', 'date': '2026-12-27T04:09:00.156Z', 'text': 'Antwort eins.', 'p"
   },
   {
    "name": "P3 Rundlauf: keine JS-/Konsolenfehler",

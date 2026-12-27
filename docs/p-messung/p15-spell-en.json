@@ -1,0 +1,30 @@
+{
+ "en_wellen": {
+  "text": "On Monday I don't think it's wrong for Alice and Bob to visit London. This is teh speling test with a recieve mistake and Quuxelzauber.",
+  "highlights": [
+   "teh",
+   "speling",
+   "recieve",
+   "Quuxelzauber"
+  ]
+ },
+ "en_vorschlaege": [
+  "spelling",
+  "spewing",
+  "feeling"
+ ],
+ "en_woerterbuch": {
+  "store": [
+   "speling"
+  ],
+  "highlights": [
+   "teh",
+   "recieve",
+   "Quuxelzauber"
+  ]
+ },
+ "checks": {
+  "ok": 20,
+  "fails": 0
+ }
+}

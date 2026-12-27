@@ -1,15 +1,19 @@
-//! Offline German spell checking for Writer.
+//! Offline spell checking for Writer (German and English).
 //!
-//! The bundled word list is a compressed frequency list embedded in the WASM
-//! module. It is never unpacked as a whole: the module keeps a small block
-//! index and decompresses only the 128-word block needed for a lookup.
+//! Both bundled word lists are compressed frequency lists embedded in the WASM
+//! module (German: FrequencyWords de_50k + davidak/wortliste; English:
+//! FrequencyWords en_full/en_50k, CC BY-SA 4.0). They are never unpacked as a
+//! whole: the module keeps a small block index and decompresses only the
+//! 128-word block needed for a lookup. Russian is intentionally not checked.
 
+use crate::i18n::Lang;
 use crate::writer::Document;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const DATA: &[u8] = include_bytes!("../data/de_DE_50k.dict");
+const DATA_EN: &[u8] = include_bytes!("../data/en_US_50k.dict");
 const BLOCK_WORDS: usize = 128;
 
 #[derive(Clone, Copy)]
@@ -27,8 +31,9 @@ struct Entry {
     rank: u32,
 }
 
-/// Kleiner LRU-Cache für dekomprimierte Blöcke (16 x 128 Wörter). Die große
-/// Wortliste bleibt komprimiert im WASM-Paket; nur wenige Blöcke liegen im Heap.
+/// Kleiner LRU-Cache für dekomprimierte Blöcke (16 x 128 Wörter). Die großen
+/// Wortlisten bleiben komprimiert im WASM-Paket; nur wenige Blöcke liegen im
+/// Heap. Für Deutsch und Englisch gibt es je einen eigenen Cache.
 struct BlockSlot {
     idx: usize,
     /// Entpackter Blocktext (128 Zeilen "wort\tflag\trang").
@@ -47,50 +52,73 @@ const BLOCK_CACHE_SLOTS: usize = 16;
 
 thread_local! {
     static BLOCK_CACHE: RefCell<BlockCache> = RefCell::new(BlockCache { slots: Vec::with_capacity(BLOCK_CACHE_SLOTS), tick: 0 });
+    static BLOCK_CACHE_EN: RefCell<BlockCache> = RefCell::new(BlockCache { slots: Vec::with_capacity(BLOCK_CACHE_SLOTS), tick: 0 });
 }
+
+/// German and English are checked; Russian stays off until a Russian list exists.
+pub fn is_supported(lang: Lang) -> bool {
+    matches!(lang, Lang::De | Lang::En)
+}
+
+fn is_english(lang: Lang) -> bool {
+    matches!(lang, Lang::En)
+}
+
+fn data_for(lang: Lang) -> &'static [u8] {
+    if is_english(lang) { DATA_EN } else { DATA }
+}
+
+static BLOCKS_DE: OnceLock<Vec<BlockRef>> = OnceLock::new();
+static BLOCKS_EN: OnceLock<Vec<BlockRef>> = OnceLock::new();
 
 fn read_u32(data: &[u8], pos: usize) -> u32 {
     u32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
 }
 
-fn blocks() -> &'static Vec<BlockRef> {
-    static INDEX: OnceLock<Vec<BlockRef>> = OnceLock::new();
-    INDEX.get_or_init(|| {
-        if DATA.len() < 8 || &DATA[0..4] != b"SDX1" {
-            return Vec::new();
-        }
-        let n = read_u32(DATA, 4) as usize;
-        let mut out = Vec::with_capacity(n);
-        let mut pos = 8usize;
-        for _ in 0..n {
-            if pos + 9 > DATA.len() {
-                break;
-            }
-            let offset = read_u32(DATA, pos) as usize;
-            let len = read_u32(DATA, pos + 4) as usize;
-            let flen = DATA[pos + 8] as usize;
-            pos += 9;
-            if pos + flen > DATA.len() {
-                break;
-            }
-            out.push(BlockRef { offset, len, first_start: pos, first_len: flen });
-            pos += flen;
-        }
-        out
-    })
-}
-
-fn decode_block(idx: usize) -> Vec<Entry> {
-    let bs = blocks();
-    let Some(b) = bs.get(idx) else { return Vec::new() };
-    let end = b.offset.saturating_add(b.len);
-    if end > DATA.len() {
+fn parse_blocks(data: &[u8]) -> Vec<BlockRef> {
+    if data.len() < 8 || &data[0..4] != b"SDX1" {
         return Vec::new();
     }
-    let Ok(raw) = miniz_oxide::inflate::decompress_to_vec_zlib(&DATA[b.offset..end]) else {
+    let n = read_u32(data, 4) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut pos = 8usize;
+    for _ in 0..n {
+        if pos + 9 > data.len() {
+            break;
+        }
+        let offset = read_u32(data, pos) as usize;
+        let len = read_u32(data, pos + 4) as usize;
+        let flen = data[pos + 8] as usize;
+        pos += 9;
+        if pos + flen > data.len() {
+            break;
+        }
+        out.push(BlockRef { offset, len, first_start: pos, first_len: flen });
+        pos += flen;
+    }
+    out
+}
+
+fn blocks_for(lang: Lang) -> &'static Vec<BlockRef> {
+    if is_english(lang) {
+        BLOCKS_EN.get_or_init(|| parse_blocks(DATA_EN))
+    } else {
+        BLOCKS_DE.get_or_init(|| parse_blocks(DATA))
+    }
+}
+
+fn decode_block(lang: Lang, idx: usize) -> Vec<Entry> {
+    let data = data_for(lang);
+    let bs = blocks_for(lang);
+    let Some(b) = bs.get(idx) else { return Vec::new() };
+    let end = b.offset.saturating_add(b.len);
+    if end > data.len() {
+        return Vec::new();
+    }
+    let Ok(text_raw) = miniz_oxide::inflate::decompress_to_vec_zlib(&data[b.offset..end]) else {
         return Vec::new();
     };
-    let Ok(text) = std::str::from_utf8(&raw) else { return Vec::new() };
+    let Ok(text) = std::str::from_utf8(&text_raw) else { return Vec::new() };
     let mut out = Vec::with_capacity(BLOCK_WORDS);
     for line in text.lines() {
         let mut parts = line.split('\t');
@@ -102,16 +130,17 @@ fn decode_block(idx: usize) -> Vec<Entry> {
     out
 }
 
-fn load_slot(idx: usize) -> BlockSlot {
-    let bs = blocks();
+fn load_slot(lang: Lang, idx: usize) -> BlockSlot {
+    let data = data_for(lang);
+    let bs = blocks_for(lang);
     let Some(b) = bs.get(idx) else {
         return BlockSlot { idx, text: String::new(), lines: Vec::new(), tick: 0 };
     };
     let end = b.offset.saturating_add(b.len);
-    if end > DATA.len() {
+    if end > data.len() {
         return BlockSlot { idx, text: String::new(), lines: Vec::new(), tick: 0 };
     }
-    let Ok(raw) = miniz_oxide::inflate::decompress_to_vec_zlib(&DATA[b.offset..end]) else {
+    let Ok(raw) = miniz_oxide::inflate::decompress_to_vec_zlib(&data[b.offset..end]) else {
         return BlockSlot { idx, text: String::new(), lines: Vec::new(), tick: 0 };
     };
     let Ok(text) = String::from_utf8(raw) else {
@@ -168,31 +197,38 @@ fn lookup_in_slot(slot: &BlockSlot, key: &str) -> Option<u8> {
     None
 }
 
-fn with_block<R>(idx: usize, f: impl FnOnce(&BlockSlot) -> R) -> R {
-    BLOCK_CACHE.with(|c| {
-        let mut c = c.borrow_mut();
-        c.tick += 1;
-        let tick = c.tick;
-        if let Some(slot) = c.slots.iter_mut().find(|s| s.idx == idx) {
-            slot.tick = tick;
-            return f(slot);
-        }
-        let mut slot = load_slot(idx);
+fn with_cache_ref<R>(cache: &RefCell<BlockCache>, lang: Lang, idx: usize, f: impl FnOnce(&BlockSlot) -> R) -> R {
+    let mut c = cache.borrow_mut();
+    c.tick += 1;
+    let tick = c.tick;
+    if let Some(slot) = c.slots.iter_mut().find(|s| s.idx == idx) {
         slot.tick = tick;
-        let pos = if c.slots.len() < BLOCK_CACHE_SLOTS {
-            c.slots.push(slot);
-            c.slots.len() - 1
-        } else {
-            let (pos, _) = c.slots.iter().enumerate().min_by_key(|(_, s)| s.tick).unwrap_or((0, &c.slots[0]));
-            c.slots[pos] = slot;
-            pos
-        };
-        f(&c.slots[pos])
-    })
+        return f(slot);
+    }
+    let mut slot = load_slot(lang, idx);
+    slot.tick = tick;
+    let pos = if c.slots.len() < BLOCK_CACHE_SLOTS {
+        c.slots.push(slot);
+        c.slots.len() - 1
+    } else {
+        let (pos, _) = c.slots.iter().enumerate().min_by_key(|(_, s)| s.tick).unwrap_or((0, &c.slots[0]));
+        c.slots[pos] = slot;
+        pos
+    };
+    f(&c.slots[pos])
 }
 
-fn find_block(key: &str) -> Option<usize> {
-    let bs = blocks();
+fn with_block<R>(lang: Lang, idx: usize, f: impl FnOnce(&BlockSlot) -> R) -> R {
+    if is_english(lang) {
+        BLOCK_CACHE_EN.with(|c| with_cache_ref(c, lang, idx, f))
+    } else {
+        BLOCK_CACHE.with(|c| with_cache_ref(c, lang, idx, f))
+    }
+}
+
+fn find_block(lang: Lang, key: &str) -> Option<usize> {
+    let data = data_for(lang);
+    let bs = blocks_for(lang);
     if bs.is_empty() {
         return None;
     }
@@ -202,7 +238,7 @@ fn find_block(key: &str) -> Option<usize> {
     while lo < hi {
         let mid = (lo + hi) / 2;
         let b = &bs[mid];
-        let first = &DATA[b.first_start..b.first_start + b.first_len];
+        let first = &data[b.first_start..b.first_start + b.first_len];
         if first <= kb {
             lo = mid + 1;
         } else {
@@ -212,10 +248,10 @@ fn find_block(key: &str) -> Option<usize> {
     if lo == 0 { None } else { Some(lo - 1) }
 }
 
-/// Look up a lowercase key in the bundled list.
-fn lookup_flag(key: &str) -> Option<u8> {
-    let idx = find_block(key)?;
-    with_block(idx, |slot| lookup_in_slot(slot, key))
+/// Look up a lowercase key in the bundled list for the given language.
+fn lookup_flag(lang: Lang, key: &str) -> Option<u8> {
+    let idx = find_block(lang, key)?;
+    with_block(lang, idx, |slot| lookup_in_slot(slot, key))
 }
 
 fn cap_first(s: &str) -> String {
@@ -264,7 +300,7 @@ fn part_exists(part: &str, user_words: &[String]) -> bool {
     if key.is_empty() {
         return false;
     }
-    user_has(user_words, &key) || lookup_flag(&key).is_some()
+    user_has(user_words, &key) || lookup_flag(Lang::De, &key).is_some()
 }
 
 /// Word composition rule: two known words may form a compound, optionally with
@@ -295,7 +331,41 @@ fn is_compound(word: &str, user_words: &[String]) -> bool {
     false
 }
 
-fn base_word_ok(word: &str, at_start: bool, user_words: &[String], ignored: &[String]) -> bool {
+fn english_key(word: &str) -> String {
+    word.to_lowercase().replace('\u{2019}', "'")
+}
+
+fn english_ok(word: &str, lang: Lang, user_words: &[String], ignored: &[String]) -> bool {
+    let key = english_key(word);
+    if key.is_empty() {
+        return true;
+    }
+    if ignored_has(ignored, &key) || user_has(user_words, &key) {
+        return true;
+    }
+    if is_all_upper(word) && word.chars().count() <= 5 {
+        return true;
+    }
+    if lookup_flag(lang, &key).is_some() {
+        return true;
+    }
+    // Possessive "John's": the base word is listed, the 's is regular.
+    if let Some(base) = key.strip_suffix("'s") {
+        if !base.is_empty()
+            && (lookup_flag(lang, base).is_some()
+                || user_has(user_words, base)
+                || ignored_has(ignored, base))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn base_word_ok(word: &str, at_start: bool, lang: Lang, user_words: &[String], ignored: &[String]) -> bool {
+    if is_english(lang) {
+        return english_ok(word, lang, user_words, ignored);
+    }
     let key = word.to_lowercase();
     if key.is_empty() {
         return true;
@@ -303,24 +373,21 @@ fn base_word_ok(word: &str, at_start: bool, user_words: &[String], ignored: &[St
     if ignored_has(ignored, &key) || user_has(user_words, &key) {
         return true;
     }
-    // All-uppercase abbreviations are accepted.
     if is_all_upper(word) && word.chars().count() <= 5 {
         return true;
     }
-    if let Some(flag) = lookup_flag(&key) {
+    if let Some(flag) = lookup_flag(lang, &key) {
         let upper = first_is_upper(word);
         let lower = first_is_lower(word);
         if at_start && lower {
-            // At the start of a sentence the first letter must be uppercase.
             return false;
         }
         return match flag {
-            1 => upper,                        // capitalised noun / proper name
-            0 => lower || (at_start && upper), // lowercase word, uppercase allowed at sentence start
-            _ => true,                         // both forms are listed
+            1 => upper,
+            0 => lower || (at_start && upper),
+            _ => true,
         };
     }
-    // Unknown word: try German compounds. Compound words are capitalised as nouns.
     if at_start && first_is_lower(word) {
         return false;
     }
@@ -328,12 +395,15 @@ fn base_word_ok(word: &str, at_start: bool, user_words: &[String], ignored: &[St
 }
 
 /// Wie `is_correct_word`, aber mit bereits klein geschriebenem Schlüssel.
-fn is_correct_word_key(word: &str, at_start: bool, key: &str, user_words: &[String], ignored: &[String]) -> bool {
+fn is_correct_word_key(word: &str, at_start: bool, key: &str, lang: Lang, user_words: &[String], ignored: &[String]) -> bool {
     if word.is_empty() {
         return true;
     }
+    if is_english(lang) {
+        return english_ok(word, lang, user_words, ignored);
+    }
     if word.contains('-') {
-        return is_correct_word(word, at_start, user_words, ignored);
+        return is_correct_word_in(word, at_start, lang, user_words, ignored);
     }
     if key.is_empty() {
         return true;
@@ -344,7 +414,7 @@ fn is_correct_word_key(word: &str, at_start: bool, key: &str, user_words: &[Stri
     if is_all_upper(word) && word.chars().count() <= 5 {
         return true;
     }
-    if let Some(flag) = lookup_flag(key) {
+    if let Some(flag) = lookup_flag(lang, key) {
         let upper = first_is_upper(word);
         let lower = first_is_lower(word);
         if at_start && lower {
@@ -363,7 +433,7 @@ fn is_correct_word_key(word: &str, at_start: bool, key: &str, user_words: &[Stri
 }
 
 /// True if a single word is correct in the given sentence position.
-pub fn is_correct_word(word: &str, at_start: bool, user_words: &[String], ignored: &[String]) -> bool {
+pub fn is_correct_word_in(word: &str, at_start: bool, lang: Lang, user_words: &[String], ignored: &[String]) -> bool {
     let word = word.trim_matches(|c: char| !c.is_alphabetic());
     if word.is_empty() {
         return true;
@@ -371,15 +441,23 @@ pub fn is_correct_word(word: &str, at_start: bool, user_words: &[String], ignore
     if word.contains('-') {
         let mut first = true;
         for part in word.split('-').filter(|p| !p.is_empty()) {
-            if !base_word_ok(part, first && at_start, user_words, ignored) {
+            if !base_word_ok(part, first && at_start, lang, user_words, ignored) {
                 return false;
             }
             first = false;
         }
         return true;
     }
+    if is_english(lang) {
+        return english_ok(word, lang, user_words, ignored);
+    }
     let key = word.to_lowercase();
-    is_correct_word_key(word, at_start, &key, user_words, ignored)
+    is_correct_word_key(word, at_start, &key, lang, user_words, ignored)
+}
+
+/// German wrapper kept for existing callers and tests.
+pub fn is_correct_word(word: &str, at_start: bool, user_words: &[String], ignored: &[String]) -> bool {
+    is_correct_word_in(word, at_start, Lang::De, user_words, ignored)
 }
 
 const ABBREVIATIONS: &[&str] = &[
@@ -387,6 +465,10 @@ const ABBREVIATIONS: &[&str] = &[
     "bzw", "ca", "evtl", "ggf", "inkl", "max", "min", "mio", "mrd", "hr", "fr", "st", "dipl",
     "ing", "mag", "vgl", "sog", "zzgl", "mwst", "ggü", "einschl", "geb", "gest", "jh", "jhd",
     "allg", "bes", "insb", "mind", "u.ä", "o.ä", "i.d.r", "u.v.m", "v.a",
+    "mr", "mrs", "ms", "messrs", "vs", "fig", "approx", "dept", "univ", "ave", "blvd",
+    "inc", "ltd", "corp", "jr", "sr", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+    "sep", "sept", "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "thur", "thurs",
+    "fri", "sat", "sun", "e.g", "i.e", "eg", "ie", "etc", "ok",
 ];
 
 fn is_abbrev(word: &str) -> bool {
@@ -416,7 +498,8 @@ struct Token<'a> {
     skip: bool,
 }
 
-fn tokenize_para<'a>(text: &'a str) -> Vec<Token<'a>> {
+fn tokenize_para<'a>(text: &'a str, lang: Lang) -> Vec<Token<'a>> {
+    let english = is_english(lang);
     let mut out = Vec::new();
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut ci = 0usize;
@@ -433,6 +516,12 @@ fn tokenize_para<'a>(text: &'a str) -> Vec<Token<'a>> {
                     j += 1;
                 } else if cj == '-' && j + 1 < chars.len() && chars[j + 1].1.is_alphabetic() {
                     j += 1;
+                } else if english
+                    && (cj == '\'' || cj == '\u{2019}')
+                    && j + 1 < chars.len()
+                    && chars[j + 1].1.is_alphabetic()
+                {
+                    j += 1;
                 } else {
                     break;
                 }
@@ -448,7 +537,7 @@ fn tokenize_para<'a>(text: &'a str) -> Vec<Token<'a>> {
                 skip = true;
                 dot_end = j + 1;
             }
-            let key = word.to_lowercase();
+            let key = if english { english_key(word) } else { word.to_lowercase() };
             out.push(Token { start: start_char, end: end_char, word, key, at_start, skip });
             ci = if skip { dot_end } else { j };
             at_start = false;
@@ -487,24 +576,16 @@ fn tokenize_para<'a>(text: &'a str) -> Vec<Token<'a>> {
     out
 }
 
-fn check_paras(paras: &[String], user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
-    // 1) Alle Absätze in einem Zug zerlegen.
+fn check_paras_with_bases(paras: &[String], bases: &[usize], lang: Lang, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
     let mut toks: Vec<(usize, Token)> = Vec::new();
-    let mut base = 0usize;
-    for text in paras {
-        for tok in tokenize_para(text) {
+    for (pi, text) in paras.iter().enumerate() {
+        let base = bases.get(pi).copied().unwrap_or(0);
+        for tok in tokenize_para(text, lang) {
             if !tok.skip {
                 toks.push((base, tok));
             }
         }
-        base += text.chars().count() + 1;
     }
-    // 2) Benötigte Wortformen sammeln und nach Schlüssel sortiert prüfen.
-    //    Dadurch werden die komprimierten Blöcke der Wortliste alphabetisch
-    //    durchlaufen: jeder Block wird höchstens einmal entpackt, statt bei
-    //    jedem einzelnen Wort erneut. Der Heap hält nur den kleinen Block-Cache.
-    //    Die Schlüssel leihen sich die klein geschriebenen Wortformen aus den
-    //    Tokens; dadurch entstehen keine Kopien der Wörter auf dem Heap.
     let mut reps: std::collections::BTreeMap<&str, [Option<&str>; 2]> = std::collections::BTreeMap::new();
     for (_, tok) in &toks {
         let variant = usize::from(first_is_upper(&tok.word));
@@ -519,14 +600,19 @@ fn check_paras(paras: &[String], user_words: &[String], ignored: &[String]) -> V
         for v in 0..2 {
             if let Some(form) = forms[v] {
                 let key: &str = key;
-                let mid = is_correct_word_key(form, false, key, user_words, ignored);
-                let start = if first_is_lower(form) { false } else { is_correct_word_key(form, true, key, user_words, ignored) };
+                let mid = is_correct_word_key(form, false, key, lang, user_words, ignored);
+                let start = if is_english(lang) {
+                    mid
+                } else if first_is_lower(form) {
+                    false
+                } else {
+                    is_correct_word_key(form, true, key, lang, user_words, ignored)
+                };
                 pair[v] = Some((mid, start));
             }
         }
         results.insert(key, pair);
     }
-    // 3) Ergebnisse in Dokumentreihenfolge ausgeben.
     let mut out = Vec::new();
     for (base, tok) in &toks {
         let variant = usize::from(first_is_upper(&tok.word));
@@ -542,16 +628,61 @@ fn check_paras(paras: &[String], user_words: &[String], ignored: &[String]) -> V
     out
 }
 
+fn check_paras(paras: &[String], lang: Lang, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
+    let mut bases = Vec::with_capacity(paras.len());
+    let mut base = 0usize;
+    for text in paras {
+        bases.push(base);
+        base += text.chars().count() + 1;
+    }
+    check_paras_with_bases(paras, &bases, lang, user_words, ignored)
+}
+
 /// Check all paragraphs of a document. Flat offsets match `Document` text offsets.
-pub fn check_document(doc: &Document, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
+pub fn check_document_in(lang: Lang, doc: &Document, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
     let paras: Vec<String> = doc.paragraphs.iter().map(|p| p.text()).collect();
-    check_paras(&paras, user_words, ignored)
+    check_paras(&paras, lang, user_words, ignored)
+}
+
+pub fn check_document(doc: &Document, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
+    check_document_in(Lang::De, doc, user_words, ignored)
 }
 
 /// Check a plain text (each line starts a new paragraph).
-pub fn check_text(text: &str, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
+pub fn check_text_in(lang: Lang, text: &str, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
     let paras: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
-    check_paras(&paras, user_words, ignored)
+    check_paras(&paras, lang, user_words, ignored)
+}
+
+pub fn check_text(text: &str, user_words: &[String], ignored: &[String]) -> Vec<SpellError> {
+    check_text_in(Lang::De, text, user_words, ignored)
+}
+
+/// Check only a range of paragraphs (used for the visible part of large docs).
+/// Offsets are still the document-wide flat offsets.
+pub fn check_paragraph_range_in(
+    lang: Lang,
+    doc: &Document,
+    start_pi: usize,
+    end_pi: usize,
+    user_words: &[String],
+    ignored: &[String],
+) -> Vec<SpellError> {
+    if doc.paragraphs.is_empty() {
+        return Vec::new();
+    }
+    let start = start_pi.min(doc.paragraphs.len() - 1);
+    let end = end_pi.min(doc.paragraphs.len() - 1);
+    if start > end {
+        return Vec::new();
+    }
+    let mut paras = Vec::with_capacity(end - start + 1);
+    let mut bases = Vec::with_capacity(end - start + 1);
+    for pi in start..=end {
+        bases.push(doc.para_range(pi).0);
+        paras.push(doc.paragraphs[pi].text());
+    }
+    check_paras_with_bases(&paras, &bases, lang, user_words, ignored)
 }
 
 fn damerau(a: &str, b: &str) -> usize {
@@ -594,12 +725,12 @@ fn display_form(key: &str, flag: u8, input: &str) -> String {
 }
 
 /// Return the best suggestions, sorted by edit distance and then frequency.
-pub fn suggestions(word: &str, user_words: &[String], limit: usize) -> Vec<String> {
-    let input = word.trim_matches(|c: char| !c.is_alphabetic());
+pub fn suggestions_in(lang: Lang, word: &str, user_words: &[String], limit: usize) -> Vec<String> {
+    let input = word.trim_matches(|c: char| !c.is_alphabetic() && c != '\'' && c != '\u{2019}');
     if input.is_empty() || limit == 0 {
         return Vec::new();
     }
-    let key = input.to_lowercase();
+    let key = if is_english(lang) { english_key(input) } else { input.to_lowercase() };
     let n = key.chars().count();
     let mut best: Vec<(usize, u32, String)> = Vec::new();
     let mut consider = |k: &str, flag: u8, rank: u32| {
@@ -619,13 +750,13 @@ pub fn suggestions(word: &str, user_words: &[String], limit: usize) -> Vec<Strin
         best.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
         best.truncate(limit);
     };
-    for (idx, _) in blocks().iter().enumerate() {
-        for e in decode_block(idx) {
+    for (idx, _) in blocks_for(lang).iter().enumerate() {
+        for e in decode_block(lang, idx) {
             consider(&e.key, e.flag, e.rank);
         }
     }
     for w in user_words {
-        let k = w.trim().to_lowercase();
+        let k = if is_english(lang) { english_key(w.trim()) } else { w.trim().to_lowercase() };
         if !k.is_empty() {
             consider(&k, 1, 1);
         }
@@ -633,9 +764,13 @@ pub fn suggestions(word: &str, user_words: &[String], limit: usize) -> Vec<Strin
     best.into_iter().map(|(_, _, w)| w).collect()
 }
 
+pub fn suggestions(word: &str, user_words: &[String], limit: usize) -> Vec<String> {
+    suggestions_in(Lang::De, word, user_words, limit)
+}
+
 /// All occurrences of a word (case-insensitive, word boundaries) in a document.
-pub fn find_word_ranges(doc: &Document, word: &str) -> Vec<(usize, usize)> {
-    let target = word.trim().to_lowercase();
+pub fn find_word_ranges_in(lang: Lang, doc: &Document, word: &str) -> Vec<(usize, usize)> {
+    let target = if is_english(lang) { english_key(word.trim()) } else { word.trim().to_lowercase() };
     let mut out = Vec::new();
     if target.is_empty() {
         return out;
@@ -644,7 +779,7 @@ pub fn find_word_ranges(doc: &Document, word: &str) -> Vec<(usize, usize)> {
     for p in &doc.paragraphs {
         let text = p.text();
         let len = text.chars().count();
-        for tok in tokenize_para(&text) {
+        for tok in tokenize_para(&text, lang) {
             if tok.key == target {
                 out.push((base + tok.start, base + tok.end));
             }
@@ -654,14 +789,27 @@ pub fn find_word_ranges(doc: &Document, word: &str) -> Vec<(usize, usize)> {
     out
 }
 
+pub fn find_word_ranges(doc: &Document, word: &str) -> Vec<(usize, usize)> {
+    find_word_ranges_in(Lang::De, doc, word)
+}
+
 /// True if the bundled dictionary contains the word (any capitalisation).
+pub fn dictionary_contains_in(lang: Lang, word: &str) -> bool {
+    let key = if is_english(lang) { english_key(word.trim()) } else { word.to_lowercase() };
+    lookup_flag(lang, &key).is_some()
+}
+
 pub fn dictionary_contains(word: &str) -> bool {
-    lookup_flag(&word.to_lowercase()).is_some()
+    dictionary_contains_in(Lang::De, word)
 }
 
 /// Number of words in the bundled list (rounded to full blocks).
+pub fn dictionary_word_count_in(lang: Lang) -> usize {
+    blocks_for(lang).len() * BLOCK_WORDS
+}
+
 pub fn dictionary_word_count() -> usize {
-    blocks().len() * BLOCK_WORDS
+    dictionary_word_count_in(Lang::De)
 }
 
 #[cfg(test)]
@@ -773,4 +921,109 @@ mod tests {
         let ranges = find_word_ranges(&doc, "falschh");
         assert_eq!(ranges, vec![(e[0].start, e[0].end), (e[1].start, e[1].end)]);
     }
+    fn errs_in(lang: Lang, text: &str) -> Vec<String> {
+        check_text_in(lang, text, &[], &[]).into_iter().map(|e| e.word).collect()
+    }
+
+    #[test]
+    fn english_dictionary_has_at_least_50k_words() {
+        assert!(is_supported(Lang::De));
+        assert!(is_supported(Lang::En));
+        assert!(!is_supported(Lang::Ru));
+        assert!(dictionary_word_count_in(Lang::En) >= 50_000);
+        assert!(dictionary_word_count_in(Lang::De) >= 50_000);
+        for w in ["hello", "world", "Monday", "London", "don't", "it's", "quick", "brown", "fox"] {
+            assert!(dictionary_contains_in(Lang::En, w), "fehlt: {w}");
+        }
+    }
+
+    #[test]
+    fn english_common_sentences_are_accepted() {
+        assert!(check_text_in(Lang::En, "This is a simple test with a few common words.", &[], &[]).is_empty());
+        let text = "On Monday I don't think it's wrong for Alice and Bob to visit London.";
+        let e = errs_in(Lang::En, text);
+        assert!(e.is_empty(), "falsche Markierung: {e:?}");
+    }
+
+    #[test]
+    fn english_misspellings_are_marked() {
+        let e = errs_in(Lang::En, "This is teh speling test.");
+        assert_eq!(e, vec!["teh", "speling"]);
+        let e = errs_in(Lang::En, "I recieve definately a wrongg word.");
+        assert!(e.contains(&"recieve".to_string()));
+        assert!(e.contains(&"definately".to_string()));
+        assert!(e.contains(&"wrongg".to_string()));
+        assert!(!e.contains(&"word".to_string()));
+    }
+
+    #[test]
+    fn english_suggestions_are_offered() {
+        let s = suggestions_in(Lang::En, "speling", &[], 5);
+        assert!(s.contains(&"spelling".to_string()), "speling -> {s:?}");
+        let s = suggestions_in(Lang::En, "teh", &[], 5);
+        assert!(s.contains(&"the".to_string()), "teh -> {s:?}");
+        let s = suggestions_in(Lang::En, "recieve", &[], 5);
+        assert!(s.contains(&"receive".to_string()), "recieve -> {s:?}");
+        let s = suggestions_in(Lang::En, "Londn", &[], 5);
+        assert!(s.contains(&"London".to_string()), "Londn -> {s:?}");
+    }
+
+    #[test]
+    fn english_possessives_and_contractions_are_accepted() {
+        let user = Vec::new();
+        for w in ["John's", "Alice's", "don't", "it's", "can't", "we're", "they've", "I'll", "o'clock"] {
+            assert!(is_correct_word_in(w, false, Lang::En, &user, &[]), "soll richtig sein: {w}");
+        }
+        assert!(check_text_in(Lang::En, "John's book and Alice's notes are here.", &[], &[]).is_empty());
+        assert!(check_text_in(Lang::En, "It\u{2019}s fine, don\u{2019}t worry.", &[], &[]).is_empty());
+        assert!(errs_in(Lang::En, "Jhon's book is here.").iter().any(|w| w == "Jhon's"));
+    }
+
+    #[test]
+    fn english_user_dictionary_and_ignore_work() {
+        let user = vec!["StrudelOffice".to_string(), "Zauberwort".to_string()];
+        assert!(is_correct_word_in("StrudelOffice", false, Lang::En, &user, &[]));
+        assert!(check_text_in(Lang::En, "StrudelOffice uses Zauberwort.", &user, &[]).is_empty());
+        let ignored = vec!["foobaz".to_string()];
+        assert!(check_text_in(Lang::En, "This foobaz is fine.", &[], &ignored).is_empty());
+        let e: Vec<String> = check_text_in(Lang::En, "This foobaz is wronggg.", &[], &ignored).into_iter().map(|e| e.word).collect();
+        assert_eq!(e, vec!["wronggg"]);
+    }
+
+    #[test]
+    fn english_capitalisation_is_lenient_for_names_and_sentences() {
+        let user = Vec::new();
+        for w in ["London", "london", "Monday", "monday", "English", "english", "NASA", "OK", "I"] {
+            assert!(is_correct_word_in(w, false, Lang::En, &user, &[]), "soll richtig sein: {w}");
+        }
+        let e = errs_in(Lang::En, "i am fine and london is big.");
+        assert!(e.is_empty(), "falsche Markierung: {e:?}");
+    }
+
+    #[test]
+    fn english_offsets_range_and_word_ranges_match_document() {
+        use crate::writer::Document;
+        let mut doc = Document::default();
+        let mut p1 = crate::writer::Paragraph::new();
+        p1.runs.push(crate::writer::Run::plain("This is teh first line."));
+        let mut p2 = crate::writer::Paragraph::new();
+        p2.runs.push(crate::writer::Run::plain("And speling on the second line."));
+        doc.paragraphs = vec![p1, p2];
+        let all = check_document_in(Lang::En, &doc, &[], &[]);
+        assert_eq!(all.iter().map(|e| e.word.as_str()).collect::<Vec<_>>(), vec!["teh", "speling"]);
+        let flat = doc.flat_text();
+        for e in &all {
+            let got: String = flat.chars().skip(e.start).take(e.end - e.start).collect();
+            assert_eq!(got, e.word, "Offset stimmt nicht: {e:?}");
+        }
+        let only_second = check_paragraph_range_in(Lang::En, &doc, 1, 1, &[], &[]);
+        assert_eq!(only_second.len(), 1);
+        assert_eq!(only_second[0].word, "speling");
+        assert!(only_second[0].start >= doc.paragraphs[0].text().chars().count() + 1);
+        let ranges = find_word_ranges_in(Lang::En, &doc, "speling");
+        assert_eq!(ranges.len(), 1);
+        let rtext: String = flat.chars().skip(ranges[0].0).take(ranges[0].1 - ranges[0].0).collect();
+        assert_eq!(rtext, "speling");
+    }
+
 }

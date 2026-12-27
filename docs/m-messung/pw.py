@@ -19,6 +19,11 @@ def launch(pw, width=1280, height=800, accept_downloads=True):
 def home(pg, base=None):
     pg.goto(base or BASE)
     pg.wait_for_selector(".home", timeout=20000)
+    # P11: first launch asks for the interface language (browser language is
+    # preselected). The old probes stay German (locale de-DE), so confirm once.
+    if pg.query_selector("#lang-chooser"):
+        pg.click('[data-action="lang:confirm"]')
+        pg.wait_for_timeout(300)
 
 def open_view(pg, view):
     pg.click(f'[data-action="home:open:{view}"]')

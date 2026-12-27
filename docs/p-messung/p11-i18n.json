@@ -1,0 +1,448 @@
+{
+ "de": {
+  "checks": 65,
+  "fails": [],
+  "dialogs": [
+   "Einstellungen",
+   "Seite einrichten",
+   "Neuer Kommentar",
+   "Rechtschreibfenster",
+   "Suchen",
+   "Empfängerliste",
+   "Platzhalter einfügen",
+   "Speichern unter",
+   "Druck Writer",
+   "Fehlermeldung kaputte Datei",
+   "Datenüberprüfung",
+   "Pivot-Tabelle",
+   "Text in Spalten",
+   "Bedingte Formatierung",
+   "Diagramm bearbeiten",
+   "Suchen",
+   "Druck Calc",
+   "Folienmaster",
+   "Suchen",
+   "Druck Slides"
+  ],
+  "tabs": {
+   "writer": [
+    "writer:tab:file",
+    "writer:tab:start",
+    "writer:tab:insert",
+    "writer:tab:draw",
+    "writer:tab:layout",
+    "writer:tab:references",
+    "writer:tab:move",
+    "writer:tab:review",
+    "writer:tab:sendungen",
+    "writer:tab:view",
+    "writer:tab:help"
+   ],
+   "calc": [
+    "calc:tab:file",
+    "calc:tab:start",
+    "calc:tab:insert",
+    "calc:tab:draw",
+    "calc:tab:layout",
+    "calc:tab:formulas",
+    "calc:tab:data",
+    "calc:tab:review",
+    "calc:tab:view"
+   ],
+   "slides": [
+    "slides:tab:file",
+    "slides:tab:start",
+    "slides:tab:insert",
+    "slides:tab:draw",
+    "slides:tab:design",
+    "slides:tab:transitions",
+    "slides:tab:animations",
+    "slides:tab:slideshow",
+    "slides:tab:review",
+    "slides:tab:view"
+   ]
+  },
+  "overflow": {
+   "480": {
+    "home": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "writer": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "calc": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "slides": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    }
+   },
+   "800": {
+    "home": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "writer": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "calc": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "slides": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    }
+   },
+   "1280": {
+    "home": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "writer": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "calc": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "slides": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    }
+   }
+  },
+  "errors": []
+ },
+ "en": {
+  "checks": 119,
+  "fails": [],
+  "dialogs": [
+   "Einstellungen",
+   "Seite einrichten",
+   "Neuer Kommentar",
+   "Rechtschreibfenster",
+   "Suchen",
+   "Empfängerliste",
+   "Platzhalter einfügen",
+   "Speichern unter",
+   "Druck Writer",
+   "Fehlermeldung kaputte Datei",
+   "Datenüberprüfung",
+   "Pivot-Tabelle",
+   "Text in Spalten",
+   "Bedingte Formatierung",
+   "Diagramm bearbeiten",
+   "Suchen",
+   "Druck Calc",
+   "Folienmaster",
+   "Suchen",
+   "Druck Slides"
+  ],
+  "tabs": {
+   "writer": [
+    "writer:tab:file",
+    "writer:tab:start",
+    "writer:tab:insert",
+    "writer:tab:draw",
+    "writer:tab:layout",
+    "writer:tab:references",
+    "writer:tab:move",
+    "writer:tab:review",
+    "writer:tab:sendungen",
+    "writer:tab:view",
+    "writer:tab:help"
+   ],
+   "calc": [
+    "calc:tab:file",
+    "calc:tab:start",
+    "calc:tab:insert",
+    "calc:tab:draw",
+    "calc:tab:layout",
+    "calc:tab:formulas",
+    "calc:tab:data",
+    "calc:tab:review",
+    "calc:tab:view"
+   ],
+   "slides": [
+    "slides:tab:file",
+    "slides:tab:start",
+    "slides:tab:insert",
+    "slides:tab:draw",
+    "slides:tab:design",
+    "slides:tab:transitions",
+    "slides:tab:animations",
+    "slides:tab:slideshow",
+    "slides:tab:review",
+    "slides:tab:view"
+   ]
+  },
+  "overflow": {
+   "480": {
+    "home": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "writer": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "calc": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "slides": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    }
+   },
+   "800": {
+    "home": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "writer": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "calc": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "slides": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    }
+   },
+   "1280": {
+    "home": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "writer": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "calc": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "slides": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    }
+   }
+  },
+  "errors": []
+ },
+ "ru": {
+  "checks": 119,
+  "fails": [],
+  "dialogs": [
+   "Einstellungen",
+   "Seite einrichten",
+   "Neuer Kommentar",
+   "Rechtschreibfenster",
+   "Suchen",
+   "Empfängerliste",
+   "Platzhalter einfügen",
+   "Speichern unter",
+   "Druck Writer",
+   "Fehlermeldung kaputte Datei",
+   "Datenüberprüfung",
+   "Pivot-Tabelle",
+   "Text in Spalten",
+   "Bedingte Formatierung",
+   "Diagramm bearbeiten",
+   "Suchen",
+   "Druck Calc",
+   "Folienmaster",
+   "Suchen",
+   "Druck Slides"
+  ],
+  "tabs": {
+   "writer": [
+    "writer:tab:file",
+    "writer:tab:start",
+    "writer:tab:insert",
+    "writer:tab:draw",
+    "writer:tab:layout",
+    "writer:tab:references",
+    "writer:tab:move",
+    "writer:tab:review",
+    "writer:tab:sendungen",
+    "writer:tab:view",
+    "writer:tab:help"
+   ],
+   "calc": [
+    "calc:tab:file",
+    "calc:tab:start",
+    "calc:tab:insert",
+    "calc:tab:draw",
+    "calc:tab:layout",
+    "calc:tab:formulas",
+    "calc:tab:data",
+    "calc:tab:review",
+    "calc:tab:view"
+   ],
+   "slides": [
+    "slides:tab:file",
+    "slides:tab:start",
+    "slides:tab:insert",
+    "slides:tab:draw",
+    "slides:tab:design",
+    "slides:tab:transitions",
+    "slides:tab:animations",
+    "slides:tab:slideshow",
+    "slides:tab:review",
+    "slides:tab:view"
+   ]
+  },
+  "overflow": {
+   "480": {
+    "home": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "writer": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "calc": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    },
+    "slides": {
+     "sw": 480,
+     "iw": 480,
+     "bw": 480
+    }
+   },
+   "800": {
+    "home": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "writer": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "calc": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    },
+    "slides": {
+     "sw": 800,
+     "iw": 800,
+     "bw": 800
+    }
+   },
+   "1280": {
+    "home": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "writer": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "calc": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    },
+    "slides": {
+     "sw": 1280,
+     "iw": 1280,
+     "bw": 1280
+    }
+   }
+  },
+  "errors": []
+ },
+ "gesamt": {
+  "checks_ok": 303,
+  "checks_fails": 0,
+  "checks_gesamt": 303,
+  "pro_lang": {
+   "de": 65,
+   "en": 119,
+   "ru": 119
+  },
+  "dialoge_geprueft": [
+   "Bedingte Formatierung",
+   "Datenüberprüfung",
+   "Diagramm bearbeiten",
+   "Druck Calc",
+   "Druck Slides",
+   "Druck Writer",
+   "Einstellungen",
+   "Empfängerliste",
+   "Fehlermeldung kaputte Datei",
+   "Folienmaster",
+   "Neuer Kommentar",
+   "Pivot-Tabelle",
+   "Platzhalter einfügen",
+   "Rechtschreibfenster",
+   "Seite einrichten",
+   "Speichern unter",
+   "Suchen",
+   "Text in Spalten"
+  ],
+  "tabs": {
+   "de": {
+    "writer": 11,
+    "calc": 9,
+    "slides": 10
+   },
+   "en": {
+    "writer": 11,
+    "calc": 9,
+    "slides": 10
+   },
+   "ru": {
+    "writer": 11,
+    "calc": 9,
+    "slides": 10
+   }
+  }
+ }
+}

@@ -1,0 +1,173 @@
+{
+ "base": "https://strudeloffice-2lqdr6-preview.freebuff.site/",
+ "langs": {
+  "de": {
+   "presence": {
+    "gone_ms": 5929,
+    "back_ms": 2189,
+    "errs": []
+   },
+   "progress": {
+    "join_ms_throttled": 4713,
+    "progress": [
+     [
+      4297,
+      "Stand wird geladen … 0 %"
+     ],
+     [
+      4549,
+      "Stand wird geladen … 17 %"
+     ],
+     [
+      4754,
+      "Stand wird geladen … 34 %"
+     ],
+     [
+      4966,
+      "Stand wird geladen … 52 %"
+     ],
+     [
+      5132,
+      "Stand wird geladen … 69 %"
+     ],
+     [
+      5352,
+      "Stand wird geladen … 87 %"
+     ],
+     [
+      5435,
+      "Stand wird geladen … 95 %"
+     ],
+     [
+      7972,
+      "Stand wird geladen … 96 %"
+     ]
+    ],
+    "schritte": [
+     0,
+     17,
+     34,
+     52,
+     69,
+     87,
+     95,
+     96
+    ],
+    "errs": []
+   },
+   "join20k_ms": 1265
+  },
+  "en": {
+   "presence": {
+    "gone_ms": 5483,
+    "back_ms": 3282,
+    "errs": []
+   },
+   "progress": {
+    "join_ms_throttled": 1236,
+    "progress": [
+     [
+      4375,
+      "Loading state … 0 %"
+     ],
+     [
+      4515,
+      "Loading state … 17 %"
+     ],
+     [
+      4546,
+      "Loading state … 34 %"
+     ],
+     [
+      4570,
+      "Loading state … 52 %"
+     ],
+     [
+      4587,
+      "Loading state … 69 %"
+     ],
+     [
+      4608,
+      "Loading state … 87 %"
+     ],
+     [
+      4621,
+      "Loading state … 95 %"
+     ],
+     [
+      4869,
+      "Loading state … 96 %"
+     ]
+    ],
+    "schritte": [
+     0,
+     17,
+     34,
+     52,
+     69,
+     87,
+     95,
+     96
+    ],
+    "errs": []
+   },
+   "join20k_ms": 1431
+  },
+  "ru": {
+   "presence": {
+    "gone_ms": 6072,
+    "back_ms": 2706,
+    "errs": []
+   },
+   "progress": {
+    "join_ms_throttled": 1241,
+    "progress": [
+     [
+      3954,
+      "Загрузка состояния … 0 %"
+     ],
+     [
+      4081,
+      "Загрузка состояния … 17 %"
+     ],
+     [
+      4101,
+      "Загрузка состояния … 34 %"
+     ],
+     [
+      4112,
+      "Загрузка состояния … 52 %"
+     ],
+     [
+      4131,
+      "Загрузка состояния … 69 %"
+     ],
+     [
+      4143,
+      "Загрузка состояния … 87 %"
+     ],
+     [
+      4153,
+      "Загрузка состояния … 95 %"
+     ],
+     [
+      4401,
+      "Загрузка состояния … 96 %"
+     ]
+    ],
+    "schritte": [
+     0,
+     17,
+     34,
+     52,
+     69,
+     87,
+     95,
+     96
+    ],
+    "errs": []
+   },
+   "join20k_ms": 1194
+  }
+ }
+}
