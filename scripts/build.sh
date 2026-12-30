@@ -30,9 +30,11 @@ fi
 
 # Small build-info file so the start screen can show exact package sizes
 # without relying on browser timing quirks (works on every host).
-WASM_BYTES=$(stat -c%s web/pkg/strudel_web_bg.wasm)
-JS_BYTES=$(stat -c%s web/pkg/strudel_web.js)
-CSS_BYTES=$(stat -c%s web/styles.css)
+# Portable file size (GNU stat uses -c%s, BSD/macOS stat uses -f%z; wc works on both).
+file_size() { wc -c < "$1" | tr -d '[:space:]'; }
+WASM_BYTES=$(file_size web/pkg/strudel_web_bg.wasm)
+JS_BYTES=$(file_size web/pkg/strudel_web.js)
+CSS_BYTES=$(file_size web/styles.css)
 printf 'window.STRUDEL_BUILD = {"wasmBytes": %s, "jsBytes": %s, "cssBytes": %s};\n' "$WASM_BYTES" "$JS_BYTES" "$CSS_BYTES" > web/pkg/build-info.js
 
 echo "==> result"

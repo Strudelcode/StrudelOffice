@@ -1070,7 +1070,11 @@ fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme
         }
     }
     if let Some(dvs) = root.child("dataValidations") {
-        for dv in dvs.kids_named("dataValidation") {
+        'rules: for dv in dvs.kids_named("dataValidation") {
+            if sheet.validations.len() >= crate::calc::MAX_VALIDATIONS_PER_SHEET {
+                push_note(&mut sheet.unsupported, "Weitere Datenüberprüfungen (nur die ersten 256 werden übernommen)");
+                break;
+            }
             let ty = dv.attr("type").unwrap_or("none");
             let kind = match ty {
                 "list" => "list",
@@ -1090,6 +1094,10 @@ fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme
             if f1.is_empty() {
                 continue;
             }
+            if f1.len() > crate::calc::MAX_VALIDATION_FORMULA_BYTES || f2.len() > crate::calc::MAX_VALIDATION_FORMULA_BYTES {
+                push_note(&mut sheet.unsupported, "Datenüberprüfung mit zu langer Formel wird nicht übernommen");
+                continue;
+            }
             let op = dv.attr("operator").unwrap_or(if kind == "between" { "between" } else { "between" }).to_string();
             let op = match op.as_str() {
                 "between" | "notBetween" | "greaterThan" | "greaterThanOrEqual" | "lessThan" | "lessThanOrEqual" | "equal" | "notEqual" => op,
@@ -1104,6 +1112,10 @@ fn import_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles, theme
             let show_dropdown = dv.attr("showDropDown") != Some("1") && dv.attr("showDropDown") != Some("true");
             let show_error = dv.attr("showErrorMessage") != Some("0") && dv.attr("showErrorMessage") != Some("false");
             for sq in dv.attr("sqref").unwrap_or("").split_whitespace() {
+                if sheet.validations.len() >= crate::calc::MAX_VALIDATIONS_PER_SHEET {
+                    push_note(&mut sheet.unsupported, "Weitere Datenüberprüfungen (nur die ersten 256 werden übernommen)");
+                    break 'rules;
+                }
                 let Some(range) = parse_range(sq) else { continue };
                 if range[2] > MAX_ROWS || range[3] > MAX_COLS {
                     continue;

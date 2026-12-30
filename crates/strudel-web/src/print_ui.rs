@@ -40,7 +40,7 @@ pub fn open(app: &mut App) {
                 let n = app.writer.merge_docs.len();
                 let mut body = String::new();
                 for (i, doc) in app.writer.merge_docs.iter().enumerate() {
-                    let name = app.writer.merge_names.get(i).cloned().unwrap_or_default();
+                    let name = crate::writer_ui::merge_display_name(&app.writer.merge_names.get(i).cloned().unwrap_or_default(), i + 1);
                     let head = format!(
                         "{} {} {} {}: {}",
                         crate::i18n::tr("Empfänger"),

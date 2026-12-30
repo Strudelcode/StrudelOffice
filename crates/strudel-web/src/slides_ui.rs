@@ -105,7 +105,10 @@ pub struct TimelineDrag {
 
 impl SlidesState {
     pub fn load() -> Self {
-        let pres = dom::storage_get(STORE_SLIDES).and_then(|json| Presentation::from_json(&json).ok()).unwrap_or_default();
+        let mut pres = dom::storage_get(STORE_SLIDES).and_then(|json| Presentation::from_json(&json).ok()).unwrap_or_default();
+        if crate::i18n::sync_slides_sample(&mut pres) {
+            dom::storage_set(STORE_SLIDES, &pres.to_json());
+        }
         Self {
             pres,
             active: 0,
@@ -141,6 +144,26 @@ impl SlidesState {
             anim_play_id: 0,
             tl_drag: None,
         }
+    }
+
+    /// Re-localize untouched generated content after a language change.
+    /// Returns true when the presentation was replaced.
+    pub fn refresh_generated(&mut self) -> bool {
+        if !crate::i18n::sync_slides_sample(&mut self.pres) {
+            return false;
+        }
+        self.active = self.active.min(self.pres.slides.len().saturating_sub(1));
+        let keep = |id: Option<u32>| id.filter(|id| self.pres.find_object(self.active, *id).is_some());
+        self.selected = keep(self.selected);
+        self.editing = keep(self.editing);
+        self.undo.clear();
+        self.redo.clear();
+        self.present_index = self.present_index.min(self.pres.slides.len().saturating_sub(1));
+        let anims = self.pres.slides.get(self.present_index).map(|s| s.animations.len()).unwrap_or(0);
+        self.present_step = self.present_step.min(anims);
+        self.drag = None;
+        self.clip = None;
+        true
     }
 
     pub fn blank() -> Self {
@@ -315,8 +338,9 @@ fn object_html(obj: &SlideObject, scale: f64, selected: bool, interactive: bool,
             )
         }
         ShapeKind::Picture { src } => format!(
-            "<img src=\"{}\" alt=\"Bild\" draggable=\"false\" style=\"width:100%;height:100%;object-fit:fill;display:block;pointer-events:none\">",
-            esc(&strudel_core::safety::data_image(src).unwrap_or_default())
+            "<img src=\"{}\" alt=\"{}\" draggable=\"false\" style=\"width:100%;height:100%;object-fit:fill;display:block;pointer-events:none\">",
+            esc(&strudel_core::safety::data_image(src).unwrap_or_default()),
+            esc(&crate::i18n::tr("Bild"))
         ),
         ShapeKind::Rect { radius } => {
             let r = (*radius as f64 * scale).max(0.0);
@@ -850,7 +874,12 @@ fn transitions_panel(st: &SlidesState) -> String {
 }
 
 fn fmt_secs(ms: u32) -> String {
-    format!("{:.1} s", ms as f64 / 1000.0).replace('.', ",")
+    let val = ms as f64 / 1000.0;
+    match crate::i18n::current() {
+        strudel_core::i18n::Lang::De => format!("{val:.1}").replace('.', ",") + " s",
+        strudel_core::i18n::Lang::En => format!("{val:.1} s"),
+        strudel_core::i18n::Lang::Ru => format!("{val:.1}").replace('.', ",") + " с",
+    }
 }
 
 fn effect_title(effect: &str) -> &'static str {
@@ -863,8 +892,8 @@ fn animations_panel(st: &SlidesState) -> String {
     let selected = st.selected;
     let dur = selected.and_then(|id| slide.animations.iter().rev().find(|a| a.object == id)).map(|a| a.duration).unwrap_or(st.anim_default);
     let mut dur_opts = String::new();
-    for (ms, label) in [(300u32, "0,3 s"), (500, "0,5 s"), (700, "0,7 s"), (1000, "1,0 s"), (1500, "1,5 s"), (2000, "2,0 s")] {
-        dur_opts.push_str(&format!("<option value=\"{ms}\"{}>{label}</option>", if dur == ms { " selected" } else { "" }));
+    for ms in [300u32, 500, 700, 1000, 1500, 2000] {
+        dur_opts.push_str(&format!("<option value=\"{ms}\"{}>{}</option>", if dur == ms { " selected" } else { "" }, fmt_secs(ms)));
     }
     let fx = [
         ("fade-in", "◉", "Einblenden", "Objekt wird eingeblendet"),
@@ -2037,7 +2066,8 @@ pub fn do_save_as(app: &mut App, value: &str, format: &str) {
 }
 
 /// A .pptx file was imported: take over the presentation and say what was left out.
-pub fn on_imported(app: &mut App, name: &str, pres: Presentation, note: &str) {
+pub fn on_imported(app: &mut App, name: &str, mut pres: Presentation, note: &str) {
+    pres.i18n_sample = Some(crate::i18n::USER_CONTENT_TAG.to_string());
     let st = &mut app.slides;
     st.pres = pres;
     st.active = 0;
@@ -2287,16 +2317,29 @@ pub fn render_present(app: &App) {
         } else {
             String::new()
         };
+        let lang = crate::i18n::current();
+        let anim = if slide.animations.is_empty() {
+            String::new()
+        } else {
+            let step = st.present_step.min(slide.animations.len()).to_string();
+            let total = slide.animations.len().to_string();
+            format!(" {}", strudel_core::i18n::format_template(lang, "· Animation {} von {}", &[&step, &total]))
+        };
+        let idx_s = (st.present_index + 1).to_string();
+        let len_s = len.to_string();
+        let hint = strudel_core::i18n::format_template(
+            lang,
+            "Folie {} / {} · N = Notizen{} · Esc beendet · ← → blättern",
+            &[&idx_s, &len_s, &anim],
+        );
         format!(
-            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\">Folie {} / {} · N = Notizen{anim} · Esc beendet · ← → blättern</div></div>",
-            st.present_index + 1,
-            len,
-            anim = if slide.animations.is_empty() { String::new() } else { format!(" · Animation {} von {}", st.present_step.min(slide.animations.len()), slide.animations.len()) },
+            "<div class=\"sl-present\" data-action=\"slides:present:next\"><div class=\"sl-present-prev\" data-action=\"slides:present:prev\"></div><div class=\"sl-present-slide{trcls}\" style=\"width:{w:.1}px;height:{h:.1}px;{bg}\">{decor}{objects}</div>{notes}<div class=\"sl-present-hint\" data-i18n=\"off\">{hint}</div></div>",
             trcls = if tr == "none" { String::new() } else { format!(" sl-tr-{tr}") },
             bg = slide_bg_css(slide, pres),
             decor = decor_html(t),
             objects = present_objects_html(slide, scale, st.present_step, st.present_instant, st.present_animating),
             notes = notes,
+            hint = esc(&hint),
         )
     };
     dom::set_html("present-root", &html);

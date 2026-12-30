@@ -6,8 +6,11 @@
 
 pub mod calc;
 pub mod collab;
+pub mod csv;
 pub mod docx;
 pub mod i18n;
+pub mod ods;
+mod ods_names;
 pub mod ooxml;
 pub mod pptx;
 pub mod roundtrip;
@@ -61,10 +64,25 @@ pub fn detect_kind(json: &str) -> Result<FileKind, String> {
     if trimmed.is_empty() {
         return Err("Die Datei ist leer.".to_string());
     }
-    // Only the "format" field is needed, so parse into a small generic value.
-    let value: serde_json::Value = serde_json::from_str(trimmed)
-        .map_err(|_| "Die Datei ist beschädigt oder keine StrudelOffice-Datei.".to_string())?;
-    let format = value.get("format").and_then(|v| v.as_str()).unwrap_or("");
+    // Only the "format" field is needed. Parse into a tiny struct so unknown
+    // fields are skipped without building a full JSON value tree (large save
+    // files are parsed again by the typed loader).
+    #[derive(serde::Deserialize)]
+    struct FormatProbe {
+        #[serde(default)]
+        format: Option<serde_json::Value>,
+    }
+    let probe: FormatProbe = match serde_json::from_str(trimmed) {
+        Ok(p) => p,
+        Err(_) => {
+            // Valid JSON that is not an object has no format field.
+            if serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_ok() {
+                return Err("Die Datei ist keine StrudelOffice-Datei (Kennung fehlt).".to_string());
+            }
+            return Err("Die Datei ist beschädigt oder keine StrudelOffice-Datei.".to_string());
+        }
+    };
+    let format = probe.format.as_ref().and_then(|v| v.as_str()).unwrap_or("");
     match format {
         writer::WRITER_FORMAT => Ok(FileKind::Writer),
         calc::CALC_FORMAT => Ok(FileKind::Calc),
@@ -78,6 +96,7 @@ pub fn detect_kind(json: &str) -> Result<FileKind, String> {
 pub const MIME_DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 pub const MIME_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 pub const MIME_PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+pub use ods::MIME_ODS;
 
 /// Ergebnis eines Imports aus einer Office-Datei (.docx, .xlsx, .pptx).
 #[derive(Debug)]
@@ -99,7 +118,7 @@ impl Imported {
     pub fn note(&self) -> &'static str {
         match self {
             Imported::Writer(_) => "Übernommen: Überschriften, Absätze, Schrift und Farben (auch Designfarben), Ausrichtung, Listen, Tabellen, Bilder, Seitenumbrüche, Kopf- und Fußzeile, Spalten, Absatzrahmen, Textfelder und einfache Formen an fester Stelle.",
-            Imported::Calc(_) => "Übernommen: Blätter, Werte, Zahlen-, Datums- und Uhrzeitformate, Formeln (auch Blattbezüge und gängige Funktionen), Rahmen, Farben (auch Designfarben), Schrift, Spaltenbreiten, Zeilenhöhen, verbundene Zellen, Diagramme (Säulen), bedingte Formatierungen (Zellwert-, Text- und Farbskala-Regeln), Formen und Zeichnungen. Zirkelbezüge zeigen #ZKREIS! mit Hinweis.",
+            Imported::Calc(_) => "Übernommen: Blätter, Werte, Zahlen-, Datums- und Uhrzeitformate, Formeln (auch Blattbezüge und gängige Funktionen), Rahmen, Farben (auch Designfarben), Schrift, Spaltenbreiten, Zeilenhöhen, verbundene Zellen, Diagramme (Säulen, Linien, Kreis), bedingte Formatierungen (Zellwert-, Text-, Formel-, Datenbalken-, Farbskala- und Symbolregeln), Datenüberprüfungen, Formen und Zeichnungen, Pivot-Auswertungen. Zirkelbezüge zeigen #ZKREIS! mit Hinweis.",
             Imported::Slides(_) => "Übernommen: Folien, Textrahmen, Bilder, einfache Formen, Notizen, Farben (auch Designfarben), Übergänge (Überblenden, Schieben, Aufdecken, Auflösen) und Animationen mit Auslöser je Objekt.",
         }
     }
@@ -109,12 +128,12 @@ fn office_ext(name: &str) -> Option<String> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let ext = base.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
-        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" => Some(ext),
+        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "ods" => Some(ext),
         _ => None,
     }
 }
 
-/// Öffnet eine Office-Datei (.docx, .xlsx, .pptx). Das Format wird am Inhalt
+/// Öffnet eine Office-Datei (.docx, .xlsx, .ods, .pptx). Das Format wird am Inhalt
 /// erkannt, nicht an der Endung. Fehler sind kurze deutsche Meldungen für
 /// Endbenutzer; kaputte oder fremde Dateien führen nie zu einem Absturz.
 pub fn import_office(data: &[u8], name: &str) -> Result<Imported, String> {
@@ -134,36 +153,41 @@ pub fn import_office(data: &[u8], name: &str) -> Result<Imported, String> {
             _ => "doc, .xls oder .ppt",
         };
         return Err(format!(
-            "Die Datei ist im älteren Office-Format ({old}) gespeichert. StrudelOffice öffnet nur die neuen Formate .docx, .xlsx und .pptx. Bitte öffnen Sie die Datei in einem Büroprogramm, speichern Sie sie im neuen Format und versuchen Sie es dann erneut."
+            "Die Datei ist im älteren Office-Format ({old}) gespeichert. StrudelOffice öffnet nur die neuen Formate .docx, .xlsx, .ods und .pptx. Bitte öffnen Sie die Datei in einem Büroprogramm, speichern Sie sie im neuen Format und versuchen Sie es dann erneut."
         ));
     }
     // Kein ZIP: entweder beschädigt (falsche Endung) oder ein fremder Dateityp.
     if !(data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06")) {
         let looks_text = data.iter().take(512).all(|b| *b >= 0x20 || matches!(b, b'\n' | b'\r' | b'\t' | 0x0b | 0x0c));
         if let Some(e) = &ext {
-            if matches!(e.as_str(), "docx" | "xlsx" | "pptx") {
+            if matches!(e.as_str(), "docx" | "xlsx" | "pptx" | "ods") {
                 return Err(format!(
-                    "Die Datei ist beschädigt oder keine echte .{e}-Datei (ihr Inhalt passt nicht zur Endung). Bitte prüfen Sie, ob sie vollständig heruntergeladen wurde.\n\nErwartet werden die neuen Office-Formate .docx, .xlsx und .pptx."
+                    "Die Datei ist beschädigt oder keine echte .{e}-Datei (ihr Inhalt passt nicht zur Endung). Bitte prüfen Sie, ob sie vollständig heruntergeladen wurde.\n\nErwartet werden die neuen Office-Formate .docx, .xlsx, .ods und .pptx."
                 ));
             }
         }
         if looks_text {
-            return Err("Die Datei ist kein unterstütztes Office-Dokument. StrudelOffice öffnet .docx, .xlsx, .pptx und eigene .strudel.json-Dateien.".to_string());
+            return Err("Die Datei ist kein unterstütztes Office-Dokument. StrudelOffice öffnet .docx, .xlsx, .ods, .pptx und eigene .strudel.json-Dateien.".to_string());
         }
-        return Err("Die Datei ist kein unterstütztes Office-Dokument (z. B. ein Bild, PDF oder Archiv). StrudelOffice öffnet .docx, .xlsx, .pptx und eigene .strudel.json-Dateien.".to_string());
+        return Err("Die Datei ist kein unterstütztes Office-Dokument (z. B. ein Bild, PDF oder Archiv). StrudelOffice öffnet .docx, .xlsx, .ods, .pptx und eigene .strudel.json-Dateien.".to_string());
     }
     let zip = ooxml::Zip::open(data)?;
     let has_doc = zip.has("word/document.xml");
     let has_xls = zip.has("xl/workbook.xml");
     let has_ppt = zip.has("ppt/presentation.xml");
+    let odf_mime = zip.read_text("mimetype").ok().flatten().unwrap_or_default();
+    let has_odf = zip.has("content.xml")
+        && (odf_mime.trim().starts_with("application/vnd.oasis.opendocument.") || odf_mime.trim().is_empty() || zip.has("META-INF/manifest.xml"));
     let result = if has_doc {
         docx::import_docx(data, name).map(Imported::Writer)
     } else if has_xls {
         xlsx::import_xlsx(data, name).map(Imported::Calc)
     } else if has_ppt {
         pptx::import_pptx(data, name).map(Imported::Slides)
+    } else if has_odf {
+        ods::import_ods(data, name).map(Imported::Calc)
     } else {
-        return Err("Das Archiv enthält kein Writer-, Calc- oder Slides-Dokument. StrudelOffice öffnet .docx, .xlsx und .pptx.".to_string());
+        return Err("Das Archiv enthält kein Writer-, Calc- oder Slides-Dokument. StrudelOffice öffnet .docx, .xlsx, .ods und .pptx.".to_string());
     };
     result.map_err(|e| {
         if e.contains("beschädigt") || e.contains("zu groß") || e.contains("Kennwort") {

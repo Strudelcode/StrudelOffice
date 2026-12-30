@@ -164,11 +164,19 @@ pub struct WriterState {
 
 impl WriterState {
     pub fn load() -> Self {
-        let doc = dom::storage_get(STORE_WRITER).and_then(|json| Document::from_json(&json).ok()).unwrap_or_else(seed_document);
+        let mut doc = dom::storage_get(STORE_WRITER).and_then(|json| Document::from_json(&json).ok()).unwrap_or_else(seed_document);
+        if crate::i18n::sync_writer_sample(&mut doc) {
+            dom::storage_set(STORE_WRITER, &doc.to_json());
+        }
         // Beim ersten Öffnen (noch nichts gespeichert) stehen zwei Beispielzeilen bereit.
-        let recipients: Vec<Recipient> = dom::storage_get(STORE_RECIPIENTS)
+        let mut recipients: Vec<Recipient> = dom::storage_get(STORE_RECIPIENTS)
             .and_then(|json| serde_json::from_str::<Vec<Recipient>>(&json).ok())
             .unwrap_or_else(strudel_core::writer::recipient_samples);
+        if crate::i18n::sync_recipients_sample(&mut recipients) {
+            if let Ok(json) = serde_json::to_string(&recipients) {
+                dom::storage_set(STORE_RECIPIENTS, &json);
+            }
+        }
         Self {
             doc,
             sel: (0, 0),
@@ -235,6 +243,39 @@ impl WriterState {
         }
     }
 
+    /// Re-localize untouched generated content after a language change.
+    /// Returns true when the document was replaced.
+    pub fn refresh_generated(&mut self) -> bool {
+        let recipients_changed = crate::i18n::sync_recipients_sample(&mut self.recipients);
+        if recipients_changed && dom::storage_get(STORE_RECIPIENTS).is_some() {
+            save_recipients(self);
+        }
+        let doc_changed = crate::i18n::sync_writer_sample(&mut self.doc);
+        if doc_changed {
+            self.sel = (0, 0);
+            self.pending = FormatPatch::default();
+            self.pending_at = None;
+            self.undo.clear();
+            self.redo.clear();
+            self.img_sel = None;
+            self.tbl_sel = None;
+            self.tbl_range = None;
+        }
+        if (doc_changed || recipients_changed) && self.merge_view && !self.merge_docs.is_empty() && !self.recipients.is_empty() {
+            // Rebuild the finished merge documents in the new language so the
+            // merge view stays open with consistent content and default names.
+            let template = self.doc.clone();
+            self.merge_docs = self.recipients.iter().map(|r| template.fill_merge_fields(r)).collect();
+            self.merge_names = self.recipients.iter().map(|r| r.name.trim().to_string()).collect();
+            self.merge_idx = self.merge_idx.min(self.merge_docs.len().saturating_sub(1));
+        } else if doc_changed {
+            self.merge_docs.clear();
+            self.merge_names.clear();
+            self.merge_idx = 0;
+        }
+        doc_changed || recipients_changed
+    }
+
     pub fn blank() -> Self {
         let mut st = Self::load();
         st.doc = Document::default();
@@ -290,8 +331,13 @@ fn find_flat(doc: &Document, needle: &str) -> Option<(usize, usize)> {
 }
 
 pub fn seed_document() -> Document {
+    seed_document_in(crate::i18n::current())
+}
+
+/// Build the welcome document in `lang` and mark it as generated content.
+pub fn seed_document_in(lang: crate::i18n::Language) -> Document {
     let mut doc = Document::default();
-    let t = |text: &str| crate::i18n::tr(text);
+    let t = |text: &str| crate::i18n::tr_in(lang, text);
     doc.title = t("Willkommen");
     doc.paragraphs = vec![
         Paragraph {
@@ -329,6 +375,7 @@ pub fn seed_document() -> Document {
         doc.apply_format(s, e, &FormatPatch { underline: Some(true), ..Default::default() });
     }
     doc.normalize();
+    doc.i18n_sample = Some(crate::i18n::WRITER_WELCOME_TAG.to_string());
     doc
 }
 
@@ -525,7 +572,7 @@ fn image_html(src: &str, run: &Run, pi: usize, ri: usize, is_sel: bool, editable
         Some(hh) => {
             let img_st = format!("width:{w:.1}px;height:{hh:.1}px;margin-left:{:.1}px;margin-top:{:.1}px;", -crop[0] * w, -crop[1] * hh);
             out.push_str(&format!(
-                "<span class=\"w-imgclip\" style=\"width:{cw:.1}px;height:{ch:.1}px;\"><img class=\"w-img\" src=\"{src_esc}\" {attrs} style=\"{img_st}\" alt=\"Bild\" contenteditable=\"false\" draggable=\"false\"></span>"
+                "<span class=\"w-imgclip\" style=\"width:{cw:.1}px;height:{ch:.1}px;\"><img class=\"w-img\" src=\"{src_esc}\" {attrs} style=\"{img_st}\" alt=\"{alt}\" contenteditable=\"false\" draggable=\"false\"></span>", alt = crate::i18n::tr("Bild")
             ));
             if is_sel && editable {
                 for (edge, title) in [
@@ -538,13 +585,13 @@ fn image_html(src: &str, run: &Run, pi: usize, ri: usize, is_sel: bool, editable
                     ("s", "Ziehen: unten zuschneiden"),
                     ("se", "Ziehen: unten rechts zuschneiden"),
                 ] {
-                    out.push_str(&format!("<span class=\"w-crop-h {edge}\" data-crop=\"{edge}\" title=\"{title}\"></span>"));
+                    out.push_str(&format!("<span class=\"w-crop-h {edge}\" data-crop=\"{edge}\" title=\"{title}\"></span>", title = crate::i18n::tr(title)));
                 }
             }
         }
         None => {
             out.push_str(&format!(
-                "<img class=\"w-img\" src=\"{src_esc}\" {attrs} style=\"width:{w:.1}px\" alt=\"Bild\" contenteditable=\"false\" draggable=\"false\">"
+                "<img class=\"w-img\" src=\"{src_esc}\" {attrs} style=\"width:{w:.1}px\" alt=\"{alt}\" contenteditable=\"false\" draggable=\"false\">", alt = crate::i18n::tr("Bild")
             ));
         }
     }
@@ -743,7 +790,7 @@ fn paragraph_html(doc: &Document, markers: &[Option<String>], i: usize, img_sel:
             let mut t = String::new();
             for (k, l) in notes.iter().enumerate() {
                 if k > 0 { t.push_str(" · "); }
-                t.push_str(l);
+                t.push_str(&crate::i18n::tr(l));
             }
             out.push_str(&format!("<span class=\"w-rev-note\" contenteditable=\"false\">{}</span>", dom::esc(&t)));
         }
@@ -963,13 +1010,14 @@ fn comments_panel_inner(st: &WriterState) -> String {
         let where_txt = if s == e { "An der Cursorstelle" } else { "Zur markierten Stelle" };
         html.push_str(&format!(
             r##"<div class="w-cmt-card w-cmt-new" id="w-cmt-new" data-cmt="new">
-  <div class="w-cmt-head"><span class="w-cmt-num">neu</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
+  <div class="w-cmt-head"><span class="w-cmt-num">{neu}</span><span class="w-cmt-author" data-i18n="off">{author}</span><span class="w-cmt-date">{where_txt}</span></div>
   <textarea id="w-cmt-draft" class="w-cmt-input" data-field="w-cmt-draft" rows="3" placeholder="Kommentartext …" aria-label="Kommentartext">{draft}</textarea>
   <div class="w-cmt-actions"><button class="w-cmt-btn primary keep-focus" data-action="writer:comment-save">Speichern</button><button class="w-cmt-btn keep-focus" data-action="writer:comment-cancel">Abbrechen</button></div>
 </div>"##,
             author = dom::esc(&comment_author_of(st)),
             where_txt = where_txt,
             draft = dom::esc(&st.cmt_draft),
+            neu = crate::i18n::tr("neu"),
         ));
     }
     for id in st.doc.comment_roots() {
@@ -1476,7 +1524,7 @@ fn draw_panel(st: &WriterState) -> String {
         list.push_str(&format!(
             "<div class=\"w-shape-item\"><span class=\"w-shape-name\">{}. {}</span><span class=\"w-shape-pos\">x {:.0} · y {:.0}</span><button class=\"w-shape-del keep-focus\" data-action=\"writer:shape:del:{i}\" title=\"Form löschen\">✕</button></div>",
             i + 1,
-            shape_kind_label(&sh.kind),
+            crate::i18n::tr(shape_kind_label(&sh.kind)),
             sh.x,
             sh.y
         ));
@@ -1815,6 +1863,7 @@ pub fn render(app: &mut App) {
     if let Some(page) = dom::el_by_id::<HtmlElement>("w-page") {
         mark_many_pages(&page);
     }
+    crate::i18n::localize_element(&dom::root());
     let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelDomMs"), &JsValue::from_f64(dom::now_ms() - td));
     let _ = js_sys::Reflect::set(&winv, &JsValue::from_str("__strudelBodyMs"), &JsValue::from_f64(dom::now_ms() - tbody));
     let ta = dom::now_ms();
@@ -3232,9 +3281,9 @@ fn spell_find_word_ranges(doc: &Document, word: &str) -> Vec<(usize, usize)> {
 
 fn spell_ctx_html(ctx: &SpellCtx) -> String {
     let mut h = String::new();
-    h.push_str("<div class=\"ctx-title\">Rechtschreibung</div>");
+    h.push_str(&format!("<div class=\"ctx-title\">{}</div>", crate::i18n::tr("Rechtschreibung")));
     if ctx.suggestions.is_empty() {
-        h.push_str("<div class=\"ctx-note\">Keine Vorschläge</div>");
+        h.push_str(&format!("<div class=\"ctx-note\">{}</div>", crate::i18n::tr("Keine Vorschläge")));
     } else {
         for (i, s) in ctx.suggestions.iter().enumerate() {
             h.push_str(&format!(
@@ -3246,16 +3295,19 @@ fn spell_ctx_html(ctx: &SpellCtx) -> String {
     }
     h.push_str("<div class=\"ctx-sep\"></div>");
     h.push_str(&format!(
-        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:all\"><span class=\"ctx-ic\">{}</span><span>Alle ersetzen</span></button>",
-        icon("redo")
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:all\"><span class=\"ctx-ic\">{}</span><span>{}</span></button>",
+        icon("redo"),
+        crate::i18n::tr("Alle ersetzen")
     ));
     h.push_str(&format!(
-        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:add\"><span class=\"ctx-ic\">{}</span><span>Zum Wörterbuch hinzufügen</span></button>",
-        icon("save")
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:add\"><span class=\"ctx-ic\">{}</span><span>{}</span></button>",
+        icon("save"),
+        crate::i18n::tr("Zum Wörterbuch hinzufügen")
     ));
     h.push_str(&format!(
-        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:ignore\"><span class=\"ctx-ic\">{}</span><span>Ignorieren</span></button>",
-        icon("close")
+        "<button class=\"ctx-item\" data-action=\"writer:spell:ctx:ignore\"><span class=\"ctx-ic\">{}</span><span>{}</span></button>",
+        icon("close"),
+        crate::i18n::tr("Ignorieren")
     ));
     h
 }
@@ -4745,6 +4797,7 @@ pub fn do_save_as(app: &mut App, value: &str, format: &str) {
 /// A .docx file was imported: take over the document and say what was simplified.
 pub fn on_imported(app: &mut App, name: &str, mut doc: Document, note: &str) {
     doc.normalize();
+    doc.i18n_sample = Some(crate::i18n::USER_CONTENT_TAG.to_string());
     let st = &mut app.writer;
     st.doc = doc;
     st.sel = (0, 0);
@@ -5990,6 +6043,7 @@ pub fn main_html(app: &App) -> String {
     let view_doc = if viewing_merge { &st.merge_docs[midx] } else { tracked_doc.as_ref().unwrap() };
     let merge_bar = if viewing_merge {
         let name = st.merge_names.get(midx).cloned().unwrap_or_default();
+        let name = merge_display_name(&name, midx + 1);
         let who = if name.is_empty() { String::new() } else { format!(" · {}", dom::esc(&name)) };
         format!(
             "<div class=\"w-merge-bar\"><span class=\"w-merge-info\"><b>Seriendruck</b> · Empfänger {} von {}<span class=\"w-merge-who\">{}</span></span><span class=\"w-merge-sp\"></span><button class=\"btn keep-focus\" data-action=\"writer:rc:prev\"{} title=\"Vorheriger Empfänger\">◀ Zurück</button><button class=\"btn keep-focus\" data-action=\"writer:rc:next\"{} title=\"Nächster Empfänger\">Weiter ▶</button><button class=\"btn keep-focus\" data-action=\"writer:rc:exit\" title=\"Zurück zur Vorlage mit den Platzhaltern\">Zur Vorlage</button></div>",
@@ -7119,7 +7173,7 @@ fn insert_placeholder(app: &mut App, key: &str) {
     app.writer.ph_open = false;
     app.writer.rc_open = false;
     render_sendungen_ui(app);
-    let text = placeholder_text(key);
+    let text = crate::i18n::tr(&placeholder_text(key));
     // Schreibzeiger im Dokument: aktuelle Auswahl auf der Seite hat Vorrang vor der gemerkten Position.
     let sel = dom::el_by_id::<HtmlElement>("w-page").and_then(|p| page_selection(&p)).unwrap_or(app.writer.sel);
     let (s, e) = (sel.0.min(sel.1), sel.0.max(sel.1));
@@ -7139,6 +7193,15 @@ fn insert_placeholder(app: &mut App, key: &str) {
     dom::toast(&format!("Platzhalter {text} an der Cursorstelle eingefügt. Strg+Z macht es rückgängig."));
 }
 
+/// Display name of a merge document: an empty recipient name gets the
+/// localized default name for its position; user-entered names stay unchanged.
+pub fn merge_display_name(name: &str, position: usize) -> String {
+    if name.trim().is_empty() {
+        return crate::i18n::tr(&format!("Empfänger {position}"));
+    }
+    name.to_string()
+}
+
 /// Erzeugt für jeden Empfänger ein Dokument mit eingesetzten Werten und zeigt das erste an.
 fn merge_finish(app: &mut App) {
     if app.writer.recipients.is_empty() {
@@ -7147,20 +7210,7 @@ fn merge_finish(app: &mut App) {
     }
     let template = app.writer.doc.clone();
     let docs: Vec<Document> = app.writer.recipients.iter().map(|r| template.fill_merge_fields(r)).collect();
-    let names: Vec<String> = app
-        .writer
-        .recipients
-        .iter()
-        .enumerate()
-        .map(|(i, r)| {
-            let n = r.name.trim();
-            if n.is_empty() {
-                format!("Empfänger {}", i + 1)
-            } else {
-                n.to_string()
-            }
-        })
-        .collect();
+    let names: Vec<String> = app.writer.recipients.iter().map(|r| r.name.trim().to_string()).collect();
     let n = docs.len();
     let st = &mut app.writer;
     st.rc_open = false;

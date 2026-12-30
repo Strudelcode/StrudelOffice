@@ -4,7 +4,7 @@
 use crate::dom;
 use crate::icons::icon;
 use crate::{backstage_html, push_modal, tabs_html, topbar_html, App, View, STORE_CALC};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use strudel_core::i18n::Lang;
 use strudel_core::calc::{address, adjust_range_op, column_name, dv_list_input_text, dv_list_values, parse_address, parse_range_text, pivot_agg_label, pivot_compute, pivot_headers, pivot_write_sheet, Cell, CellFormat, Chart, Conditional, DataValidation, Engine, HAlign, NumberFormat, PivotSpec, Shape, Sheet, SheetOp, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_CHART_CELLS, MAX_CHARTS_PER_SHEET, MAX_COLS, MAX_ROWS, PIVOT_AGGS};
 use wasm_bindgen::closure::Closure;
@@ -226,7 +226,10 @@ pub struct CalcState {
 
 impl CalcState {
     pub fn load() -> Self {
-        let wb = dom::storage_get(STORE_CALC).and_then(|json| Workbook::from_json(&json).ok()).unwrap_or_else(seed_workbook);
+        let mut wb = dom::storage_get(STORE_CALC).and_then(|json| Workbook::from_json(&json).ok()).unwrap_or_else(seed_workbook);
+        if crate::i18n::sync_calc_sample(&mut wb) {
+            dom::storage_set(STORE_CALC, &wb.to_json());
+        }
         Self {
             wb,
             engine: Engine::new(),
@@ -282,6 +285,73 @@ impl CalcState {
         }
     }
 
+    /// Re-localize untouched generated content after a language change.
+    /// Returns true when the workbook was replaced.
+    pub fn refresh_generated(&mut self) -> bool {
+        let synced = crate::i18n::sync_calc_sample(&mut self.wb);
+        // Recompute pivot result sheets in the new language; the source link
+        // and the header fields were already remapped by `sync_calc_sample`.
+        let mut pivots_changed = false;
+        if self.wb.sheets.iter().any(|s| s.pivot.is_some()) {
+            self.engine.invalidate();
+            let n = self.wb.sheets.len();
+            for si in 0..n {
+                let Some(spec) = self.wb.sheets[si].pivot.clone() else { continue };
+                let res = {
+                    let CalcState { wb, engine, .. } = self;
+                    pivot_compute(engine, wb, &spec.source_sheet, &spec)
+                };
+                match res {
+                    Ok(res) => {
+                        let before = self.wb.sheets[si].cells.clone();
+                        pivot_write_sheet(&mut self.wb.sheets[si], &res);
+                        if self.wb.sheets[si].cells != before {
+                            pivots_changed = true;
+                        }
+                        self.wb.sheets[si].pivot_stale = false;
+                    }
+                    Err(_) => {
+                        if !self.wb.sheets[si].pivot_stale {
+                            self.wb.sheets[si].pivot_stale = true;
+                            pivots_changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !synced && !pivots_changed {
+            return false;
+        }
+        self.engine.invalidate();
+        let n = self.wb.sheets.len();
+        if n > 0 && self.wb.active >= n {
+            self.wb.active = n - 1;
+        }
+        self.sel = (self.sel.0.clamp(1, MAX_ROWS), self.sel.1.clamp(1, MAX_COLS));
+        self.anchor = (self.anchor.0.clamp(1, MAX_ROWS), self.anchor.1.clamp(1, MAX_COLS));
+        self.editing = None;
+        self.undo.clear();
+        self.redo.clear();
+        let chart = self.chart.take();
+        self.chart = chart.filter(|ch| {
+            self.wb.sheets.get(ch.sheet).map(|s| s.charts.iter().any(|c| c.id == ch.id)).unwrap_or(false)
+        });
+        self.chart_drag = None;
+        let shape_sel = self.shape_sel.take();
+        let active = self.wb.sheet_index();
+        self.shape_sel = shape_sel.filter(|id| {
+            self.wb.sheets.get(active).map(|s| s.shapes.iter().any(|sh| sh.id == *id)).unwrap_or(false)
+        });
+        self.shape_drag = None;
+        if synced {
+            self.filter = None;
+            self.filter_panel = None;
+        }
+        self.find_hits.clear();
+        self.find_cur = None;
+        true
+    }
+
     pub fn blank() -> Self {
         let mut st = Self::load();
         st.wb = Workbook::default();
@@ -328,8 +398,13 @@ impl CalcState {
 }
 
 pub fn seed_workbook() -> Workbook {
+    seed_workbook_in(crate::i18n::current())
+}
+
+/// Build the sample workbook in `lang` and mark it as generated content.
+pub fn seed_workbook_in(lang: crate::i18n::Language) -> Workbook {
     let mut wb = Workbook::default();
-    let t = |text: &str| crate::i18n::tr(text);
+    let t = |text: &str| crate::i18n::tr_in(lang, text);
     wb.name = t("Umsatzübersicht");
     wb.sheets[0].name = t("Übersicht");
     {
@@ -400,6 +475,7 @@ pub fn seed_workbook() -> Workbook {
     // A second sheet so the tabs are visible.
     wb.sheets.push(Sheet::new(&t("Notizen")));
     wb.active = 0;
+    wb.i18n_sample = Some(crate::i18n::CALC_SAMPLE_TAG.to_string());
     wb
 }
 
@@ -713,6 +789,9 @@ fn insert_panel() -> String {
         ("min", "MIN", "=MIN()", "Kleinster Wert"),
         ("max", "MAX", "=MAX()", "Größter Wert"),
         ("vlookup", "SVERWEIS", "=SVERWEIS(;;;FALSCH)", "Vertikaler Nachschlag"),
+        ("xlookup", "XVERWEIS", "=XVERWEIS(;;)", "Bedingter Nachschlag: sucht in der ersten Spalte und liefert den Wert aus einer anderen Spalte"),
+        ("sumifs", "SUMMEWENNS", "=SUMMEWENNS(;;)", "Summiert Zellen, die mehrere Bedingungen erfüllen"),
+        ("ifs", "WENNS", "=WENNS(;;)", "Mehrere Bedingungen der Reihe nach prüfen"),
         ("round", "RUNDEN", "=RUNDEN(;)", "Rundet eine Zahl"),
         ("iferror", "WENNFEHLER", "=WENNFEHLER(;\"\")", "Ersatzwert bei Fehler"),
         ("len", "LÄNGE", "=LÄNGE()", "Textlänge"),
@@ -749,7 +828,7 @@ fn formulas_panel(st: &CalcState) -> String {
     <button class="rbtn keep-focus" data-action="calc:autosum" title="AutoSumme einfügen">{sigma}<span class="lbl">AutoSumme</span></button>
   </div><div class="rgroup-label">Formelüberwachung</div></div>
   <div class="rgroup"><div class="rgroup-body"><div class="hint fn-list">
-    <b>Unterstützte Funktionen:</b> SUMME · MITTELWERT · WENN · WENNFEHLER · ANZAHL · ANZAHL2 · MIN · MAX · MEDIAN · PRODUKT · RUNDEN · AUFRUNDEN · ABRUNDEN · ABS · GANZZAHL · REST · WURZEL · POTENZ · VORZEICHEN · LÄNGE · LINKS · RECHTS · TEIL · GROSS · KLEIN · GLÄTTEN · VERKETTEN · WERT · ZÄHLENWENN · SUMMEWENN · MITTELWERTWENN · SVERWEIS · INDEX · VERGLEICH · UND · ODER · NICHT<br>
+    <b>Unterstützte Funktionen:</b> WENN · WENNS · WENNFEHLER · WENNNV · SUMME · MITTELWERT · MIN · MAX · ANZAHL · ANZAHL2 · PRODUKT · MEDIAN · SUMMENPRODUKT · RUNDEN · AUFRUNDEN · ABRUNDEN · KÜRZEN · ABS · GANZZAHL · REST · WURZEL · POTENZ · VORZEICHEN · EXP · LN · LOG · PI · QUOTIENT · OGRAD · GERADE · ZUFALLSZAHL · ZUFALLSBEREICH · RANG · KGRÖSST · KKLEINSTE · VARIANZ · VARIANZEN · STABW · STABWN · UND · ODER · NICHT · LÄNGE · LINKS · RECHTS · TEIL · GROSS · KLEIN · GLÄTTEN · VERKETTEN · TEXTVERKETTEN · WERT · FINDEN · SUCHEN · WECHSELN · ERSETZEN · WIEDERHOLEN · ZEICHEN · CODE · TEXT · TEXTNACH · TEXTVOR · ZÄHLENWENN · SUMMEWENN · MITTELWERTWENN · ZÄHLENWENNS · SUMMEWENNS · MITTELWERTWENNS · SVERWEIS · WVERWEIS · XVERWEIS · VERWEIS · INDEX · VERGLEICH · WAHL · ADRESSE · INDIREKT · BEREICH.VERSCHIEBEN · HEUTE · DATUM · JAHR · MONAT · TAG · STUNDE · MINUTE · SEKUNDE · WOCHENTAG · TAGE · NETTOARBEITSTAGE · ARBEITSTAG · ZEILE · SPALTE · ZEILEN · SPALTEN · ISTFEHLER · ISTNV · ISTZAHL · ISTTEXT · ISTLEER · ISTLOG · ISTKTEXT · TYP · FEHLER.TYP · ROMAN · ARABISCH · DBSUMME · DBANZAHL · DBANZAHL2 · DBMITTELWERT · DBMAX · DBMIN · DBAUSZUG · DBPRODUKT · DBSTDABW · DBSTDABWN · DBVARIANZ · DBVARIANZEN · RMZ · BW · ZW · ZZR · ZINS · NBW · IKV · ZINSZ · KAPZ · KUMZINSZ · KUMKAPITAL · LIA · DIA · GDA · GDA2 · EFFEKTIV · NOMINAL · MAXWENNS · MINWENNS · OBERGRENZE · UNTERGRENZE · VRUNDEN · FAKULTÄT · KOMBINATIONEN · GGT · KGV · SIN · COS · TAN · ARCSIN · ARCCOS · ARCTAN · ARCTAN2 · SINHYP · COSHYP · TANHYP · ARCSINHYP · ARCCOSHYP · ARCTANHYP · GRAD · BOGENMASS · IDENTISCH · SÄUBERN · FEST · GROSS2 · EDATUM · MONATSENDE · ZEIT · ZEITWERT · DATWERT · BLATT · BLÄTTER · ISTFORMEL · ISTBEZUG · FORMELTEXT · ZELLE · INFO · NV · T · N · ISTFEHL<br>
     <b>Operatoren:</b> + − * / ^ &amp; = &lt;&gt; &lt; &gt; &lt;= &gt;= % · Bezüge wie A1, $B$2, Bereich A1:B10
   </div></div><div class="rgroup-label">Funktionsreferenz</div></div>
 </div>"##,
@@ -824,11 +903,16 @@ fn sheet_bar_html(st: &CalcState) -> String {
         if s.hidden {
             continue;
         }
+        let tab_title = dom::esc(&strudel_core::i18n::format_template(
+            crate::i18n::current(),
+            "Blatt „{}“ – Doppelklick zum Umbenennen, Rechtsklick für Menü",
+            &[&s.name],
+        ));
         tabs.push_str(&format!(
-            "<div class=\"sheet-tab{}\" data-sheet=\"{i}\" data-action=\"calc:sheet:{i}\" title=\"Blatt „{}“ – Doppelklick zum Umbenennen, Rechtsklick für Menü\"><span data-i18n=\"off\">{}</span></div>",
+            "<div class=\"sheet-tab{}\" data-sheet=\"{i}\" data-action=\"calc:sheet:{i}\" title=\"{title}\"><span data-i18n=\"off\">{}</span></div>",
             if i == active { " active" } else { "" },
             dom::esc(&s.name),
-            dom::esc(&s.name)
+            title = tab_title
         ));
     }
     tabs.push_str(&nav("sheet:next", "▶", "Nächstes Blatt"));
@@ -1192,44 +1276,61 @@ fn render_cells_at(st: &mut CalcState) {
     let editing_key = st.editing.as_ref().map(|e| (e.row, e.col));
     // Farbskalen, Datenbalken und Symbolsätze brauchen den kleinsten und größten
     // Zahlenwert ihres Bereichs (einmal je Neuzeichnen berechnet, nicht je Zelle).
-    let scale_bounds: Vec<(usize, f64, f64)> = {
+    let scale_bounds: Vec<Option<(f64, f64)>> = {
         let conds = st.wb.sheets[sheet].conditionals.clone();
         let CalcState { wb, engine, .. } = st;
         let cells = &wb.sheets[sheet].cells;
-        conds
-            .iter()
-            .enumerate()
-            .filter(|(_, cd)| (cd.is_color_scale() && cd.colors.len() >= 2) || cd.is_data_bar() || cd.is_icon_set())
-            .filter_map(|(i, cd)| {
-                let r1 = cd.range[0].max(1);
-                let r2 = cd.range[2].min(MAX_ROWS);
-                let c1 = cd.range[1].max(1);
-                let c2 = cd.range[3].min(MAX_COLS);
-                if r1 > r2 || c1 > c2 {
-                    return None;
-                }
-                let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-                // Only stored cells can hold numbers. Iterating the sparse sheet
-                // instead of every coordinate keeps a full-sheet rule fast.
-                for (&(rr, cc), _) in cells.range((r1, c1)..=(r2, c2)) {
-                    if rr > r2 {
-                        break;
+        // Many rules can share one range (for example full-sheet rules), so
+        // compute each range once. A fixed scan budget bounds the total work of
+        // rules with different ranges. The result is indexed by rule number so
+        // the per-cell loop does not search the list for every rule.
+        let mut cache: HashMap<[u32; 4], Option<(f64, f64)>> = HashMap::new();
+        let mut budget: usize = 200_000;
+        let mut out: Vec<Option<(f64, f64)>> = vec![None; conds.len()];
+        for (i, cd) in conds.iter().enumerate() {
+            if !((cd.is_color_scale() && cd.colors.len() >= 2) || cd.is_data_bar() || cd.is_icon_set()) {
+                continue;
+            }
+            let r1 = cd.range[0].max(1);
+            let r2 = cd.range[2].min(MAX_ROWS);
+            let c1 = cd.range[1].max(1);
+            let c2 = cd.range[3].min(MAX_COLS);
+            if r1 > r2 || c1 > c2 {
+                continue;
+            }
+            let key = [r1, c1, r2, c2];
+            let bounds = match cache.get(&key) {
+                Some(b) => *b,
+                None => {
+                    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                    let mut aborted = false;
+                    // Only stored cells can hold numbers. Iterating the sparse sheet
+                    // instead of every coordinate keeps a full-sheet rule fast.
+                    for (&(rr, cc), _) in cells.range((r1, c1)..=(r2, c2)) {
+                        if rr > r2 {
+                            break;
+                        }
+                        if rr < r1 || cc < c1 || cc > c2 {
+                            continue;
+                        }
+                        if budget == 0 {
+                            aborted = true;
+                            break;
+                        }
+                        budget -= 1;
+                        if let Ok(Value::Number(n)) = engine.cell_value(wb, sheet, rr, cc) {
+                            lo = lo.min(n);
+                            hi = hi.max(n);
+                        }
                     }
-                    if rr < r1 || cc < c1 || cc > c2 {
-                        continue;
-                    }
-                    if let Ok(Value::Number(n)) = engine.cell_value(wb, sheet, rr, cc) {
-                        lo = lo.min(n);
-                        hi = hi.max(n);
-                    }
+                    let b = if !aborted && lo.is_finite() && hi.is_finite() { Some((lo, hi)) } else { None };
+                    cache.insert(key, b);
+                    b
                 }
-                if lo.is_finite() && hi.is_finite() {
-                    Some((i, lo, hi))
-                } else {
-                    None
-                }
-            })
-            .collect()
+            };
+            out[i] = bounds;
+        }
+        out
     };
     let (r0, r1, c0, c1) = if r0 == 0 { (1, 1, 1, 1) } else { (r0, r1, c0, c1) };
     for r in r0..=r1 {
@@ -1279,23 +1380,32 @@ fn render_cells_at(st: &mut CalcState) {
                     let CalcState { wb, engine, .. } = st;
                     engine.cell_value(wb, sheet, r, c).unwrap_or(Value::Empty)
                 };
+                let mut bar_done = false;
+                let mut icon_done = false;
                 for (ci, cd) in st.wb.sheets[sheet].conditionals.iter().enumerate() {
                     if r < cd.range[0] || r > cd.range[2] || c < cd.range[1] || c > cd.range[3] {
                         continue;
                     }
+                    let bounds = scale_bounds.get(ci).copied().flatten();
                     if cd.is_color_scale() {
-                        if let (Value::Number(n), Some((_, lo, hi))) = (&val, scale_bounds.iter().find(|(i, _, _)| *i == ci)) {
-                            if let Some(bg) = cd.scale_color(*n, *lo, *hi) {
+                        if let (Value::Number(n), Some((lo, hi))) = (&val, bounds) {
+                            if let Some(bg) = cd.scale_color(*n, lo, hi) {
                                 fmt.fill = Some(bg);
                             }
                         }
                         continue;
                     }
                     if cd.is_data_bar() {
-                        if let (Value::Number(n), Some((_, lo0, hi0))) = (&val, scale_bounds.iter().find(|(i, _, _)| *i == ci)) {
+                        // Only one data bar per cell: stacking many rules would add
+                        // hundreds of DOM nodes per cell and freeze the grid.
+                        if bar_done {
+                            continue;
+                        }
+                        if let (Value::Number(n), Some((lo0, hi0))) = (&val, bounds) {
+                            bar_done = true;
                             let (bmin, bmax) = cd.bar_bounds();
-                            let lo = bmin.unwrap_or(*lo0);
-                            let hi = bmax.unwrap_or(*hi0);
+                            let lo = bmin.unwrap_or(lo0);
+                            let hi = bmax.unwrap_or(hi0);
                             let pct = if hi - lo <= 1e-12 { 100.0 } else { (((n - lo) / (hi - lo)) * 100.0).clamp(4.0, 100.0) };
                             let bar = cd.bar_color();
                             let bar_light = lighten_hex(&bar, 0.62);
@@ -1308,7 +1418,11 @@ fn render_cells_at(st: &mut CalcState) {
                         continue;
                     }
                     if cd.is_icon_set() {
-                        if let (Value::Number(n), Some((_, lo, hi))) = (&val, scale_bounds.iter().find(|(i, _, _)| *i == ci)) {
+                        if icon_done {
+                            continue;
+                        }
+                        if let (Value::Number(n), Some((lo, hi))) = (&val, bounds) {
+                            icon_done = true;
                             let [_, yellow, green] = cd.icon_thresholds();
                             let t = if hi - lo <= 1e-12 { 100.0 } else { (((n - lo) / (hi - lo)) * 100.0).clamp(0.0, 100.0) };
                             let (cls, glyph) = if t >= green { ("up", "▲") } else if t >= yellow { ("mid", "●") } else { ("low", "▼") };
@@ -1874,10 +1988,12 @@ enum DvDecision {
     Info(String, String),
 }
 
+/// Messages for a rejected entry, already in the current language. Custom
+/// user titles/texts stay verbatim; the default message embeds the raw value.
 fn dv_rule_messages(rule: &DataValidation, text: &str) -> (String, String) {
-    let title = if rule.error_title.trim().is_empty() { "Ungültige Eingabe".to_string() } else { rule.error_title.clone() };
+    let title = if rule.error_title.trim().is_empty() { crate::i18n::tr("Ungültige Eingabe") } else { rule.error_title.clone() };
     let msg = if rule.error.trim().is_empty() {
-        format!("Der Wert „{text}“ ist für diese Zelle nicht erlaubt.")
+        strudel_core::i18n::format_template(crate::i18n::current(), "Der Wert „{}“ ist für diese Zelle nicht erlaubt.", &[text])
     } else {
         rule.error.clone()
     };
@@ -1933,14 +2049,14 @@ fn set_cell_input_ex(app: &mut App, row: u32, col: u32, text: &str, force: bool)
             DvDecision::Allow => {}
             DvDecision::Stop(title, msg) => {
                 app.calc.mode_text = "Bereit".into();
-                crate::error_modal(app, &title, &msg);
+                crate::error_modal_raw(app, &title, &msg);
                 return false;
             }
             DvDecision::Warn(title, msg) => {
                 app.calc.dv_pending = Some((row, col, text.to_string()));
                 crate::push_modal(app, crate::Modal {
-                    title,
-                    message: msg,
+                    title: format!("{}{}", crate::RAW_MODAL, title),
+                    message: format!("{}{}", crate::RAW_MODAL, msg),
                     input: None,
                     formats: Vec::new(),
                     placeholder: String::new(),
@@ -1992,7 +2108,7 @@ fn set_cell_input_ex(app: &mut App, row: u32, col: u32, text: &str, force: bool)
         dom::toast("Zirkelbezug: Die Formel verweist auf sich selbst. Ergebnis: #ZKREIS!. Bitte die Formel prüfen.");
     }
     if let Some((title, msg)) = info_msg {
-        crate::error_modal(app, &title, &msg);
+        crate::error_modal_raw(app, &title, &msg);
     }
     true
 }
@@ -3017,7 +3133,7 @@ pub fn action(app: &mut App, rest: &str) {
         }
         "save" => save_file(app),
         "save-as" => ask_save_as(app),
-        "open" => dom::pick_file(".json,.strudel,application/json"),
+        "open" => dom::pick_file(".json,.strudel,.csv,.tsv,.ods,application/json,text/csv,application/vnd.oasis.opendocument.spreadsheet"),
         "bold" => update_sel_format(app, |f| f.bold = !f.bold),
         "italic" => update_sel_format(app, |f| f.italic = !f.italic),
         "underline" => update_sel_format(app, |f| f.underline = !f.underline),
@@ -3240,7 +3356,7 @@ pub fn action(app: &mut App, rest: &str) {
             });
         }
         "sheet:add" => {
-            let name = format!("Tabelle{}", app.calc.wb.sheets.len() + 1);
+            let name = crate::i18n::tr(&format!("Tabelle{}", app.calc.wb.sheets.len() + 1));
             push_modal(app, crate::Modal {
                 title: "Neues Blatt".into(),
                 message: "Name des neuen Blatts (höchstens 31 Zeichen).".into(),
@@ -3274,8 +3390,12 @@ pub fn action(app: &mut App, rest: &str) {
                 return;
             }
             push_modal(app, crate::Modal {
-                title: "Blatt löschen".into(),
-                message: format!("Das Blatt „{name}“ mit allen Inhalten wird gelöscht."),
+                title: format!("{}{}", crate::RAW_MODAL, crate::i18n::tr("Blatt löschen")),
+                message: format!(
+                    "{}{}",
+                    crate::RAW_MODAL,
+                    strudel_core::i18n::format_template(crate::i18n::current(), "Das Blatt „{}“ mit allen Inhalten wird gelöscht.", &[&name])
+                ),
                 input: None,
                 placeholder: String::new(),
                 confirm_label: "Löschen".into(),
@@ -3546,13 +3666,13 @@ fn cf_dialog_html(app: &App) -> String {
         };
         let active = if st.cf_edit == Some(i) { " active" } else { "" };
         list.push_str(&format!(
-            "<div class=\"cf-item{active}\">{swatch}<span class=\"cf-desc\">{desc}</span><button class=\"cf-mini keep-focus\" data-action=\"calc:cf:edit:{i}\" title=\"Regel bearbeiten\">Bearbeiten</button><button class=\"cf-mini danger keep-focus\" data-action=\"calc:cf:del:{i}\" title=\"Regel löschen\">Löschen</button></div>",
+            "<div class=\"cf-item{active}\">{swatch}<span class=\"cf-desc\">{desc}</span><button class=\"cf-mini keep-focus\" data-action=\"calc:cf:edit:{i}\" title=\"Regel bearbeiten\">Bearbeiten…</button><button class=\"cf-mini danger keep-focus\" data-action=\"calc:cf:del:{i}\" title=\"Regel löschen\">Löschen</button></div>",
             active = active,
             desc = dom::esc(&cf_describe(c)),
         ));
     }
     if list.is_empty() {
-        list = "<div class=\"cf-empty\">Noch keine Regeln auf diesem Blatt. Markieren Sie Zellen, wählen Sie unten eine Regel und klicken Sie auf „Regel hinzufügen“.<br>Beim Öffnen einer .xlsx-Datei werden Regeln übernommen und hier angezeigt.</div>".to_string();
+        list = "<div class=\"cf-empty\">Noch keine Regeln auf diesem Blatt. Markieren Sie Zellen, wählen Sie unten eine Regel und klicken Sie auf „Regel hinzufügen“.<br>Beim Öffnen einer .xlsx- oder .ods-Datei werden Regeln übernommen und hier angezeigt.</div>".to_string();
     }
     let primary = match editing {
         Some(_) => "<button class=\"btn primary keep-focus\" data-action=\"calc:cf:save\">Änderung übernehmen</button><button class=\"btn keep-focus\" data-action=\"calc:cf:cancel-edit\">Abbrechen</button>".to_string(),
@@ -3562,7 +3682,7 @@ fn cf_dialog_html(app: &App) -> String {
         r##"<div class="modal-backdrop">
   <div id="cf-dialog" class="modal cf-dialog mode-{mode}" data-action="modal:noop" role="dialog" aria-label="Bedingte Formatierung">
     <h3>Bedingte Formatierung</h3>
-    <p class="cf-sub">Blatt „{sheet}“ · Auswahl: <b>{sel}</b></p>
+    <p class="cf-sub" data-i18n="off">{sub}</p>
     <div class="cf-list">{list}</div>
     <div class="cf-form">
       <div class="cf-field"><label for="cf-kind">Regel</label><select id="cf-kind" class="modal-select" data-field="cf-kind">{kinds}</select></div>
@@ -3593,8 +3713,7 @@ fn cf_dialog_html(app: &App) -> String {
   </div>
 </div>"##,
         mode = cf_mode(&kind),
-        sheet = dom::esc(&sh.name),
-        sel = dom::esc(&sel_text),
+        sub = dom::esc(&strudel_core::i18n::format_template(crate::i18n::current(), "Blatt „{}“ · Auswahl: <b>{}</b>", &[&sh.name, &sel_text])),
         list = list,
         kinds = kinds,
         val = dom::esc(&val),
@@ -3859,18 +3978,27 @@ fn dv_op_label(op: &str) -> &'static str {
 }
 
 fn dv_rule_desc(v: &DataValidation) -> String {
-    let mut s = format!("{} · {}", dv_kind_label(&v.kind), dv_range_text(v.range));
+    let kind = crate::i18n::tr(dv_kind_label(&v.kind));
+    let mut s = format!("{kind} · {}", dv_range_text(v.range));
     if v.kind == "list" {
         s.push_str(&format!(" · {}", dv_list_input_text(&v.formula1)));
     } else if v.kind == "custom" {
         s.push_str(&format!(" · ={}", v.formula1.trim_start_matches('=')));
     } else if !v.formula1.is_empty() {
-        s.push_str(&format!(" · {} {}", dv_op_label(&v.operator), v.formula1));
-        if !v.formula2.is_empty() {
-            s.push_str(&format!(" bis {}", v.formula2));
+        let op = crate::i18n::tr(dv_op_label(&v.operator));
+        if v.formula2.is_empty() {
+            s.push_str(&format!(" · {op} {}", v.formula1));
+        } else {
+            let key = match v.operator.as_str() {
+                "notBetween" => "nicht zwischen {} bis {}",
+                _ => "zwischen {} bis {}",
+            };
+            let phrase = strudel_core::i18n::format_template(crate::i18n::current(), key, &[&v.formula1, &v.formula2]);
+            s.push_str(&format!(" · {phrase}"));
         }
     }
-    s.push_str(&format!(" · {}", match v.error_style.as_str() { "warning" => "Warnung", "information" => "Information", _ => "Stopp" }));
+    let style = crate::i18n::tr(match v.error_style.as_str() { "warning" => "Warnung", "information" => "Information", _ => "Stopp" });
+    s.push_str(&format!(" · {style}"));
     s
 }
 
@@ -3923,17 +4051,22 @@ fn dv_dialog_html(app: &App) -> String {
     let mut list = String::new();
     for (i, v) in sh.validations.iter().enumerate() {
         let active = if st.dv_edit == Some(i) { " active" } else { "" };
-        list.push_str(&format!("<div class=\"cf-item{active}\"><span class=\"cf-desc\">{}</span><button class=\"cf-mini keep-focus\" data-action=\"calc:dv:edit:{i}\" title=\"Regel bearbeiten\">Bearbeiten</button><button class=\"cf-mini danger keep-focus\" data-action=\"calc:dv:del:{i}\" title=\"Regel löschen\">Löschen</button></div>", dom::esc(&dv_rule_desc(v))));
+        list.push_str(&format!(            "<div class=\"cf-item{active}\"><span class=\"cf-desc\" data-i18n=\"off\">{}</span><button class=\"cf-mini keep-focus\" data-action=\"calc:dv:edit:{i}\" title=\"Regel bearbeiten\">Bearbeiten…</button><button class=\"cf-mini danger keep-focus\" data-action=\"calc:dv:del:{i}\" title=\"Regel löschen\">Löschen</button></div>", dom::esc(&dv_rule_desc(v))));
     }
     let primary = match st.dv_edit {
         Some(_) => "<button class=\"btn primary keep-focus\" data-action=\"calc:dv:save\">Änderung übernehmen</button><button class=\"btn keep-focus\" data-action=\"calc:dv:cancel-edit\">Abbrechen</button>".to_string(),
         None => "<button class=\"btn primary keep-focus\" data-action=\"calc:dv:add\">Regel hinzufügen</button>".to_string(),
     };
+    let sub = dom::esc(&strudel_core::i18n::format_template(
+        crate::i18n::current(),
+        "Blatt „{}“ · Bereich <b>{}</b>. Eine bestehende Regel wird beim Öffnen angezeigt und kann geändert oder gelöscht werden.",
+        &[&sh.name, &dv_range_text(sel_range)],
+    ));
     format!(
         r##"<div class="modal-backdrop">
   <div id="dv-dialog" class="modal cf-dialog dv-dialog" data-action="modal:noop" role="dialog" aria-label="Datenüberprüfung">
     <h3>Datenüberprüfung</h3>
-    <p class="cf-sub">Blatt „{sheet}“ · Bereich <b>{sel}</b>. Eine bestehende Regel wird beim Öffnen angezeigt und kann geändert oder gelöscht werden.</p>
+    <p class="cf-sub" data-i18n="off">{sub}</p>
     <div class="cf-field"><label for="dv-range">Bereich</label><input id="dv-range" type="text" value="{range}" placeholder="z. B. B2:B10" spellcheck="false" autocomplete="off"></div>
     <div class="cf-field"><label for="dv-kind">Regelart</label><select id="dv-kind" class="modal-select">{kinds}</select></div>
     <div class="dv-section"><div class="dv-sec-title">Auswahlliste</div>
@@ -3962,8 +4095,7 @@ fn dv_dialog_html(app: &App) -> String {
     <div class="cf-actions"><button class="btn keep-focus" data-action="calc:dv:check">Regeln prüfen</button>{primary}<button class="btn keep-focus" data-action="calc:dv:close">Schließen</button></div>
   </div>
 </div>"##,
-        sheet = dom::esc(&sh.name),
-        sel = dom::esc(&dv_range_text(sel_range)),
+        sub = sub,
         range = dom::esc(&dv_range_text(range_val)),
         kinds = kind_opts,
         list_val = dom::esc(&list_val),
@@ -4107,7 +4239,7 @@ fn dv_action(app: &mut App, sub: &str) {
             set_cell_input(app, r, c, &v);
             refresh_all(app);
             dom::focus_id("calc-scroll");
-            dom::toast(&format!("„{v}“ gewählt."));
+            dom::toast_template("„{}“ gewählt.", &[&v]);
         }
         return;
     }
@@ -4250,7 +4382,9 @@ fn save_file(app: &mut App) {
 }
 
 /// Schreibt die Arbeitsmappe im gewählten Format: "xlsx" (für andere
-/// Büroprogramme) oder "json" (StrudelOffice-Datei .strudel.json).
+/// Büroprogramme), "ods" (OpenDocument-Tabelle für LibreOffice und andere),
+/// "csv" (CSV-Tabelle, nur das aktuelle Blatt, Werte statt Formeln) oder
+/// "json" (StrudelOffice-Datei .strudel.json).
 fn save_with(app: &mut App, format: &str) {
     autosave(app);
     let base = crate::writer_ui::sanitize_filename(&app.calc.wb.name);
@@ -4260,6 +4394,22 @@ fn save_with(app: &mut App, format: &str) {
         let name = format!("{base}.strudel.json");
         dom::download(&name, "application/json", &app.calc.wb.to_json());
         dom::toast(&format!("„{name}“ wurde als StrudelOffice-Datei (.strudel.json) in den Download-Ordner gespeichert."));
+    } else if format == "csv" {
+        let text = strudel_core::csv::export_csv(&app.calc.wb);
+        let name = format!("{base}.csv");
+        dom::download(&name, "text/csv;charset=utf-8", &text);
+        dom::toast(&format!("„{name}“ wurde als CSV-Tabelle (.csv) in den Download-Ordner gespeichert."));
+    } else if format == "ods" {
+        let bytes = strudel_core::ods::export_ods(&app.calc.wb);
+        let name = format!("{base}.ods");
+        dom::download_bytes(&name, strudel_core::MIME_ODS, &bytes);
+        let notes = strudel_core::ods::export_notes(&app.calc.wb);
+        let extra = if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" Nicht exportiert: {}.", notes.join("; "))
+        };
+        dom::toast(&format!("„{name}“ wurde als OpenDocument-Tabelle (.ods) in den Download-Ordner gespeichert.{extra}"));
     } else {
         let bytes = strudel_core::xlsx::export_xlsx(&app.calc.wb);
         let name = format!("{base}.xlsx");
@@ -4279,10 +4429,12 @@ pub fn ask_save_as(app: &mut App) {
     let name = app.calc.wb.name.clone();
     crate::push_modal(app, crate::Modal {
         title: "Speichern unter".into(),
-        message: "Wählen Sie Namen und Format. Als Calc-Arbeitsmappe (.xlsx) können Sie die Datei in anderen Büroprogrammen öffnen; als StrudelOffice-Datei (.strudel.json) nur in StrudelOffice.".into(),
+        message: "Wählen Sie Namen und Format. Als Calc-Arbeitsmappe (.xlsx) oder OpenDocument-Tabelle (.ods) können Sie die Datei in anderen Büroprogrammen öffnen; als CSV-Tabelle (.csv) nur das aktuelle Blatt (Werte statt Formeln); als StrudelOffice-Datei (.strudel.json) nur in StrudelOffice.".into(),
         input: Some(name),
         formats: vec![
             ("xlsx".into(), "Calc-Arbeitsmappe (.xlsx) – für andere Büroprogramme".into()),
+            ("ods".into(), "OpenDocument-Tabelle (.ods) – für LibreOffice, OpenOffice und andere".into()),
+            ("csv".into(), "CSV-Tabelle (.csv) – nur das aktuelle Blatt, Werte statt Formeln".into()),
             ("json".into(), "StrudelOffice-Datei (.strudel.json) – nur für StrudelOffice".into()),
         ],
         placeholder: "Dateiname".into(),
@@ -4294,7 +4446,7 @@ pub fn ask_save_as(app: &mut App) {
 }
 
 pub fn do_save_as(app: &mut App, value: &str, format: &str) {
-    let base = value.trim().trim_end_matches(".xlsx").trim_end_matches(".strudel.json").trim_end_matches(".json").trim();
+    let base = value.trim().trim_end_matches(".xlsx").trim_end_matches(".ods").trim_end_matches(".csv").trim_end_matches(".strudel.json").trim_end_matches(".json").trim();
     if base.is_empty() {
         return;
     }
@@ -4304,8 +4456,9 @@ pub fn do_save_as(app: &mut App, value: &str, format: &str) {
     render(app);
 }
 
-/// An .xlsx file was imported: take over the workbook and say what was simplified.
-pub fn on_imported(app: &mut App, name: &str, wb: Workbook, note: &str) {
+/// An Office file (.xlsx or .ods) was imported: take over the workbook and say what was simplified.
+pub fn on_imported(app: &mut App, name: &str, mut wb: Workbook, note: &str) {
+    wb.i18n_sample = Some(crate::i18n::USER_CONTENT_TAG.to_string());
     let st = &mut app.calc;
     st.wb = wb;
     st.engine.invalidate();
@@ -4485,6 +4638,9 @@ fn fx_template(id: &str) -> Option<(String, usize)> {
         "min" => (pick("MIN", "MIN", "МИН"), "()"),
         "max" => (pick("MAX", "MAX", "МАКС"), "()"),
         "vlookup" => (pick("SVERWEIS", "VLOOKUP", "ВПР"), pick("(;;;FALSCH)", "(;;;FALSE)", "(;;;ЛОЖЬ)")),
+        "xlookup" => (pick("XVERWEIS", "XLOOKUP", "ПРОСМОТРX"), "(;;)"),
+        "sumifs" => (pick("SUMMEWENNS", "SUMIFS", "СУММЕСЛИМН"), "(;;)"),
+        "ifs" => (pick("WENNS", "IFS", "ЕСЛИМН"), "(;;)"),
         "round" => (pick("RUNDEN", "ROUND", "ОКРУГЛ"), "(;)"),
         "iferror" => (pick("WENNFEHLER", "IFERROR", "ЕСЛИОШИБКА"), "(;\"\")"),
         "len" => (pick("LÄNGE", "LEN", "ДЛСТР"), "()"),
@@ -4554,7 +4710,11 @@ fn sort_column(app: &mut App, desc: bool) {
         return sort_rows(st, sheet, col, rows_all, desc);
     }
     sort_rows(st, sheet, col, rows, desc);
-    dom::toast(&format!("Spalte {} wurde {} sortiert.", column_name(col), if desc { "absteigend" } else { "aufsteigend" }));
+    if desc {
+        dom::toast(&format!("Spalte {} wurde absteigend sortiert.", column_name(col)));
+    } else {
+        dom::toast(&format!("Spalte {} wurde aufsteigend sortiert.", column_name(col)));
+    }
 }
 
 fn sort_rows(st: &mut CalcState, sheet: usize, col: u32, rows: Vec<u32>, desc: bool) {
@@ -5218,7 +5378,7 @@ fn sheet_duplicate(app: &mut App) {
     app.calc.wb.sheets.insert(insert_at, neu);
     autosave(app);
     switch_sheet_to(app, insert_at);
-    dom::toast(&format!("Blatt „{name}“ dupliziert."));
+    dom::toast_template("Blatt „{}“ dupliziert.", &[&name]);
 }
 
 fn sheet_hide(app: &mut App) {
@@ -5234,7 +5394,7 @@ fn sheet_hide(app: &mut App) {
     let next = vis[(pos + 1) % vis.len()];
     autosave(app);
     switch_sheet_to(app, next);
-    dom::toast(&format!("Blatt „{name}“ ausgeblendet. Über „…“ in der Blattleiste oder per Rechtsklick wieder einblenden."));
+    dom::toast_template("Blatt „{}“ ausgeblendet. Über „…“ in der Blattleiste oder per Rechtsklick wieder einblenden.", &[&name]);
 }
 
 fn sheet_unhide_all(app: &mut App) {
@@ -5325,7 +5485,7 @@ fn render_filter_panel(app: &App) {
         Some(fp) => {
             let mut rows = String::new();
             for (v, on) in &fp.values {
-                let label = if v.is_empty() { "(Leer)".to_string() } else { v.clone() };
+                let label = if v.is_empty() { crate::i18n::tr("(Leer)") } else { v.clone() };
                 rows.push_str(&format!(
                     "<label class=\"flt-row\"><input type=\"checkbox\" class=\"flt-val\" value=\"{}\"{}><span data-i18n=\"off\">{}</span></label>",
                     dom::esc(v),
@@ -5646,7 +5806,7 @@ fn tc_dialog_html(app: &App) -> String {
         r##"<div class="modal-backdrop">
   <div id="tc-dialog" class="modal tc-dialog" data-action="modal:noop" role="dialog" aria-label="Text in Spalten">
     <h3>Text in Spalten</h3>
-    <p class="cf-sub">Blatt „{sheet}“ · Spalte <b>{col}</b>, Zeilen {r0}–{r1}. Die Spalte wird am Trennzeichen in mehrere Spalten aufgeteilt; vorhandene Werte rechts daneben werden überschrieben.</p>
+    <p class="cf-sub" data-i18n="off">{sub}</p>
     <div class="tc-field">
       <label for="tc-delim">Trennzeichen</label>
       <select id="tc-delim" class="modal-select" data-field="tc-delim">{opts}</select>
@@ -5656,10 +5816,11 @@ fn tc_dialog_html(app: &App) -> String {
     <div class="cf-actions"><button class="btn primary keep-focus" data-action="calc:tc:ok">Aufteilen</button><button class="btn keep-focus" data-action="calc:tc:cancel">Abbrechen</button></div>
   </div>
 </div>"##,
-        sheet = dom::esc(&name),
-        col = column_name(col),
-        r0 = r0,
-        r1 = r1,
+        sub = dom::esc(&strudel_core::i18n::format_template(
+            crate::i18n::current(),
+            "Blatt „{}“ · Spalte <b>{}</b>, Zeilen {}–{}. Die Spalte wird am Trennzeichen in mehrere Spalten aufgeteilt; vorhandene Werte rechts daneben werden überschrieben.",
+            &[&name, &column_name(col), &r0.to_string(), &r1.to_string()],
+        )),
         opts = opts,
         custom = dom::esc(custom),
         dis = dis,
@@ -6029,7 +6190,7 @@ pub fn on_keydown(app: &mut App, ev: &KeyboardEvent) -> bool {
             }
             "o" => {
                 ev.prevent_default();
-                dom::pick_file(".json,.strudel,application/json");
+                dom::pick_file(".json,.strudel,.csv,.tsv,.ods,application/json,text/csv,application/vnd.oasis.opendocument.spreadsheet");
                 return true;
             }
             "z" => {
@@ -6321,9 +6482,15 @@ pub fn do_modal(app: &mut App, action: &str, value: &str) {
                     st.saved_label = "Ungespeicherte Änderung".into();
                     autosave(app);
                     render(app);
-                    dom::toast(&format!("Blatt „{}“ hinzugefügt.", value.trim()));
+                    dom::toast_template("Blatt „{}“ hinzugefügt.", &[value.trim()]);
                 }
-                Err(e) => dom::toast(&e),
+                Err(e) => {
+                    if e.starts_with("Ein Blatt mit dem Namen") {
+                        dom::toast_template("Ein Blatt mit dem Namen „{}“ existiert bereits.", &[value.trim()]);
+                    } else {
+                        dom::toast(&e);
+                    }
+                }
             }
         }
         "do:sheet-rename" => {
@@ -6335,7 +6502,13 @@ pub fn do_modal(app: &mut App, action: &str, value: &str) {
                     autosave(app);
                     refresh_all(app);
                 }
-                Err(e) => dom::toast(&e),
+                Err(e) => {
+                    if e.starts_with("Ein Blatt mit dem Namen") {
+                        dom::toast_template("Ein Blatt mit dem Namen „{}“ existiert bereits.", &[value.trim()]);
+                    } else {
+                        dom::toast(&e);
+                    }
+                }
             }
         }
         "do:sheet-delete" => {
@@ -6664,10 +6837,14 @@ fn chart_svg(st: &mut CalcState, c: &Chart) -> String {
 fn chart_box_html(st: &mut CalcState, c: &Chart) -> String {
     let body = chart_svg(st, c);
     let klabel = strudel_core::calc::CHART_KINDS.iter().find(|(id, _)| *id == c.kind).map(|(_, l)| *l).unwrap_or("Säulen");
-    let title = if c.title.trim().is_empty() { format!("Diagramm · {klabel}") } else { c.title.trim().to_string() };
+    let title = if c.title.trim().is_empty() {
+        format!("{} · {}", crate::i18n::tr("Diagramm"), crate::i18n::tr(klabel))
+    } else {
+        c.title.trim().to_string()
+    };
     let selected = st.chart.as_ref().map(|s| s.id == c.id).unwrap_or(false);
     format!(
-        "<div class=\"calc-chart-box{sel}\" data-chart=\"{id}\" style=\"left:{x:.1}px;top:{y:.1}px;width:{w:.1}px;height:{h:.1}px;\" title=\"Doppelklick: bearbeiten · ziehen: verschieben\"><div class=\"calc-chart-head\"><span class=\"calc-chart-ttl\">{title}</span><span class=\"calc-chart-kind\">{klabel}</span><button class=\"calc-chart-edit\" data-action=\"calc:chart-edit:{id}\" title=\"Diagramm bearbeiten\">Bearbeiten</button><button class=\"calc-chart-del\" data-action=\"calc:chart-del:{id}\" title=\"Diagramm löschen\">×</button></div><div class=\"calc-chart-body\">{body}</div><div class=\"calc-chart-resize\" title=\"Ziehen: Größe ändern\"></div></div>",
+        "<div class=\"calc-chart-box{sel}\" data-chart=\"{id}\" style=\"left:{x:.1}px;top:{y:.1}px;width:{w:.1}px;height:{h:.1}px;\" title=\"Doppelklick: bearbeiten · ziehen: verschieben\"><div class=\"calc-chart-head\"><span class=\"calc-chart-ttl\">{title}</span><span class=\"calc-chart-kind\">{klabel}</span><button class=\"calc-chart-edit\" data-action=\"calc:chart-edit:{id}\" title=\"Diagramm bearbeiten\">Bearbeiten…</button><button class=\"calc-chart-del\" data-action=\"calc:chart-del:{id}\" title=\"Diagramm löschen\">×</button></div><div class=\"calc-chart-body\">{body}</div><div class=\"calc-chart-resize\" title=\"Ziehen: Größe ändern\"></div></div>",
         sel = if selected { " selected" } else { "" },
         id = c.id,
         x = c.x,
@@ -7216,7 +7393,7 @@ fn pivot_dialog_html(app: &App) -> String {
         r##"<div class="modal-backdrop">
   <div id="pv-dialog" class="modal pv-dialog" data-action="modal:noop" role="dialog" aria-label="Pivot-Tabelle">
     <h3>Pivot-Tabelle</h3>
-    <p class="cf-sub">Blatt „{sheet}“. Die erste Zeile des Bereichs ist die Kopfzeile, die Felder darunter werden ausgewertet. Das Ergebnis kommt als Werte auf ein eigenes Blatt „Pivot“.</p>
+    <p class="cf-sub" data-i18n="off">{sub}</p>
     <div class="pv-grid">
       <label for="pv-range">Quelldaten (Bereich)</label>
       <input id="pv-range" class="pv-input" type="text" data-field="calc-pivot:range" value="{range}" placeholder="z. B. A1:C7" spellcheck="false" autocomplete="off">
@@ -7233,7 +7410,11 @@ fn pivot_dialog_html(app: &App) -> String {
     <div class="cf-actions"><button class="btn primary keep-focus" data-action="calc:pivot:ok">Pivot-Tabelle erstellen</button><button class="btn keep-focus" data-action="calc:pivot:cancel">Abbrechen</button></div>
   </div>
 </div>"##,
-        sheet = dom::esc(&sheet),
+        sub = dom::esc(&strudel_core::i18n::format_template(
+            crate::i18n::current(),
+            "Blatt „{}“. Die erste Zeile des Bereichs ist die Kopfzeile, die Felder darunter werden ausgewertet. Das Ergebnis kommt als Werte auf ein eigenes Blatt „Pivot“.",
+            &[&sheet],
+        )),
         range = dom::esc(&st.pivot_range),
         dis = dis,
         row_opts = row_opts,
@@ -7265,13 +7446,30 @@ fn pivot_action(app: &mut App, sub: &str) {
 }
 
 fn pivot_find_or_create_sheet(wb: &mut Workbook, src_idx: usize) -> (usize, bool) {
-    if let Some(i) = wb.sheets.iter().enumerate().position(|(i, s)| i != src_idx && s.name == "Pivot" && (s.pivot.is_some() || s.cells.is_empty())) {
+    let base = crate::i18n::tr("Pivot");
+    let is_default = |name: &str| {
+        name == base
+            || Lang::ALL.iter().any(|&l| {
+                let b = strudel_core::i18n::translate(l, "Pivot");
+                name == b
+                    || name
+                        .strip_prefix(&format!("{b} "))
+                        .map(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit()))
+                        .unwrap_or(false)
+            })
+    };
+    if let Some(i) = wb
+        .sheets
+        .iter()
+        .enumerate()
+        .position(|(i, s)| i != src_idx && is_default(&s.name) && (s.pivot.is_some() || s.cells.is_empty()))
+    {
         return (i, true);
     }
-    let mut name = "Pivot".to_string();
+    let mut name = base.clone();
     let mut n = 2;
     while wb.sheets.iter().any(|s| s.name == name) {
-        name = format!("Pivot {n}");
+        name = crate::i18n::tr(&format!("Pivot {n}"));
         n += 1;
     }
     wb.sheets.push(Sheet::new(&name));

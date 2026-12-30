@@ -28,6 +28,10 @@ pub enum View {
     Slides,
 }
 
+/// Prefix for modal titles/messages that are already localized at the call
+/// site and embed raw user content. `render_modal` keeps them verbatim.
+pub const RAW_MODAL: &str = "\u{1}";
+
 pub struct Modal {
     pub title: String,
     pub message: String,
@@ -56,8 +60,6 @@ pub struct App {
     pub chooser: Option<i18n::Language>,
     /// Language detected from the browser, marked in the chooser.
     pub chooser_auto: Option<i18n::Language>,
-    /// Settings dialog open (language section).
-    pub settings_open: bool,
     /// Collaboration dialog open (P12).
     pub collab_open: bool,
 }
@@ -120,7 +122,6 @@ impl App {
             first_run,
             chooser: if first_run { Some(lang) } else { None },
             chooser_auto: detected,
-            settings_open: false,
             collab_open: false,
         }
     }
@@ -129,6 +130,23 @@ impl App {
     pub fn set_language(&mut self, lang: i18n::Language) {
         self.lang = lang;
         i18n::activate(lang);
+        // Untouched sample documents were generated in the previous language;
+        // rebuild them in the new language. User-edited content stays as is.
+        self.writer.refresh_generated();
+        self.calc.refresh_generated();
+        self.slides.refresh_generated();
+        // Persist re-localized drafts that already exist; do not create new
+        // storage entries (and recent-file cards on Home) just by switching.
+        if dom::storage_get(STORE_WRITER).is_some() {
+            writer_ui::autosave(self);
+        }
+        if dom::storage_get(STORE_CALC).is_some() {
+            calc_ui::autosave(self);
+        }
+        if dom::storage_get(STORE_SLIDES).is_some() {
+            slides_ui::autosave(self);
+        }
+        dom::relocalize_toast();
         self.render();
     }
 
@@ -163,7 +181,6 @@ impl App {
         }
         self.flush_drafts();
         self.modal = None;
-        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -184,7 +201,6 @@ impl App {
     fn prepare_view(&mut self, view: View) {
         self.flush_drafts();
         self.modal = None;
-        self.settings_open = false;
         self.writer.rc_open = false;
         self.writer.page_setup_open = false;
         self.writer.ph_open = false;
@@ -224,9 +240,10 @@ impl App {
                 // Deutsche Dateiauswahl: Der Filter im Dateidialog passt zur
                 // gewählten Formatgruppe; erkennen kann StrudelOffice jede Datei.
                 match format {
-                    "office" => dom::pick_file(".docx,.xlsx,.pptx,.doc,.xls,.ppt"),
+                    "office" => dom::pick_file(".docx,.xlsx,.pptx,.ods,.odt,.odp,.doc,.xls,.ppt,application/vnd.oasis.opendocument.spreadsheet"),
+                    "csv" => dom::pick_file(".csv,.tsv,text/csv"),
                     "json" => dom::pick_file(".json,.strudel,application/json"),
-                    _ => dom::pick_file(".json,.strudel,.docx,.xlsx,.pptx,.doc,.xls,.ppt,application/json"),
+                    _ => dom::pick_file(".json,.strudel,.docx,.xlsx,.pptx,.ods,.csv,.tsv,.doc,.xls,.ppt,.odt,.odp,application/json,text/csv,application/vnd.oasis.opendocument.spreadsheet"),
                 }
                 return;
             }
@@ -277,17 +294,6 @@ impl App {
                     self.slides = slides_ui::SlidesState::load();
                     self.render();
                 }
-                return;
-            }
-            "settings:open" => {
-                self.modal = None;
-                self.settings_open = true;
-                render_modal(self);
-                return;
-            }
-            "settings:close" => {
-                self.settings_open = false;
-                render_modal(self);
                 return;
             }
             _ => {}
@@ -420,17 +426,43 @@ impl App {
     /// and from any of the three programs. Broken or foreign files show a
     /// clear error dialog and leave the current document untouched.
     /// Open any file the user picked. Own .strudel.json files come as text;
-    /// Office files (.docx, .xlsx, .pptx) come as bytes and are imported in
+    /// Office files (.docx, .xlsx, .ods, .pptx) come as bytes and are imported in
     /// Rust. The program is chosen from the content, so opening works from
     /// the start screen and from any of the three programs.
     fn on_file_bytes(&mut self, name: &str, bytes: &[u8]) {
         let t_bytes = dom::now_ms();
-        let first = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0xEF | 0xBB | 0xBF));
-        if let (Some(i), Ok(text)) = (first, std::str::from_utf8(bytes)) {
-            if bytes[i] == b'{' {
-                self.on_file_loaded(name, text);
-                return;
+        // Eine .csv/.tsv-Datei ist Text und wird als Calc-Arbeitsmappe importiert.
+        // Ein ZIP-Archiv mit CSV-Endung bleibt ein Office-Import.
+        let is_csv = strudel_core::csv::is_csv_name(name)
+            && !(bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06"));
+        if !is_csv {
+            let first = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0xEF | 0xBB | 0xBF));
+            if let (Some(i), Ok(text)) = (first, std::str::from_utf8(bytes)) {
+                if bytes[i] == b'{' {
+                    self.on_file_loaded(name, text);
+                    return;
+                }
             }
+        }
+        if is_csv {
+            let t_imp = dom::now_ms();
+            let result = strudel_core::csv::import_csv(bytes, name);
+            let _ = js_sys::Reflect::set(&JsValue::from(dom::win()), &JsValue::from_str("__strudelImportMs"), &JsValue::from_f64(dom::now_ms() - t_imp));
+            match result {
+                Ok((wb, note)) => {
+                    if self.view != View::Calc {
+                        self.prepare_view(View::Calc);
+                    }
+                    calc_ui::on_imported(self, name, wb, &note);
+                    let winv0 = JsValue::from(dom::win());
+                    let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelOnBytesMs"), &JsValue::from_f64(dom::now_ms() - t_bytes));
+                    let _ = js_sys::Reflect::set(&winv0, &JsValue::from_str("__strudelReadyAt"), &JsValue::from_f64(dom::now_ms()));
+                }
+                Err(reason) => {
+                    error_modal(self, "Datei konnte nicht geöffnet werden", &format!("„{name}“ konnte nicht geöffnet werden.\n\n{reason}"));
+                }
+            }
+            return;
         }
         let t_imp = dom::now_ms();
         let imported_res = strudel_core::import_office(bytes, name);
@@ -513,7 +545,7 @@ impl App {
                 error_modal(
                     self,
                     "Datei konnte nicht geöffnet werden",
-                    &format!("„{name}“ konnte nicht geöffnet werden.\n\n{reason}\n\nBitte wählen Sie eine Datei, die Sie mit StrudelOffice gespeichert haben (.strudel.json), oder ein Office-Dokument (.docx, .xlsx, .pptx)."),
+                    &format!("„{name}“ konnte nicht geöffnet werden.\n\n{reason}\n\nBitte wählen Sie eine Datei, die Sie mit StrudelOffice gespeichert haben (.strudel.json), oder ein Office-Dokument (.docx, .xlsx, .ods, .pptx)."),
                 );
             }
         }
@@ -631,7 +663,7 @@ pub fn tabs_html(prefix: &str, tabs: &[(&str, &str)], active: &str) -> String {
 pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> String {
     let (save_small, save_as_small) = match kind {
         "writer" => ("Als Writer-Dokument (.docx) herunterladen (Strg+S)", "Name und Format wählen: .docx oder .strudel.json (F12)"),
-        "calc" => ("Als Calc-Arbeitsmappe (.xlsx) herunterladen (Strg+S)", "Name und Format wählen: .xlsx oder .strudel.json (F12)"),
+        "calc" => ("Als Calc-Arbeitsmappe (.xlsx) herunterladen (Strg+S)", "Name und Format wählen: .xlsx, .ods, .csv oder .strudel.json (F12)"),
         _ => ("Als Slides-Präsentation (.pptx) herunterladen (Strg+S)", "Name und Format wählen: .pptx oder .strudel.json (F12)"),
     };
     format!(
@@ -646,7 +678,6 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
     <div class="bs-item" data-action="{kind}:save-as">{download}<span>Speichern unter</span></div>
     <div class="bs-item" data-action="file:print">{print}<span>Drucken</span></div>
     <div class="bs-item" data-action="file:pdf">{pdf}<span>Exportieren</span></div>
-    <div class="bs-item" data-action="settings:open">{gear}<span>Einstellungen</span></div>
     <div class="bs-item" data-action="nav:home">{close}<span>Schließen</span></div>
   </nav>
   <section class="bs-main">
@@ -655,12 +686,11 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
     <p class="bs-sub">{info}</p>
     <div class="bs-actions">
       <button class="bs-action" data-action="{kind}:new"><span class="bs-ic">{new}</span><span><b>Neu</b><small>Leer beginnen – der bisherige Inhalt wird ersetzt</small></span></button>
-      <button class="bs-action" data-action="file:open"><span class="bs-ic">{folder}</span><span><b>Öffnen</b><small>Office-Datei (.docx, .xlsx, .pptx) oder StrudelOffice-Datei (.strudel.json) auswählen</small></span></button>
+      <button class="bs-action" data-action="file:open"><span class="bs-ic">{folder}</span><span><b>Öffnen</b><small>Office-Datei (.docx, .xlsx, .ods, .pptx) oder StrudelOffice-Datei (.strudel.json) auswählen</small></span></button>
       <button class="bs-action" data-action="{kind}:save"><span class="bs-ic">{save}</span><span><b>Speichern</b><small>{save_small}</small></span></button>
       <button class="bs-action" data-action="{kind}:save-as"><span class="bs-ic">{download}</span><span><b>Speichern unter</b><small>{save_as_small}</small></span></button>
       <button class="bs-action" data-action="file:print"><span class="bs-ic">{print}</span><span><b>Drucken</b><small>Seitenvorschau öffnen und drucken (Strg+P)</small></span></button>
       <button class="bs-action" data-action="file:pdf"><span class="bs-ic">{pdf}</span><span><b>Exportieren</b><small>Als PDF speichern – über den Druckdialog</small></span></button>
-      <button class="bs-action" data-action="settings:open"><span class="bs-ic">{gear}</span><span><b>Einstellungen</b><small>Sprache der Oberfläche wählen</small></span></button>
       <button class="bs-action" data-action="nav:home"><span class="bs-ic">{close}</span><span><b>Schließen</b><small>Zurück zur Startseite von StrudelOffice</small></span></button>
     </div>
     <p class="bs-note">Automatische Speicherung: Jede Änderung liegt zusätzlich im lokalen Speicher Ihres Browsers. Beim nächsten Öffnen machen Sie genau dort weiter.</p>
@@ -675,7 +705,6 @@ pub fn backstage_html(kind: &str, title: &str, info: &str, kind_label: &str) -> 
         download = icons::icon("download"),
         print = icons::icon("print"),
         pdf = icons::icon("pdf"),
-        gear = icons::icon("settings"),
         close = icons::icon("close"),
         kind = kind,
         save_small = save_small,
@@ -707,16 +736,33 @@ pub fn error_modal(app: &mut App, title: &str, message: &str) {
     });
 }
 
+/// Error dialog whose title and message are already localized and may embed
+/// raw user text (data validation messages).
+pub fn error_modal_raw(app: &mut App, title: &str, message: &str) {
+    push_modal(app, Modal {
+        title: format!("{RAW_MODAL}{title}"),
+        message: format!("{RAW_MODAL}{message}"),
+        input: None,
+        formats: Vec::new(),
+        placeholder: String::new(),
+        confirm_label: "OK".to_string(),
+        action: "modal:cancel".to_string(),
+        cancel: false,
+        danger: false,
+    });
+}
+
 /// Deutsche Dateiauswahl: erst die Formatgruppe wählen, dann öffnet sich der
 /// Dateidialog des Browsers mit passendem Filter.
 pub fn open_file_dialog(app: &mut App) {
     push_modal(app, Modal {
         title: "Datei öffnen".to_string(),
-        message: "Wählen Sie das Format der Datei. Das passende Programm erkennt StrudelOffice am Inhalt: Writer-Dokumente (.docx), Calc-Arbeitsmappen (.xlsx), Slides-Präsentationen (.pptx) und eigene StrudelOffice-Dateien (.strudel.json).".to_string(),
+        message: "Wählen Sie das Format der Datei. Das passende Programm erkennt StrudelOffice am Inhalt: Writer-Dokumente (.docx), Calc-Arbeitsmappen (.xlsx, .ods), Slides-Präsentationen (.pptx), CSV-Tabellen (.csv) und eigene StrudelOffice-Dateien (.strudel.json).".to_string(),
         input: None,
         formats: vec![
-            ("auto".to_string(), "Alle unterstützten Formate (.docx, .xlsx, .pptx, .strudel.json)".to_string()),
-            ("office".to_string(), "Office-Dokument (.docx, .xlsx, .pptx)".to_string()),
+            ("auto".to_string(), "Alle unterstützten Formate (.docx, .xlsx, .ods, .pptx, .csv, .strudel.json)".to_string()),
+            ("office".to_string(), "Office-Dokument (.docx, .xlsx, .ods, .pptx)".to_string()),
+            ("csv".to_string(), "CSV-Tabelle (.csv)".to_string()),
             ("json".to_string(), "StrudelOffice-Datei (.strudel.json)".to_string()),
         ],
         placeholder: String::new(),
@@ -762,43 +808,10 @@ fn chooser_html(selected: i18n::Language, detected: Option<i18n::Language>) -> S
   </div>
 </div>"##,
         title = dom::esc(&tr("Sprache wählen")),
-        text = dom::esc(&tr("Wählen Sie die Sprache für StrudelOffice. Sie können sie später jederzeit in den Einstellungen ändern.")),
+        text = dom::esc(&tr("Wählen Sie die Sprache für StrudelOffice. Sie können sie später jederzeit über die Sprachauswahl oben rechts ändern.")),
         label = dom::esc(&tr("Sprache")),
         options = options,
         confirm = dom::esc(&tr("Weiter")),
-    )
-}
-
-/// Settings dialog (language section). Rendered in German and localized by
-/// `dom::set_html`, like every other dialog.
-fn settings_html() -> String {
-    let cur = i18n::current();
-    let mut choices = String::new();
-    for lang in i18n::Language::ALL {
-        let active = lang == cur;
-        choices.push_str(&format!(
-            "<button class=\"lang-choice{}\" data-action=\"lang:set:{}\" role=\"radio\" aria-checked=\"{}\"><span class=\"lang-choice-radio\" aria-hidden=\"true\">{}</span><span class=\"lang-choice-name\">{}</span><span class=\"lang-choice-code\">{}</span></button>",
-            if active { " active" } else { "" },
-            lang.code(),
-            if active { "true" } else { "false" },
-            if active { icons::icon("check") } else { "" },
-            lang.native_name(),
-            lang.abbr(),
-        ));
-    }
-    format!(
-        r##"<div class="modal-backdrop" data-action="settings:close">
-  <div class="modal settings-dialog" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-action="modal:noop">
-    <h3 id="settings-title">Einstellungen</h3>
-    <div class="settings-section">
-      <div class="settings-label">Sprache</div>
-      <p class="settings-hint">Wählen Sie die Sprache der Oberfläche. Die Änderung gilt sofort und wird auf diesem Gerät gespeichert.</p>
-      <div class="lang-choices" role="radiogroup" aria-label="Sprache">{choices}</div>
-    </div>
-    <div class="modal-actions"><button class="btn primary" data-action="settings:close">Fertig</button></div>
-  </div>
-</div>"##,
-        choices = choices,
     )
 }
 
@@ -832,11 +845,6 @@ pub(crate) fn render_modal(app: &App) {
         if let Some(root) = dom::el_by_id::<HtmlElement>("modal-root") {
             root.set_inner_html(&chooser_html(app.chooser.unwrap_or(app.lang), app.chooser_auto));
         }
-        return;
-    }
-    // Settings dialog: language is chosen here at any time.
-    if app.settings_open && app.modal.is_none() {
-        dom::set_html("modal-root", &settings_html());
         return;
     }
     // Die Dialoge „Bedingte Formatierung“ und „Text in Spalten“ (Calc) leben
@@ -900,11 +908,17 @@ pub(crate) fn render_modal(app: &App) {
                 s.push_str("</select>");
                 s
             };
+            let title_raw = m.title.starts_with(RAW_MODAL);
+            let msg_raw = m.message.starts_with(RAW_MODAL);
+            let title_text = m.title.strip_prefix(RAW_MODAL).unwrap_or(&m.title);
+            let msg_text = m.message.strip_prefix(RAW_MODAL).unwrap_or(&m.message);
+            let title_attr = if title_raw { " data-i18n=\"off\"" } else { "" };
+            let msg_attr = if msg_raw { " data-i18n=\"off\"" } else { "" };
             format!(
                 r##"<div class="modal-backdrop" data-action="modal:cancel">
   <div class="modal" data-action="modal:noop">
-    <h3>{title}</h3>
-    <p>{message}</p>
+    <h3{title_attr}>{title}</h3>
+    <p{msg_attr}>{message}</p>
     {input}
     {select}
     <div class="modal-actions">
@@ -913,8 +927,10 @@ pub(crate) fn render_modal(app: &App) {
     </div>
   </div>
 </div>"##,
-                title = dom::esc(&m.title),
-                message = dom::esc(&m.message),
+                title_attr = title_attr,
+                msg_attr = msg_attr,
+                title = dom::esc(title_text),
+                message = dom::esc(msg_text),
                 input = input,
                 select = select,
                 cancel_btn = if m.cancel { "<button class=\"btn\" data-action=\"modal:cancel\">Abbrechen</button>" } else { "" },
@@ -979,7 +995,7 @@ fn app_card(kind: &str, name: &str, tag: &str, desc: &str, icon_svg: &str, previ
   <div class="ac-actions">
     <button class="ac-open" data-action="home:open:{kind}">Öffnen <span aria-hidden="true">→</span></button>
     <button class="ac-new" data-action="home:new:{kind}" title="Neu beginnen (ersetzt den gespeicherten Entwurf)">Neu</button>
-    <button class="ac-file" data-action="file:open" title="Office-Datei (.docx, .xlsx, .pptx) oder eigene StrudelOffice-Datei (.strudel.json) öffnen – Writer, Calc oder Slides">Datei öffnen</button>
+    <button class="ac-file" data-action="file:open" title="Office-Datei (.docx, .xlsx, .ods, .pptx) oder eigene StrudelOffice-Datei (.strudel.json) öffnen – Writer, Calc oder Slides">Datei öffnen</button>
   </div>
 </article>"##,
         kind = kind,
@@ -1058,7 +1074,6 @@ fn home_html() -> String {
   <header class="home-header">
     <div class="home-brand"><img src="assets/logo.svg" alt="StrudelOffice Logo"><span class="home-wordmark">Strudel<b>Office</b></span></div>
     <div class="home-badge">Rust · WebAssembly · Version {version}</div>
-    <button class="home-settings" data-action="settings:open" title="Einstellungen öffnen: Sprache und mehr">{gear}<span>Einstellungen</span></button>
   </header>
   <main class="home-main">
     <section class="home-hero">
@@ -1074,7 +1089,7 @@ fn home_html() -> String {
     <section class="home-lower">
       <div class="home-features">
         <div class="feature"><span class="f-ic">{ic_rust}</span><div><b>Komplett in Rust</b><small>Dokumentmodell, Tabellenberechnung, Formatierung und Oberfläche sind in Rust geschrieben und als WebAssembly übersetzt.</small></div></div>
-        <div class="feature"><span class="f-ic">{ic_save}</span><div><b>Speichert automatisch lokal</b><small>Jede Änderung bleibt im Browser gespeichert. Zusätzlich speichern Sie Ihre Dateien als Office-Datei (<code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>) für andere Programme oder als StrudelOffice-Datei (<code>.strudel.json</code>) und öffnen sie wieder.</small></div></div>
+        <div class="feature"><span class="f-ic">{ic_save}</span><div><b>Speichert automatisch lokal</b><small>Jede Änderung bleibt im Browser gespeichert. Zusätzlich speichern Sie Ihre Dateien als Office-Datei (<code>.docx</code>, <code>.xlsx</code>, <code>.ods</code>, <code>.pptx</code>) für andere Programme oder als StrudelOffice-Datei (<code>.strudel.json</code>) und öffnen sie wieder.</small></div></div>
         <div class="feature"><span class="f-ic">{ic_grid}</span><div><b>Sparsam mit Speicher und Rechenzeit</b><small>Große Tabellen zeigen nur sichtbare Zellen, Formeln werden nur bei Änderung neu berechnet.</small></div></div>
         <div class="feature"><span class="f-ic">{ic_logo}</span><div><b>Eigenes Logo, eigene Marke</b><small>Das Logo liegt als eine Datei unter <code>web/assets/logo.svg</code> und lässt sich jederzeit durch ein eigenes Bild ersetzen.</small></div></div>
       </div>
@@ -1093,7 +1108,6 @@ fn home_html() -> String {
         ic_save = icons::icon("save"),
         ic_grid = icons::icon("grid"),
         ic_logo = icons::icon("page"),
-        gear = icons::icon("settings"),
     )
 }
 
@@ -1167,6 +1181,7 @@ fn home_perf() {
     let fmt_size = |b: f64| if b > 0.0 { dom::format_bytes(b) } else { "–".to_string() };
     // Leerlauf-Messung aus Runde M (30 s nichts tun, Chromium 1280 × 800, mit/ohne
     // geöffnete Datei). Werte stehen auch in docs/LEISTUNG.md, Abschnitt 16.
+    let en_numbers = crate::i18n::current() == i18n::Language::En;
     let idle: String = [
         ("Writer · ohne Datei", "0,11 % CPU · 2,36 MB"),
         ("Writer · mit Datei", "0,15 % CPU · 2,42 MB"),
@@ -1176,7 +1191,10 @@ fn home_perf() {
         ("Slides · mit Datei", "0,05 % CPU · 2,37 MB"),
     ]
     .iter()
-    .map(|(name, val)| format!("<div class=\"perf-row\"><span>{name}</span><b>{val}</b></div>"))
+    .map(|(name, val)| {
+        let val = if en_numbers { val.replace(',', ".") } else { (*val).to_string() };
+        format!("<div class=\"perf-row\"><span>{name}</span><b>{val}</b></div>")
+    })
     .collect();
     let html = format!(
         r##"<div class="perf-title">Leistung dieser Sitzung</div>
@@ -1916,17 +1934,6 @@ fn install_listeners() {
                 with_app(|app| app.dispatch("lang:confirm"));
             } else if ev.key() == "Escape" {
                 ev.prevent_default();
-            }
-            return;
-        }
-        // Settings dialog: Esc closes it.
-        if dom::qs("#settings-dialog").is_some() {
-            if ev.key() == "Escape" {
-                ev.prevent_default();
-                with_app(|app| {
-                    app.settings_open = false;
-                    render_modal(app);
-                });
             }
             return;
         }

@@ -30,8 +30,8 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
   aus `docs/OPTIK.md` und allgemein bekannten Aufbauprinzipien. Es enthält keine Namen und keine Logos fremder
   Hersteller. Der Vergleich ist daher ein Abgleich „Aufbau und Reihenfolge“ und keine pixelgenaue Messung.
 - **Bewertung:** „passt“ = gleicher Aufbau, gleiche Reihenfolge, gleiche Farbe/Lage; „weicht ab“ = sichtbarer
-  Unterschied. Abweichungen, die mit wenig Aufwand zu beheben waren, sind in Runde K („in K behoben“), Runde L
-  („in L behoben“), Runde M („in M behoben“) oder Runde N („in N behoben“) behoben worden.
+  Unterschied. Abweichungen, die mit wenig Aufwand zu beheben waren, sind in den Runden K–N und O1–O10 sowie P1–P15
+  behoben worden („in … behoben“). Der Stand der Statusspalten entspricht dem Code vom 28.12.2026.
 - **Breitenprüfung (Runde L):** 320, 480, 640, 800 und 1280 px Fensterbreite, je Startseite und alle drei
   Programme (20 Fälle): kein waagerechter Überlauf, Registerkarten brechen ab 900 px um, sichtbare Gruppen
   liegen vollständig im Menüband, Titelleiste ohne Überstand. Werte und sichtbare Gruppen je Breite:
@@ -46,7 +46,8 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | Farbcodierung | Blau (Text), Grün (Tabelle), Rot-Orange (Präsentation) | Blau `#185ABD`, Grün `#107C41`, Rot-Orange `#C43E1C` (auch Titelleiste) | passt |
 | Registerkarten oben | Datei, Start, … | Datei, Start, … in gleicher Reihenfolge, aktives Register hinterlegt; bei schmalen Fenstern Umbruch in mehrere Zeilen | passt; einzelne Register fehlen (siehe unten) |
 | Marke | Herstellerlogo oben links | eigenes Logo + „StrudelOffice“ in der Titelleiste | so gewünscht (eigene Marke) |
-| Sprache | Deutsch | Deutsch | passt |
+| Sprache | Deutsch | Deutsch, Englisch und Russisch; Sprachwahl oben rechts (Kürzel DE/EN/RU), beim ersten Start als Dialog mit Vorschlag nach Browsersprache; die Wahl wird im Browser gespeichert | **in P11/P15 ergänzt**; Italienisch offen |
+| Zusammenarbeit | (nicht Teil der Optik) | Register „Überprüfen“ mit „Zusammenarbeiten“ und Schalter „Sitzung teilen“; grüner Sitzungs-Badge in der Titelleiste, farbige Punkte mit Kürzel und Position, dünne Cursor-Markierung im Dokument, Dialog mit Kennung, Mitgliedern, Beitritt und Fortschritt | **in P12–P14 ergänzt** (nur im selben Browser auf demselben Gerät) |
 
 ## Writer
 
@@ -96,11 +97,11 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | Register „Hilfe“ fehlte | klein | **in M behoben** (Kürzelübersicht und Sonderzeichen) |
 | Bei schmalen Fenstern blieb der A4-Bogen 794 px breit und wurde waagerecht gescrollt | klein | **in M behoben** (Seite und Lineal werden verkleinert dargestellt, kein waagerechtes Scrollen nötig) |
 | Register „Sendungen“ fehlt | groß | **behoben in O3c**: Register „Sendungen“ mit Empfängerliste (Anrede, Name, Straße, PLZ, Ort; Zeilen hinzufügen, löschen, bearbeiten; im Browser gespeichert, zwei Beispielzeilen), „Platzhalter einfügen“ («Anrede», «Name», «Straße», «PLZ», «Ort» an der Cursorstelle) und Seriendruck („Seriendruck fertig stellen“ erzeugt je Empfänger ein Dokument mit eingesetzten Werten, Blättern und „Zur Vorlage“; „Drucken“ druckt alle über die Writer-Druckvorschau; leere Felder bleiben leer) |
-| Kein echtes Satzspiegel-Layout: Seitenumbrüche werden aus Absatzhöhen geschätzt, kein Umbruch mitten in Tabellen, keine Fußnoten | groß | offen |
+| Kein echtes Satzspiegel-Layout: Seitenumbrüche werden aus Absatzhöhen geschätzt, kein Umbruch mitten in Tabellen, keine Endnoten | groß | **teilweise behoben**: „Seite einrichten“ mit Satzspiegel, Rändern, Bundsteg und Spiegelrändern (O8), Fußnoten und Inhaltsverzeichnis (P2); Seitenumbrüche bleiben geschätzt, Tabellen werden nicht über Seiten umbrochen |
 | Keine Schnellzugriffleiste in der Titelleiste | klein | **in N behoben** (Speichern, Rückgängig, Wiederholen, Drucken mit Symbol und Tooltip in allen drei Programmen) |
-| Keine Kontextregister beim Anklicken von Tabellen/Bildern | mittel | **teilweise in N behoben**: Register „Bild“ mit Zuschnitt, Größe, Position, Umbruch erscheint beim Anklicken eines Bildes; Kontextregister „Tabellenwerkzeuge“ fehlt weiterhin |
-| Bilder nicht zuschneidbar, kein Textumfluss | mittel | **in N behoben** (Zuschneiden an acht Griffen und über Prozentfelder, Größe, Position, Umbruch Im Text/Quadrat links/rechts/Hinter/Vor dem Text; Export und Reimport in .docx). Einschränkung: Der Textfluss um ein verankertes Bild wird in der Seitenansicht nur angenähert (die Seite bricht weiterhin nach Absatzhöhen um), und bei „Quadrat rechts“ wird der X-Versatz beim Reimport auf 0 gesetzt |
-| Keine Änderungen verfolgen, keine Kommentare, keine Felder/Querverweise | groß | offen |
+| Keine Kontextregister beim Anklicken von Tabellen/Bildern | mittel | **in N/O1a behoben**: Register „Bild“ mit Zuschnitt, Größe, Position, Umbruch (N) und Kontextregister „Tabelle“ mit Zeile/Spalte einfügen/löschen, Verbinden/Teilen, Rahmen, Kopfzeile wiederholen (O1a); Zellschattierung und Spaltenbreite per Ziehen fehlen weiter |
+| Bilder nicht zuschneidbar, kein Textumfluss | mittel | **in N/O1b/O2a behoben**: Zuschneiden an acht Griffen und über Prozentfelder, Größe, Position, Umbruch Im Text/Quadrat links/Quadrat rechts/Eng/Hinter/Vor dem Text, Export und Reimport in .docx; X-Versatz bei „Quadrat rechts“ bleibt erhalten (O1b), Text läuft neben dem Bild (O2a). Einschränkung: Der Textfluss um ein verankertes Bild wird in der Seitenansicht nur angenähert (die Seite bricht weiterhin nach Absatzhöhen um) |
+| Keine Änderungen verfolgen, keine Kommentare, keine Felder/Querverweise | groß | **teilweise behoben**: Kommentare mit Antworten und Erledigt-Zustand (P3), Änderungen verfolgen mit Text, Formaten und Absatzmarken (P4b/P5); Felder und Querverweise offen |
 
 ## Calc
 
@@ -154,7 +155,10 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | „Bearbeiten“ zeigt AutoSumme, Löschen, Rückgängig/Wiederholen, kein Suchen/Ersetzen | mittel | **in N behoben**: „Suchen und Ersetzen“ im Start-Register, Strg+H/Strg+F, Treffer über alle Blätter markiert, Ersetzen einzeln/alle |
 | Blattregister nur links unten, kein horizontaler Bildlauf/Blatt-Navigation | klein | **in N behoben**: ◀◀ ◀ ▶ ▶▶, Kontextmenü auf dem Register (Umbenennen, Duplizieren, Löschen, Ausblenden, Einblenden), „… n“ für ausgeblendete Blätter |
 | Datenbalken nur als einfarbiger Balken (kein Farbverlauf, kein Mindest-/Höchstwert-Regler) | klein | **behoben** (N: Farbverlauf; O2b: Mindest-/Höchstwert je „Automatisch“ oder „Wert“, bleibt im `.xlsx`-Rundlauf erhalten – Regler waren bereits im Quelltext, in O2b geprüft und mit Tests abgesichert) |
-| Symbolsatz nur die drei Zeichen ▲ ● ▼ (keine Ampel-/Pfeil-Varianten, keine 4-/5-stufigen Sätze) | klein | offen |
+| Symbolsatz nur die drei Zeichen ▲ ● ▼ (keine Ampel-/Pfeil-Varianten, keine 4-/5-stufigen Sätze) | klein | offen (3 Symbole ▲ ● ▼ mit Schwellen in Prozent sind vorhanden; weitere Varianten fehlen) |
+| Keine Datenüberprüfung | mittel | **in P6 behoben**: Dialog „Datenüberprüfung“, Auswahlliste mit Pfeil, Eingabemeldung, Fehlermeldung, Prüfung verletzter Zellen, höchstens 256 Regeln je Blatt |
+| Zeilen/Spalten einfügen und löschen fehlte | mittel | **in P7 behoben**: Gruppe „Zeilen & Spalten“, Kontextmenü auf Kopfzellen, Formeln/Formen/Diagramme wandern mit, Rückgängig |
+| Pivot-Leiste auf schmalen Anzeigen abgeschnitten, kein Hinweis auf veraltete Auswertung | klein | **in P8 behoben** (Umbruch, oranger Hinweis „Pivot veraltet, bitte aktualisieren“) |
 | Kein „Daten → Text in Spalten / Duplikate entfernen“ (Suchen/Ersetzen ist in N behoben) | mittel | **teilweise in O2c**: „Text in Spalten“ (Trennzeichen inkl. eigenes Zeichen, Vorschau, Undo/Redo) vorhanden, Dialog schließt nach dem Aufteilen; „Duplikate entfernen“ offen |
 | Diagramme (Säulen, Linien, Kreis) im Blatt bearbeitbar (Art, Bereich, Titel, Achsen, Legende, Datenbeschriftungen, Ziehen/Größe); Pivot-Tabellen und Bilder im Blatt | mittel | **in O7/O9 behoben** (Diagramme in O7; Pivot-Tabellen in O9; Bilder im Blatt bleiben offen) |
 | „Format übertragen“ nur einmalig (kein Doppelklick für mehrere Ziele) | klein | **in N behoben**: Doppelklick auf den Pinsel lässt ihn bis Esc aktiv |
@@ -193,50 +197,56 @@ richtigen Word, Excel und PowerPoint, aber mit meinem Logo und Namen“.
 | Keine Tabellen, Diagramme oder SmartArt-Objekte auf Folien | groß | offen |
 | Keine Referentenansicht mit Notizen und Zeit (Notizen nur mit N im Präsentationsmodus) | mittel | offen |
 
-## Was noch fehlt, um wirksam wie das Original zu wirken (Runde N)
+## Was noch fehlt, um wirksam wie das Original zu wirken (Runde N, Stand 28.12.2026)
 
 Kurz und ehrlich: Der **erste Eindruck** (Titelleiste, Register, Gruppen, Farben, Lineal/Formelleiste,
 Galerie, Dialoge, Statuszeile) passt in allen drei Programmen. Was den Unterschied im Alltag noch ausmacht,
-sortiert nach Aufwand:
+sortiert nach Aufwand. **Stand 28.12.2026:** Umgesetzte Punkte sind mit „erledigt“ und der Runde markiert
+(O1–O10, P1–P15); alle übrigen Punkte sind weiter offen.
 
 **Klein (wenige Stunden je Punkt)**
-- Writer: Kontextregister „Tabellenwerkzeuge“ (Zeile/Spalte einfügen/löschen, verbinden, Rahmen, Schattierung);
-  Bildgröße auch durch Ziehen an der Bildecke; Textfluss-Umbruch im Satzspiegel (siehe groß).
-- Calc: AutoFit per Doppelklick auf die Spalten-/Zeilengrenze;
-  weitere Symbol-Varianten; Knopf „Weitere Blätter“ für sehr viele
-  Register (die Leiste scrollt bereits).
-- Slides: Knopf „Ans Fenster anpassen“ (100 %) und Layout-Vorschau im Menü; Foliennummern ein-/ausblenden;
-  Suche mit „Nur aktuelle Folie“-Schalter.
-- Gemeinsam: Zoomstufe und Ansicht je Programm merken; seitengenaue Lineal-Marken für Einzüge (Dreiecke am
-  Lineal ziehen); Schnellzugriff anpassbar (eigene Knöpfe).
+- Writer: Kontextregister „Tabelle“ mit Zeile/Spalte, Verbinden/Teilen, Rahmen und Kopfzeile wiederholen – **erledigt (O1a)**;
+  Schattierung und Spaltenbreite per Ziehen offen; Bildgröße auch durch Ziehen an der Bildecke offen; Textfluss-Umbruch im Satzspiegel offen (siehe groß).
+- Calc: AutoFit per Doppelklick auf die Spalten-/Zeilengrenze offen;
+  weitere Symbol-Varianten offen; Knopf „Weitere Blätter“ für sehr viele
+  Register offen (die Leiste scrollt bereits).
+- Slides: Knopf „Ans Fenster anpassen“ (100 %) und Layout-Vorschau im Menü offen; Foliennummern ein-/ausblenden offen;
+  Suche mit „Nur aktuelle Folie“-Schalter offen.
+- Gemeinsam: Zoomstufe und Ansicht je Programm merken, seitengenaue Lineal-Marken, Schnellzugriff anpassbar – offen.
+  Sprache DE/EN/RU **erledigt (P11)**; Italienisch offen.
 
 **Mittel (Tage bis wenige Wochen)**
-- Writer: Kontextregister „Tabellenwerkzeuge“ (Zeile/Spalte einfügen/löschen, verbinden, Rahmen, Schattierung);
-  Kopf-/Fußzeile und Seitenränder je Abschnitt; Fußnoten; Register „Überprüfen“ mit Wortzahl und
-  Silbentrennungs-Hinweis; Suchen mit Platzhaltern.
-- Calc: „Daten“-Befehle (Duplikate entfernen, Gültigkeit); Zellkommentare;
-  Namen für Bereiche („Namen definieren“); Blattschutz; eigene Zahlenformat-Codes.
-- Slides: Übergänge mit Dauer und Ton; Linien- und
-  Kreisdiagramme auf Folien; Objekt-Formatierung mit Schatten und Transparenz.
-- Gemeinsam: vollständige Kontextmenüs je Objektart; Rückgängig mit Verlauf (Liste der Schritte); Tastaturbedienung
-  der Menübänder (Alt-Zugriffstasten).
+- Writer: Tabellenwerkzeuge **erledigt (O1a)**, Schattierung offen; Kopf-/Fußzeile und Seitenränder je Abschnitt offen;
+  Fußnoten **erledigt (P2)**; Register „Überprüfen“ gibt es (Kommentare P3, Änderungen verfolgen P4b/P5, Rechtschreibung P9/P15);
+  Silbentrennungs-Hinweis offen; Suchen mit Platzhaltern offen; „Seite einrichten“ **erledigt (O8)**.
+- Calc: „Text in Spalten“ und „Gültigkeit“ (Datenüberprüfung) **erledigt (O2c/P6)**; „Duplikate entfernen“ offen;
+  Zellkommentare offen; Namen für Bereiche offen; Blattschutz offen; eigene Zahlenformat-Codes offen;
+  Pivot-Tabellen **erledigt (O9)**.
+- Slides: Übergänge mit Dauer und Ton offen; Linien- und
+  Kreisdiagramme auf Folien offen; Objekt-Formatierung mit Schatten und Transparenz offen;
+  Folienmaster **erledigt (O4)**, Handzettel/Notizen-Druck **erledigt (O5)**, Animations-Zeitachse **erledigt (O6)**.
+- Gemeinsam: vollständige Kontextmenüs je Objektart, Rückgängig mit Verlauf, Tastaturbedienung
+  der Menübänder (Alt-Zugriffstasten) – offen.
 
 **Groß (Wochen bis Monate, in dieser Runde bewusst weggelassen)**
-- Writer: Umbruch mitten in Absätzen/Tabellen, Silbentrennung, Tabellen über
-  Seiten; Änderungen verfolgen und Kommentare; Felder und Querverweise; Inhaltsverzeichnis aktualisierbar;
-  Seriendruck über die Empfängerliste hinaus (z. B. Etiketten, Filter, Bedingungen, Sortierung).
-- Calc: Pivot-Tabellen; inkrementelle
-  Neuberechnung sehr großer Blätter; Bilder und Formen mit Text; Blattschutz und bedingte Formatierung mit
-  übergreifenden Bezügen.
-- Slides: echte Animations-Engine (Bewegungspfade, Hervorheben, Reihenfolge mit Zeitachse); weitere Übergänge
-  (Morphen, Zoom, Splittern); Tabellen, Diagramme und SmartArt auf Folien; Referentenansicht.
-- Gemeinsam: Zusammenarbeit mehrerer Personen, Kommentare, Cloud-Ablage, Makros.
+- Writer: Umbruch mitten in Absätzen/Tabellen, Silbentrennung, Tabellen über Seiten offen; Änderungen verfolgen und
+  Kommentare **erledigt (P3–P5)**; Felder und Querverweise offen; Inhaltsverzeichnis einfügen/aktualisieren **erledigt (P2)**;
+  Seriendruck über die Empfängerliste hinaus (Etiketten, Filter, Bedingungen, Sortierung) offen.
+- Calc: Pivot-Tabellen **erledigt (O9)**; bearbeitbare Diagramme **erledigt (O7)**; inkrementelle
+  Neuberechnung sehr großer Blätter offen; Bilder und Formen mit Text offen; Blattschutz und bedingte Formatierung mit
+  übergreifenden Bezügen offen.
+- Slides: Animations-Zeitachse **erledigt (O6)**; Bewegungspfade und Hervorheben offen; weitere Übergänge
+  (Morphen, Zoom, Splittern) offen; Tabellen, Diagramme und SmartArt auf Folien offen; Referentenansicht offen.
+- Gemeinsam: Zusammenarbeit im selben Browser auf demselben Gerät **erledigt (P12–P14)**; Zusammenarbeit über
+  mehrere Geräte, Cloud-Ablage und Makros offen; Kommentare im Writer **erledigt (P3)**.
 
-**Offen gesagt:** Die großen Punkte (echter Seitenumbruch in Writer, Diagramm-Bearbeitung und Pivot in Calc,
-Animations-Zeitachse und Master in Slides) sind mit dieser Runde nicht angefasst worden; sie sind der Grund,
-warum ein geübter Nutzer den Unterschied bei anspruchsvollen Dokumenten weiterhin merkt. Für gewöhnliche
-Dokumente, Tabellen und Präsentationen wirkt StrudelOffice durch die Runden K–N jetzt wie das Original mit
-eigenem Namen und Logo.
+**Offen gesagt (Stand 28.12.2026):** Von den großen Punkten sind inzwischen mehrere umgesetzt (Fußnoten,
+Inhaltsverzeichnis, Kommentare und Änderungen verfolgen in Writer; bearbeitbare Diagramme und Pivot-Tabellen
+in Calc; Folienmaster und Animations-Zeitachse in Slides; Zusammenarbeit im selben Browser). Offen bleiben
+vor allem der echte Seitenumbruch in Writer, Silbentrennung, Bewegungspfade und weitere Übergänge, Tabellen
+und Diagramme auf Folien, die Referentenansicht, Blattschutz sowie Zusammenarbeit über mehrere Geräte. Für
+gewöhnliche Dokumente, Tabellen und Präsentationen wirkt StrudelOffice wie das Original mit eigenem Namen
+und Logo.
 
 ## Fazit
 

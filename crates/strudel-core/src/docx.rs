@@ -1329,6 +1329,7 @@ pub fn import_docx(data: &[u8], name: &str) -> Result<Document, String> {
         // Echtes Inhaltsverzeichnis wieder als interne TOC-Absätze aufbauen.
         doc.insert_toc();
     }
+    doc.sanitize_loaded();
     doc.normalize();
     Ok(doc)
 }

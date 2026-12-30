@@ -24,6 +24,13 @@ use crate::{with_app, App, View};
 const CHANNEL_NAME: &str = "strudeloffice-collab";
 const COLORS: [&str; 8] = ["#d13438", "#0078d4", "#107c10", "#8764b8", "#c239b3", "#ca5010", "#038387", "#7a7574"];
 const ABBR_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DEFAULT_COLOR: &str = "#0078d4";
+const MAX_PEERS: usize = 32;
+const MAX_OFFERS: usize = 16;
+const MAX_PEER_LIST: usize = 32;
+/// Largest ordinary collab message (patch/presence/state_begin). Snapshots
+/// travel in `SC|` chunks, so no regular message may exceed this bound.
+const MAX_INBOUND_MESSAGE_BYTES: usize = CHUNK_BYTES + 64 * 1024;
 
 #[derive(Clone, Debug)]
 struct PeerInfo {
@@ -1092,33 +1099,41 @@ if (!old) {
   document.body.appendChild(old);
 }
 old.innerHTML = '';
+function safeColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#0078d4'; }
+function idx(v) { v = Number(v); return Number.isFinite(v) ? Math.max(0, Math.floor(v)) : -1; }
 function addMarker(rect, peer, box) {
   if (!rect) return;
+  var color = safeColor(peer.color);
   var d = document.createElement('div');
   d.className = 'collab-cursor' + (box ? ' collab-cursor-box' : '');
   d.setAttribute('data-peer', peer.abbr || '');
   d.style.left = rect.left + 'px';
   d.style.top = rect.top + 'px';
-  d.style.background = peer.color;
-  d.style.borderColor = peer.color;
+  d.style.background = color;
+  d.style.borderColor = color;
   if (box) { d.style.width = rect.width + 'px'; d.style.height = rect.height + 'px'; }
   else { d.style.height = Math.max(rect.height, 20) + 'px'; }
   var tag = document.createElement('span');
   tag.className = 'collab-cursor-tag';
-  tag.style.background = peer.color;
+  tag.style.background = color;
   tag.textContent = peer.abbr || '';
   d.appendChild(tag);
   old.appendChild(d);
 }
 peers.forEach(function (p) {
+  try {
   if (p.app === 'writer') {
-    var para = document.querySelector('#w-page .w-p[data-pi="' + (Number(p.p) - 1) + '"]');
+    var pi = idx(p.p) - 1;
+    if (pi < 0) return;
+    var para = document.querySelector('#w-page .w-p[data-pi="' + pi + '"]');
     if (!para) return;
     var w = document.createTreeWalker(para, NodeFilter.SHOW_TEXT, null);
     var n, acc = 0, target = null, off = 0;
+    var po = idx(p.o);
+    if (po < 0) return;
     while ((n = w.nextNode())) {
       var l = n.nodeValue.length;
-      if (Number(p.o) <= acc + l) { target = n; off = Number(p.o) - acc; break; }
+      if (po <= acc + l) { target = n; off = po - acc; break; }
       acc += l;
     }
     if (!target) return;
@@ -1127,14 +1142,18 @@ peers.forEach(function (p) {
     var rect = range.getBoundingClientRect();
     if (rect && (rect.height > 0 || rect.left > 0)) addMarker(rect, p, false);
   } else if (p.app === 'calc') {
-    var cell = document.querySelector('.calc-cell[data-action="calc:cell:' + p.row + ':' + p.col + '"]');
+    var row = idx(p.row), col = idx(p.col);
+    if (row < 1 || col < 1) return;
+    var cell = document.querySelector('.calc-cell[data-action="calc:cell:' + row + ':' + col + '"]');
     if (cell) addMarker(cell.getBoundingClientRect(), p, true);
   } else if (p.app === 'slides') {
     var obj = null;
-    if (p.object !== null && p.object !== undefined) obj = document.querySelector('#sl-canvas .sl-obj[data-object="' + p.object + '"]');
+    var objId = (p.object === null || p.object === undefined) ? -1 : idx(p.object);
+    if (objId >= 0) obj = document.querySelector('#sl-canvas .sl-obj[data-object="' + objId + '"]');
     if (!obj) obj = document.getElementById('sl-stage');
     if (obj) addMarker(obj.getBoundingClientRect(), p, true);
   }
+  } catch (e) {}
 });
 "#;
 
@@ -1226,7 +1245,7 @@ fn refresh_after_session_change(kind: &str) {
 // ---------------------------------------------------------------------------
 
 fn install_writer_doc(app: &mut App, mut doc: strudel_core::writer::Document) {
-    doc.normalize();
+    doc.sanitize_untrusted();
     let max = doc.total_chars();
     app.writer.doc = doc;
     app.writer.sel = (app.writer.sel.0.min(max), app.writer.sel.1.min(max));
@@ -1236,6 +1255,7 @@ fn install_writer_doc(app: &mut App, mut doc: strudel_core::writer::Document) {
 }
 
 fn install_calc_wb(app: &mut App, mut wb: strudel_core::calc::Workbook) {
+    wb.sanitize_untrusted();
     if wb.sheets.is_empty() {
         wb.sheets.push(strudel_core::calc::Sheet::new(&strudel_core::i18n::t("Tabelle1")));
     }
@@ -1252,6 +1272,7 @@ fn install_calc_wb(app: &mut App, mut wb: strudel_core::calc::Workbook) {
 }
 
 fn install_slides_pres(app: &mut App, mut pres: strudel_core::slides::Presentation) {
+    pres.sanitize_untrusted();
     if pres.slides.is_empty() {
         pres = strudel_core::slides::Presentation::default();
     }
@@ -1580,20 +1601,12 @@ fn parse_pending_load() {
         if load.from != s.me_id {
             s.peers.insert(load.from.clone(), load.host_info.clone());
         }
-        for pv in &load.peer_list {
+        for pv in load.peer_list.iter().take(MAX_PEER_LIST) {
             if let Some(id) = pv.get("id").and_then(|x| x.as_str()) {
                 if id == s.me_id {
                     continue;
                 }
-                s.peers.insert(
-                    id.to_string(),
-                    PeerInfo {
-                        abbr: pv.get("abbr").and_then(|x| x.as_str()).unwrap_or("??").to_string(),
-                        color: pv.get("color").and_then(|x| x.as_str()).unwrap_or("#0078d4").to_string(),
-                        cursor: pv.get("cursor").cloned().unwrap_or(Value::Null),
-                        last_seen: now_ms_u64(),
-                    },
-                );
+                insert_peer(s, id, peer_from_msg(pv));
             }
         }
         s.pending_join = None;
@@ -1728,12 +1741,54 @@ fn expire_stale_peers(kind: &str, sid: &str) {
 // Incoming messages
 // ---------------------------------------------------------------------------
 
+/// Peer labels are short plain text; drop control characters and clip.
+fn clean_abbr(raw: Option<&str>) -> String {
+    let s: String = raw.unwrap_or("??").chars().filter(|c| !c.is_control()).take(8).collect();
+    let trimmed = s.trim();
+    if trimmed.is_empty() { "??".to_string() } else { trimmed.to_string() }
+}
+
+/// Peer colors reach inline styles and CSSOM, so accept only hex colors.
+fn clean_peer_color(raw: Option<&str>) -> String {
+    raw.and_then(strudel_core::safety::hex_color)
+        .unwrap_or_else(|| DEFAULT_COLOR.to_string())
+}
+
+/// Keep only the cursor fields the overlay understands, as bounded integers.
+fn clean_cursor(raw: Option<&Value>) -> Value {
+    let Some(obj) = raw.and_then(|v| v.as_object()) else { return Value::Null };
+    let Some(app) = obj.get("app").and_then(|v| v.as_str()) else { return Value::Null };
+    let keys: &[(&str, u64)] = match app {
+        "writer" => &[("p", 1_000_000), ("o", 10_000_000)],
+        "calc" => &[("row", 1_000_000), ("col", 100_000), ("sheet", 100_000)],
+        "slides" => &[("slide", 100_000), ("object", 1_000_000_000)],
+        _ => return Value::Null,
+    };
+    let mut out = serde_json::Map::new();
+    out.insert("app".to_string(), Value::String(app.to_string()));
+    for (k, max) in keys {
+        if let Some(n) = obj.get(*k).and_then(|v| v.as_u64()) {
+            out.insert((*k).to_string(), Value::from(n.min(*max)));
+        }
+    }
+    Value::Object(out)
+}
+
 fn peer_from_msg(v: &Value) -> PeerInfo {
     PeerInfo {
-        abbr: v.get("abbr").and_then(|x| x.as_str()).unwrap_or("??").to_string(),
-        color: v.get("color").and_then(|x| x.as_str()).unwrap_or("#0078d4").to_string(),
-        cursor: v.get("cursor").cloned().unwrap_or(Value::Null),
+        abbr: clean_abbr(v.get("abbr").and_then(|x| x.as_str())),
+        color: clean_peer_color(v.get("color").and_then(|x| x.as_str())),
+        cursor: clean_cursor(v.get("cursor")),
         last_seen: now_ms_u64(),
+    }
+}
+
+/// Add or update a peer without letting message floods grow the map.
+fn insert_peer(s: &mut State, id: &str, info: PeerInfo) {
+    if s.peers.contains_key(id) {
+        s.peers.insert(id.to_string(), info);
+    } else if s.peers.len() < MAX_PEERS {
+        s.peers.insert(id.to_string(), info);
     }
 }
 
@@ -1754,6 +1809,9 @@ fn on_chunk_message(text: &str) {
     let to = it.next().unwrap_or("");
     let idx: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(usize::MAX);
     let data = it.next().unwrap_or("");
+    if data.len() > CHUNK_BYTES {
+        return;
+    }
     let st = snapshot_state();
     if to != st.me_id {
         return;
@@ -1762,6 +1820,9 @@ fn on_chunk_message(text: &str) {
         let mut b = p.try_borrow_mut().ok()?;
         let load = b.as_mut()?;
         if load.sid != sid || idx >= load.chunk_count || load.received[idx] {
+            return None;
+        }
+        if load.received_bytes.saturating_add(data.len()) > load.total_bytes {
             return None;
         }
         load.chunks[idx] = data.to_string();
@@ -1781,6 +1842,9 @@ fn on_chunk_message(text: &str) {
 }
 
 fn on_message(text: &str) {
+    if text.len() > MAX_INBOUND_MESSAGE_BYTES {
+        return;
+    }
     let Ok(v) = serde_json::from_str::<Value>(text) else { return };
     let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
     let app = v.get("app").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -1803,12 +1867,12 @@ fn on_message(text: &str) {
             }
         }
         "offer" => {
-            if app.is_empty() || sid.is_empty() {
+            if !core_collab::valid_app(&app) || !core_collab::valid_sid(&sid) {
                 return;
             }
             let info = peer_from_msg(&v);
             let still_offer = st.session.is_none() || st.session.as_ref().map(|s| s.id != sid).unwrap_or(true);
-            if still_offer {
+            if still_offer && (st.offers.contains_key(&sid) || st.offers.len() < MAX_OFFERS) {
                 modify_state(|s| {
                     s.offers.insert(sid.clone(), (app.clone(), from.clone(), info));
                 });
@@ -1836,10 +1900,13 @@ fn on_message(text: &str) {
             if sess.app != app || sess.id != sid || st.loading || st.pending_resume.is_some() {
                 return;
             }
+            if !st.peers.contains_key(&from) && st.peers.len() >= MAX_PEERS {
+                return;
+            }
             let responder = st.peers.keys().chain(std::iter::once(&st.me_id)).min() == Some(&st.me_id);
             let info = peer_from_msg(&v);
             modify_state(|s| {
-                s.peers.insert(from.clone(), info);
+                insert_peer(s, &from, info);
             });
             if responder {
                 let host = if sess.host.is_empty() { st.me_id.clone() } else { sess.host.clone() };
@@ -1859,8 +1926,11 @@ fn on_message(text: &str) {
                 .chain(std::iter::once(&st.me_id))
                 .min()
                 == Some(&st.me_id);
-            let info = peer_from_msg(&v);
             let is_host_role = v.get("role").and_then(|x| x.as_str()) == Some("host");
+            if !st.peers.contains_key(&from) && st.peers.len() >= MAX_PEERS && !is_host_role {
+                return;
+            }
+            let info = peer_from_msg(&v);
             modify_state(|s| {
                 // Host nach Neuladen: alte Kennung ersetzen, damit kein Geist im Peer-Liste bleibt.
                 if is_host_role {
@@ -1876,7 +1946,7 @@ fn on_message(text: &str) {
                         cur.host = from.clone();
                     }
                 }
-                s.peers.insert(from.clone(), info);
+                insert_peer(s, &from, info);
             });
             if responder {
                 let host = snapshot_state().session.map(|s| s.host).unwrap_or_else(|| st.me_id.clone());
@@ -1886,20 +1956,30 @@ fn on_message(text: &str) {
         }
         "state_begin" => {
             let to = v.get("to").and_then(|x| x.as_str()).unwrap_or("");
-            if to != st.me_id {
+            if to != st.me_id || !core_collab::valid_app(&app) || !core_collab::valid_sid(&sid) {
                 return;
             }
             let (wanted, pending_resume_match) = wanted_load(&st, &sid, &app);
             if !wanted {
                 return;
             }
-            let chunks_n = v.get("chunks").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
-            let total_bytes = v.get("total_bytes").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
-            if chunks_n == 0 || chunks_n > 100_000 {
+            let chunks_n_u64 = v.get("chunks").and_then(|x| x.as_u64()).unwrap_or(0);
+            let total_bytes_u64 = v.get("total_bytes").and_then(|x| x.as_u64()).unwrap_or(0);
+            if total_bytes_u64 == 0 || total_bytes_u64 > strudel_core::MAX_FILE_BYTES as u64 {
                 return;
             }
+            let max_chunks = ((total_bytes_u64 + CHUNK_BYTES as u64 - 1) / CHUNK_BYTES as u64 + 1).min(64);
+            if chunks_n_u64 == 0 || chunks_n_u64 > max_chunks {
+                return;
+            }
+            let chunks_n = chunks_n_u64 as usize;
+            let total_bytes = total_bytes_u64 as usize;
             let host_info = peer_from_msg(&v);
-            let peer_list: Vec<Value> = v.get("peers").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let peer_list: Vec<Value> = v
+                .get("peers")
+                .and_then(|x| x.as_array())
+                .map(|a| a.iter().take(MAX_PEER_LIST).cloned().collect())
+                .unwrap_or_default();
             let host = v
                 .get("host")
                 .and_then(|x| x.as_str())
@@ -1932,7 +2012,7 @@ fn on_message(text: &str) {
         "state" => {
             // Fallback for a complete snapshot in one message (older sender).
             let to = v.get("to").and_then(|x| x.as_str()).unwrap_or("");
-            if to != st.me_id {
+            if to != st.me_id || !core_collab::valid_app(&app) || !core_collab::valid_sid(&sid) {
                 return;
             }
             let (wanted, pending_resume_match) = wanted_load(&st, &sid, &app);
@@ -1948,7 +2028,11 @@ fn on_message(text: &str) {
                 return;
             };
             let host_info = peer_from_msg(&v);
-            let peer_list: Vec<Value> = v.get("peers").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let peer_list: Vec<Value> = v
+                .get("peers")
+                .and_then(|x| x.as_array())
+                .map(|a| a.iter().take(MAX_PEER_LIST).cloned().collect())
+                .unwrap_or_default();
             let host = v
                 .get("host")
                 .and_then(|x| x.as_str())
@@ -1961,6 +2045,9 @@ fn on_message(text: &str) {
                 .as_ref()
                 .map(|(_, _, r)| r.clone())
                 .unwrap_or_else(|| "guest".to_string());
+            if model_json.len() > MAX_INBOUND_MESSAGE_BYTES {
+                return;
+            }
             let len = model_json.len().max(1);
             begin_pending_state(PendingLoad {
                 sid: sid.clone(),
@@ -1999,9 +2086,9 @@ fn on_message(text: &str) {
                         p.last_seen = info.last_seen;
                     }
                 });
-            } else {
+            } else if st.peers.contains_key(&from) || st.peers.len() < MAX_PEERS {
                 modify_state(|s| {
-                    s.peers.insert(from.clone(), info);
+                    insert_peer(s, &from, info);
                 });
             }
             let ok = apply_remote_units(&app, &changes);
@@ -2012,6 +2099,9 @@ fn on_message(text: &str) {
         "beat" => {
             let Some(sess) = st.session.clone() else { return };
             if sess.app != app || sess.id != sid || st.loading || st.pending_resume.is_some() {
+                return;
+            }
+            if !st.peers.contains_key(&from) && st.peers.len() >= MAX_PEERS {
                 return;
             }
             let info = peer_from_msg(&v);
@@ -2026,7 +2116,7 @@ fn on_message(text: &str) {
                     p.cursor = info.cursor.clone();
                     p.last_seen = now;
                 } else {
-                    s.peers.insert(from.clone(), info);
+                    insert_peer(s, &from, info);
                 }
             });
             if was_new {
@@ -2041,7 +2131,12 @@ fn on_message(text: &str) {
             if sess.app != app || sess.id != sid {
                 return;
             }
+            if !st.peers.contains_key(&from) && st.peers.len() >= MAX_PEERS {
+                return;
+            }
             let info = peer_from_msg(&v);
+            let changed = st.peers.get(&from).map(|p| p.abbr.clone()) != Some(info.abbr.clone())
+                || st.peers.get(&from).map(|p| p.cursor.clone()) != Some(info.cursor.clone());
             modify_state(|s| {
                 if let Some(p) = s.peers.get_mut(&from) {
                     p.abbr = info.abbr.clone();
@@ -2049,10 +2144,12 @@ fn on_message(text: &str) {
                     p.cursor = info.cursor.clone();
                     p.last_seen = info.last_seen;
                 } else {
-                    s.peers.insert(from.clone(), info);
+                    insert_peer(s, &from, info);
                 }
             });
-            refresh_presence_ui(&app);
+            if changed {
+                refresh_presence_ui(&app);
+            }
         }
         "leave" => {
             let Some(sess) = st.session.clone() else { return };

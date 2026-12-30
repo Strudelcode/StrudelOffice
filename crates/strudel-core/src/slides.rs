@@ -1,13 +1,22 @@
 //! Slides: presentation model, slide layouts, shapes, design themes and
 //! save/load. Coordinates are in slide units; a 16:9 slide is 960 x 540.
 
-use crate::writer::Align;
+use crate::writer::{clamp_text, Align};
 use serde::{Deserialize, Serialize};
 
 pub const SLIDES_FORMAT: &str = "strudel-slides";
 pub const SLIDES_VERSION: u32 = 1;
 pub const SLIDE_W: f32 = 960.0;
 pub const SLIDE_H: f32 = 540.0;
+/// Limits for untrusted presentations so a crafted file cannot freeze the app.
+pub const MAX_SLIDES: usize = 300;
+pub const MAX_OBJECTS_PER_SLIDE: usize = 300;
+pub const MAX_OBJECTS_TOTAL: usize = 5_000;
+pub const MAX_ANIMATIONS_PER_SLIDE: usize = 300;
+pub const MAX_SLIDE_TEXT_BYTES: usize = 1_000_000;
+pub const MAX_OBJECT_TEXT_BYTES: usize = 100_000;
+pub const MAX_NOTES_TEXT_BYTES: usize = 50_000;
+pub const MAX_EXPORT_NOTES: usize = 100;
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -632,6 +641,10 @@ pub struct Presentation {
     /// nicht exportiert werden können (z. B. weitere Animationseffekte).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub export_notes: Vec<String>,
+    /// Marks generated sample content (for example `slides-default@1`) so the
+    /// app can re-localize it when the interface language changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n_sample: Option<String>,
 }
 
 /// Folienübergänge: (id, Bezeichnung). Der erste Eintrag ist kein Übergang.
@@ -692,6 +705,7 @@ impl Default for Presentation {
             next_id: 1,
             transition: "none".to_string(),
             export_notes: Vec::new(),
+            i18n_sample: None,
         };
         // Start with a title slide, like a new PowerPoint presentation.
         let objects = p.layout_objects(SlideLayout::Title);
@@ -1076,38 +1090,74 @@ impl Presentation {
         serde_json::to_string(self).unwrap_or_default()
     }
 
-    pub fn from_json(json: &str) -> Result<Presentation, String> {
-        if !json.trim_start_matches('\u{feff}').trim_start().starts_with('{') {
-            return Err("Die Datei ist beschädigt oder keine gültige Slides-Präsentation.".to_string());
+    /// Clean untrusted presentation data after loading from JSON or importing .pptx.
+    /// Limits slide/object/animation counts and total text so a crafted file
+    /// cannot freeze the app.
+    pub fn sanitize_loaded(&mut self) {
+        let mut text_budget = MAX_SLIDE_TEXT_BYTES;
+        clamp_text(&mut self.title, 1_000, &mut text_budget);
+        clamp_text(&mut self.theme, 200, &mut text_budget);
+        if let Some(f) = &mut self.master.title_font {
+            clamp_text(f, 200, &mut text_budget);
         }
-        let mut p: Presentation = serde_json::from_str(json)
-            .map_err(|_| "Die Datei ist beschädigt oder keine gültige Slides-Präsentation.".to_string())?;
-        if p.format != SLIDES_FORMAT {
-            return Err(format!("Die Datei gehört zu einem anderen Programm (Format „{}“).", p.format));
+        if let Some(f) = &mut self.master.body_font {
+            clamp_text(f, 200, &mut text_budget);
         }
-        if p.slides.is_empty() {
-            return Ok(Presentation::default());
+        self.slides.truncate(MAX_SLIDES);
+        self.export_notes.truncate(MAX_EXPORT_NOTES);
+        for note in &mut self.export_notes {
+            clamp_text(note, 500, &mut text_budget);
         }
+        let mut object_budget = MAX_OBJECTS_TOTAL;
+        for slide in &mut self.slides {
+            let keep = slide.objects.len().min(MAX_OBJECTS_PER_SLIDE).min(object_budget);
+            slide.objects.truncate(keep);
+            object_budget -= slide.objects.len();
+            clamp_text(&mut slide.notes, MAX_NOTES_TEXT_BYTES, &mut text_budget);
+            for o in &mut slide.objects {
+                match &mut o.kind {
+                    ShapeKind::Text { text, font, .. } => {
+                        clamp_text(text, MAX_OBJECT_TEXT_BYTES, &mut text_budget);
+                        clamp_text(font, 200, &mut text_budget);
+                    }
+                    ShapeKind::Picture { src } => {
+                        if src.len() > 8 * 1024 * 1024 {
+                            *src = String::new();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            slide.animations.truncate(MAX_ANIMATIONS_PER_SLIDE);
+            let ids: std::collections::HashSet<u32> = slide.objects.iter().map(|o| o.id).collect();
+            slide.animations.retain(|a| ANIM_EFFECTS.iter().any(|(id, _)| *id == a.effect) && ids.contains(&a.object));
+        }
+    }
+
+    /// Clean untrusted presentation data from every load path (file, draft or
+    /// collaboration snapshot): caps, unique ids and strict colors/images/classes.
+    pub fn sanitize_untrusted(&mut self) {
+        self.sanitize_loaded();
         // Guarantee unique ids and a fresh id counter.
         let mut max_id = 0u32;
-        for s in &p.slides {
+        for s in &self.slides {
             max_id = max_id.max(s.id);
             for o in &s.objects {
                 max_id = max_id.max(o.id);
             }
         }
-        p.next_id = max_id.saturating_add(1).max(1);
-        if p.width < 320.0 || p.height < 180.0 {
-            p.width = SLIDE_W;
-            p.height = SLIDE_H;
+        self.next_id = max_id.saturating_add(1).max(1);
+        if self.width < 320.0 || self.height < 180.0 {
+            self.width = SLIDE_W;
+            self.height = SLIDE_H;
         }
         // Untrusted JSON must not reach CSS/HTML attributes or class lists.
-        p.transition = valid_transition(&p.transition);
-        crate::safety::clean_color(&mut p.master.bg_color);
-        crate::safety::clean_color(&mut p.master.title_color);
-        crate::safety::clean_color(&mut p.master.body_color);
-        crate::safety::clean_image(&mut p.master.bg_image);
-        for s in &mut p.slides {
+        self.transition = valid_transition(&self.transition);
+        crate::safety::clean_color(&mut self.master.bg_color);
+        crate::safety::clean_color(&mut self.master.title_color);
+        crate::safety::clean_color(&mut self.master.body_color);
+        crate::safety::clean_image(&mut self.master.bg_image);
+        for s in &mut self.slides {
             crate::safety::clean_color(&mut s.background);
             s.animations.retain(|a| {
                 ANIM_EFFECTS.iter().any(|(id, _)| *id == a.effect) && s.objects.iter().any(|o| o.id == a.object)
@@ -1133,6 +1183,21 @@ impl Presentation {
                 }
             }
         }
+    }
+
+    pub fn from_json(json: &str) -> Result<Presentation, String> {
+        if !json.trim_start_matches('\u{feff}').trim_start().starts_with('{') {
+            return Err("Die Datei ist beschädigt oder keine gültige Slides-Präsentation.".to_string());
+        }
+        let mut p: Presentation = serde_json::from_str(json)
+            .map_err(|_| "Die Datei ist beschädigt oder keine gültige Slides-Präsentation.".to_string())?;
+        if p.format != SLIDES_FORMAT {
+            return Err(format!("Die Datei gehört zu einem anderen Programm (Format „{}“).", p.format));
+        }
+        if p.slides.is_empty() {
+            return Ok(Presentation::default());
+        }
+        p.sanitize_untrusted();
         Ok(p)
     }
 }
@@ -1333,6 +1398,54 @@ mod tests {
         match &custom.kind {
             ShapeKind::Text { color, .. } => assert_eq!(color, "#ff00ff"),
             _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn json_limits_slides_objects_animations_and_text() {
+        let mut p = Presentation::default();
+        let base = p.slides[0].objects[0].clone();
+        let make_objects = |count: usize, id_base: u32| -> Vec<SlideObject> {
+            (0..count)
+                .map(|i| {
+                    let mut o = base.clone();
+                    o.id = id_base + i as u32;
+                    o
+                })
+                .collect()
+        };
+        let mut first = p.slides[0].clone();
+        first.id = 1;
+        first.objects = make_objects(MAX_OBJECTS_PER_SLIDE + 5, 1);
+        first.animations = vec![
+            Animation { object: 1, effect: "fade-in".into(), duration: 500, delay: 0, trigger: "click".into() };
+            MAX_ANIMATIONS_PER_SLIDE + 5
+        ];
+        first.notes = "n".repeat(MAX_NOTES_TEXT_BYTES + 100);
+        if let ShapeKind::Text { text, .. } = &mut first.objects[0].kind {
+            *text = "x".repeat(MAX_OBJECT_TEXT_BYTES + 100);
+        }
+        let mut slides = vec![first];
+        for i in 1..MAX_SLIDES + 5 {
+            let mut s = p.slides[0].clone();
+            s.id = i as u32 + 1;
+            s.animations.clear();
+            s.notes.clear();
+            s.objects = make_objects(20, (i as u32 + 1) * 10_000);
+            slides.push(s);
+        }
+        p.slides = slides;
+        p.next_id = 1;
+        let back = Presentation::from_json(&p.to_json()).unwrap();
+        assert_eq!(back.slides.len(), MAX_SLIDES);
+        assert_eq!(back.slides[0].objects.len(), MAX_OBJECTS_PER_SLIDE);
+        assert!(back.slides.iter().all(|s| s.objects.len() <= MAX_OBJECTS_PER_SLIDE));
+        assert_eq!(back.slides.iter().map(|s| s.objects.len()).sum::<usize>(), MAX_OBJECTS_TOTAL);
+        assert!(back.slides.iter().all(|s| s.animations.len() <= MAX_ANIMATIONS_PER_SLIDE));
+        assert!(back.slides[0].notes.len() <= MAX_NOTES_TEXT_BYTES);
+        match &back.slides[0].objects[0].kind {
+            ShapeKind::Text { text, .. } => assert!(text.len() <= MAX_OBJECT_TEXT_BYTES),
+            _ => panic!("first object must be text"),
         }
     }
 

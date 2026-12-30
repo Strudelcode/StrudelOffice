@@ -10,10 +10,25 @@ pub const MAX_COLS: u32 = 256;
 /// Limits for untrusted workbooks so a small crafted file cannot freeze the app.
 pub const MAX_CHARTS_PER_SHEET: usize = 20;
 pub const MAX_CHART_CELLS: u64 = 1_000;
+pub const MAX_SHEETS: usize = 100;
+pub const MAX_CELLS_PER_SHEET: usize = 50_000;
+pub const MAX_CELLS_PER_WORKBOOK: usize = 100_000;
 pub const MAX_CONDITIONALS_PER_SHEET: usize = 128;
+pub const MAX_EXPRESSION_CONDITIONALS_PER_SHEET: usize = 16;
+/// Conditional-formatting formulas are shifted and parsed for many visible
+/// cells, so they get a tighter cap than normal cell formulas.
+pub const MAX_CONDITIONAL_FORMULA_BYTES: usize = 1_024;
+pub const MAX_CONDITIONAL_FORMULA_TOTAL_BYTES: usize = 2_048;
+pub const MAX_CONDITIONAL_CRITERIA_BYTES: usize = 256;
 pub const MAX_MERGES_PER_SHEET: usize = 5_000;
 pub const MAX_SHAPES_PER_SHEET: usize = 1_000;
 pub const MAX_ROW_HEIGHTS: usize = 4_096;
+/// Data validation rules: count per sheet, formula size and prompt/error text size.
+pub const MAX_VALIDATIONS_PER_SHEET: usize = 256;
+pub const MAX_VALIDATION_FORMULA_BYTES: usize = 4_096;
+pub const MAX_VALIDATION_TEXT_BYTES: usize = 256;
+/// A list validation scans its source range; only this many cells are read.
+pub const MAX_DV_LIST_SCAN_CELLS: u64 = 10_000;
 pub const MAX_FORMULA_BYTES: usize = 16_384;
 pub const MAX_FORMULA_TOKENS: usize = 4_096;
 pub const MAX_PARSE_NODES: usize = 4_096;
@@ -1052,18 +1067,20 @@ pub fn dv_list_input_text(formula1: &str) -> String {
 /// Werte einer Auswahlliste (feste Werte oder Zellbereich).
 pub fn dv_list_values(wb: &Workbook, engine: &mut Engine, sheet: usize, rule: &DataValidation) -> Vec<String> {
     let f = rule.formula1.trim();
+    let max = 500usize;
     if f.starts_with('"') && f.ends_with('"') && f.len() >= 2 {
         let inner = &f[1..f.len() - 1];
-        return inner.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        return inner.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(max).collect();
     }
     if let Some(range) = parse_range_text(f) {
         let mut out = Vec::new();
-        let max = 500usize;
+        let mut scanned = 0u64;
         for r in range[0]..=range[2] {
             for c in range[1]..=range[3] {
-                if out.len() >= max {
+                if out.len() >= max || scanned >= MAX_DV_LIST_SCAN_CELLS {
                     return out;
                 }
+                scanned += 1;
                 let raw = wb.sheets.get(sheet).map(|s| s.input(r, c)).unwrap_or("");
                 let txt = if raw.trim().is_empty() {
                     String::new()
@@ -1078,7 +1095,7 @@ pub fn dv_list_values(wb: &Workbook, engine: &mut Engine, sheet: usize, rule: &D
         return out;
     }
     // Fällt auf feste Werte mit Komma/Semikolon zurück (z. B. ohne Anführungszeichen importiert).
-    f.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    f.split(|c| c == ',' || c == ';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(max).collect()
 }
 
 fn dv_number(text: &str) -> Option<f64> {
@@ -1429,6 +1446,10 @@ pub struct Workbook {
     pub sheets: Vec<Sheet>,
     #[serde(default)]
     pub active: usize,
+    /// Marks generated sample content (for example `calc-sample@1`) so the
+    /// app can re-localize it when the interface language changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n_sample: Option<String>,
 }
 
 fn calc_format_id() -> String {
@@ -1440,7 +1461,7 @@ fn calc_version_id() -> u32 {
 
 impl Default for Workbook {
     fn default() -> Self {
-        Self { format: calc_format_id(), version: calc_version_id(), name: crate::i18n::t("Arbeitsmappe1"), sheets: vec![Sheet::new(&crate::i18n::t("Tabelle1"))], active: 0 }
+        Self { format: calc_format_id(), version: calc_version_id(), name: crate::i18n::t("Arbeitsmappe1"), sheets: vec![Sheet::new(&crate::i18n::t("Tabelle1"))], active: 0, i18n_sample: None }
     }
 }
 
@@ -1600,6 +1621,15 @@ impl Workbook {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// Clean untrusted workbook data from every load path (file, draft or
+    /// collaboration snapshot): sheet/cell/rule caps and strict colors.
+    pub fn sanitize_untrusted(&mut self) {
+        if self.sheets.is_empty() {
+            self.sheets.push(Sheet::new(&crate::i18n::t("Tabelle1")));
+        }
+        self.sanitize_loaded();
+    }
+
     pub fn from_json(json: &str) -> Result<Workbook, String> {
         if !json.trim_start_matches('\u{feff}').trim_start().starts_with('{') {
             return Err("Die Datei ist beschädigt oder keine gültige Calc-Arbeitsmappe.".to_string());
@@ -1609,10 +1639,7 @@ impl Workbook {
         if wb.format != CALC_FORMAT {
             return Err(format!("Die Datei gehört zu einem anderen Programm (Format „{}“).", wb.format));
         }
-        if wb.sheets.is_empty() {
-            wb.sheets.push(Sheet::new(&crate::i18n::t("Tabelle1")));
-        }
-        wb.sanitize_loaded();
+        wb.sanitize_untrusted();
         Ok(wb)
     }
 
@@ -1624,9 +1651,13 @@ impl Workbook {
         if self.sheets.is_empty() {
             return;
         }
+        if self.sheets.len() > MAX_SHEETS {
+            self.sheets.truncate(MAX_SHEETS);
+        }
         if self.active >= self.sheets.len() {
             self.active = 0;
         }
+        let mut cell_budget = MAX_CELLS_PER_WORKBOOK;
         for sh in &mut self.sheets {
             sh.cells.retain(|(r, c), cell| {
                 if *r == 0 || *c == 0 || *r > MAX_ROWS || *c > MAX_COLS {
@@ -1636,6 +1667,13 @@ impl Workbook {
                 crate::safety::clean_color(&mut cell.format.fill);
                 true
             });
+            // Cap stored cells per sheet and across the workbook (BTreeMap order
+            // keeps the first rows/columns deterministically).
+            let keep = sh.cells.len().min(MAX_CELLS_PER_SHEET).min(cell_budget);
+            if sh.cells.len() > keep {
+                sh.cells = std::mem::take(&mut sh.cells).into_iter().take(keep).collect();
+            }
+            cell_budget -= sh.cells.len();
             sh.col_widths.retain(|c, w| *c >= 1 && *c <= MAX_COLS && w.is_finite());
             for w in sh.col_widths.values_mut() {
                 *w = w.clamp(24.0, 600.0);
@@ -1704,6 +1742,8 @@ impl Workbook {
             }
             // Conditional formatting: cap rule count and clamp ranges.
             let mut conds = Vec::new();
+            let mut expr_rules = 0usize;
+            let mut expr_formula_bytes = 0usize;
             for mut cond in sh.conditionals.drain(..) {
                 if conds.len() >= MAX_CONDITIONALS_PER_SHEET {
                     break;
@@ -1717,7 +1757,18 @@ impl Workbook {
                 // Condition formulas are shifted and parsed for every visible cell,
                 // so oversized or excessive formulas would freeze rendering.
                 cond.formulas.truncate(16);
-                if cond.formulas.iter().any(|f| f.len() > MAX_FORMULA_BYTES) {
+                if cond.is_expression() {
+                    let f = cond.formulas.first().map(|s| s.trim()).unwrap_or("");
+                    if f.is_empty()
+                        || f.len() > MAX_CONDITIONAL_FORMULA_BYTES
+                        || expr_rules >= MAX_EXPRESSION_CONDITIONALS_PER_SHEET
+                        || expr_formula_bytes + f.len() > MAX_CONDITIONAL_FORMULA_TOTAL_BYTES
+                    {
+                        continue;
+                    }
+                    expr_rules += 1;
+                    expr_formula_bytes += f.len();
+                } else if cond.formulas.iter().any(|f| f.len() > MAX_CONDITIONAL_CRITERIA_BYTES) {
                     continue;
                 }
                 for col in &mut cond.colors {
@@ -1728,8 +1779,61 @@ impl Workbook {
                 conds.push(cond);
             }
             sh.conditionals = conds;
+            // Data validation rules: cap count, clamp ranges, normalize kinds and
+            // limit formulas and prompt/error texts. A crafted file cannot fill the
+            // sheet with thousands of rules or 12.8-million-cell list scans.
+            let mut validations = Vec::new();
+            for mut v in sh.validations.drain(..) {
+                if validations.len() >= MAX_VALIDATIONS_PER_SHEET {
+                    break;
+                }
+                let (r1, r2) = (v.range[0].min(v.range[2]), v.range[0].max(v.range[2]));
+                let (c1, c2) = (v.range[1].min(v.range[3]), v.range[1].max(v.range[3]));
+                if r1 == 0 || c1 == 0 || r1 > MAX_ROWS || c1 > MAX_COLS {
+                    continue;
+                }
+                v.range = [r1, c1, r2.min(MAX_ROWS), c2.min(MAX_COLS)];
+                v.kind = match v.kind.as_str() {
+                    "" | "list" => "list".to_string(),
+                    "whole" | "decimal" | "textLength" | "date" | "custom" => v.kind.clone(),
+                    _ => continue,
+                };
+                v.operator = match v.operator.as_str() {
+                    "between" | "notBetween" | "greaterThan" | "greaterThanOrEqual" | "lessThan" | "lessThanOrEqual" | "equal" | "notEqual" => v.operator.clone(),
+                    _ => "between".to_string(),
+                };
+                v.error_style = match v.error_style.as_str() {
+                    "warning" | "information" => v.error_style.clone(),
+                    _ => "stop".to_string(),
+                };
+                v.formula1 = v.formula1.trim().to_string();
+                v.formula2 = v.formula2.trim().to_string();
+                if v.formula1.is_empty()
+                    || v.formula1.len() > MAX_VALIDATION_FORMULA_BYTES
+                    || v.formula2.len() > MAX_VALIDATION_FORMULA_BYTES
+                {
+                    continue;
+                }
+                for text in [&mut v.prompt_title, &mut v.prompt, &mut v.error_title, &mut v.error] {
+                    truncate_bytes(text, MAX_VALIDATION_TEXT_BYTES);
+                }
+                validations.push(v);
+            }
+            sh.validations = validations;
         }
     }
+}
+
+/// Cut a string to at most `max_bytes` bytes without splitting a character.
+fn truncate_bytes(text: &mut String, max_bytes: usize) {
+    if text.len() <= max_bytes {
+        return;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
 }
 
 // ---------------------------------------------------------------------------
@@ -2029,7 +2133,7 @@ pub fn format_number(value: f64, format: NumberFormat) -> String {
 }
 
 /// Datumsteile aus einer Seriennummer (1900-System).
-fn date_parts(value: f64) -> Option<(i64, u32, u32)> {
+pub(crate) fn date_parts(value: f64) -> Option<(i64, u32, u32)> {
     if !value.is_finite() || value < 0.0 || value > 2_958_465.0 {
         return None;
     }
@@ -2042,7 +2146,7 @@ fn date_parts(value: f64) -> Option<(i64, u32, u32)> {
 }
 
 /// Uhrzeit-Teile `(Stunde, Minute, Sekunde)` aus dem Tagesanteil.
-fn time_parts(value: f64) -> (u32, u32, u32) {
+pub(crate) fn time_parts(value: f64) -> (u32, u32, u32) {
     let frac = value.rem_euclid(1.0);
     let total = ((frac * 86400.0).round() as u32) % 86400;
     (total / 3600, (total / 60) % 60, total % 60)
@@ -2331,7 +2435,7 @@ fn format_general(value: f64) -> String {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
-enum Tok {
+pub(crate) enum Tok {
     Num(f64),
     Str(String),
     Ident(String),
@@ -2357,27 +2461,66 @@ enum Tok {
     ErrLit(CalcError),
 }
 
-fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
+pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0usize;
     let mut out = Vec::new();
     let len = chars.len();
     // Deutsche Schreibweise: Semikolon trennt Argumente, Komma ist Dezimaltrennzeichen.
     // Ohne Semikolon und ohne Klammern (reine Rechnung wie "=A1*3,5") gilt das Komma
-    // ebenfalls als Dezimaltrennzeichen, ebenso bei Funktionen mit nur einem Argument
-    // (z. B. ABS(-4,5)). Sonst trennt das Komma Argumente (englische Art).
-    let single_arg = ["ABS", "LÄNGE", "LEN", "HEUTE", "TODAY", "WURZEL", "SQRT", "GANZZAHL", "INT", "NICHT", "NOT"];
-    let head = src.split('(').next().unwrap_or("").trim().to_ascii_uppercase();
-    let german = src.contains(';') || !src.contains('(') || single_arg.contains(&head.as_str());
+    // ebenfalls als Dezimaltrennzeichen. Innerhalb einer Funktion mit nur einem
+    // Argument (z. B. ABS(-4,5)) ist das Komma ebenfalls Dezimaltrennzeichen; sonst
+    // trennt es Argumente (englische Art). Der Aufrufstapel sorgt dafür, dass
+    // =YEAR(DATE(2026,12,27)) die Kommas in DATE als Trenner liest.
+    let single_arg = [
+        "ABS", "LÄNGE", "LEN", "HEUTE", "TODAY", "WURZEL", "SQRT", "GANZZAHL", "INT", "NICHT", "NOT",
+        "KÜRZEN", "KUERZEN", "TRUNC", "ОТБР",
+        "JAHR", "YEAR", "ГОД", "MONAT", "MONTH", "МЕСЯЦ", "TAG", "DAY", "ДЕНЬ",
+        "STUNDE", "HOUR", "ЧАС", "MINUTE", "МИНУТА", "SEKUNDE", "SECOND", "СЕКУНДА",
+        "ZEICHEN", "CHAR", "СИМВОЛ", "CODE", "КОДСИМВ",
+        "ROMAN", "RÖMISCH", "ROEMISCH", "РИМСКОЕ", "ARABISCH", "ARABIC", "АРАБСКОЕ",
+        "OGRAD", "ISODD", "НЕЧЁТ", "НЕЧЕТ", "GERADE", "ISEVEN", "ЧЁТН", "ЧЕТН",
+        "ISTFEHLER", "ISERROR", "ЕОШИБКА", "ISTNV", "ISNA", "ЕСНД",
+        "ISTZAHL", "ISNUMBER", "ЧИСЛО", "ISTTEXT", "ISTEXT", "ЕТЕКСТ",
+        "ISTLEER", "ISBLANK", "ЕНД", "ISTLOG", "ISLOGICAL", "ЕЛОГИЧ",
+        "ISTKTEXT", "ISNONTEXT", "ЕНЕТЕКСТ", "TYP", "TYPE", "ТИП",
+        "FEHLER.TYP", "ERROR.TYPE", "ТИП.ОШИБКИ",
+        "NV", "NA", "НД", "T", "Т", "N", "Ч", "ISTFEHL", "ISERR", "ЕОШ",
+        "BLATT", "SHEET", "ЛИСТ", "BLÄTTER", "BLAETTER", "SHEETS", "ЛИСТЫ",
+        "ISTFORMEL", "ISFORMULA", "ЕФОРМУЛА", "ISTBEZUG", "ISREF", "ЕССЫЛКА",
+        "FORMELTEXT", "FORMULATEXT", "Ф.ТЕКСТ", "ZELLE", "CELL", "ЯЧЕЙКА", "INFO", "ИНФОРМ",
+        "ZEITWERT", "TIMEVALUE", "ВРЕМЗНАЧ", "DATWERT", "DATEVALUE", "ДАТАЗНАЧ",
+        "BEREINIGEN", "SÄUBERN", "SAEUBERN", "CLEAN", "ПЕЧСИМВ", "GROSS2", "PROPER", "ПРОПНАЧ",
+        "FAKULTÄT", "FAKULTAET", "FACT", "ФАКТР",
+        "SIN", "COS", "TAN", "ARCSIN", "ASIN", "ARCCOS", "ACOS", "ARCTAN", "ATAN",
+        "SINHYP", "SINH", "COSHYP", "COSH", "TANHYP", "TANH",
+        "ARCSINHYP", "ASINH", "ARCCOSHYP", "ACOSH", "ARCTANHYP", "ATANH",
+        "GRAD", "DEGREES", "ГРАДУСЫ", "BOGENMASS", "RADIANS", "РАДИАНЫ",
+    ];
+    let has_semicolon = src.contains(';');
+    let has_paren = src.contains('(');
+    let mut calls: Vec<String> = Vec::new();
+    let comma_decimal = |calls: &[String]| -> bool {
+        if has_semicolon || !has_paren {
+            return true;
+        }
+        calls.last().map(|name| single_arg.contains(&name.as_str())).unwrap_or(false)
+    };
     while i < len {
         let c = chars[i];
         match c {
             ' ' | '\t' | '\n' | '\r' => i += 1,
             '(' => {
+                let caller = match out.last() {
+                    Some(Tok::Ident(name)) => name.to_uppercase(),
+                    _ => String::new(),
+                };
+                calls.push(caller);
                 out.push(Tok::LParen);
                 i += 1;
             }
             ')' => {
+                calls.pop();
                 out.push(Tok::RParen);
                 i += 1;
             }
@@ -2469,18 +2612,8 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
                 i += 1;
             }
             ',' => {
-                // Im deutschen Modus zwischen Ziffern: Dezimaltrennzeichen, sonst Trenner.
-                if german && i > 0 && i + 1 < len && chars[i - 1].is_ascii_digit() && chars[i + 1].is_ascii_digit() {
-                    // Der Zahlteil wurde schon als Nummer gelesen; hier beginnt eine neue Zahl.
-                    out.push(Tok::Comma);
-                    // Eigentlich müsste die vorige Zahl den Bruchteil übernehmen; das erledigt
-                    // die Zahlenerkennung unten, deshalb hier nur den Trenner setzen, wenn
-                    // keine Ziffer davor steht. (Wird unten nicht erreicht, siehe Zahlzweig.)
-                    i += 1;
-                } else {
-                    out.push(Tok::Comma);
-                    i += 1;
-                }
+                out.push(Tok::Comma);
+                i += 1;
             }
             '"' => {
                 i += 1;
@@ -2508,7 +2641,7 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, CalcError> {
                 while i < len && chars[i].is_ascii_digit() {
                     i += 1;
                 }
-                if german && i < len && chars[i] == ',' && i + 1 < len && chars[i + 1].is_ascii_digit() {
+                if comma_decimal(&calls) && i < len && chars[i] == ',' && i + 1 < len && chars[i + 1].is_ascii_digit() {
                     i += 1;
                     while i < len && chars[i].is_ascii_digit() {
                         i += 1;
@@ -2914,6 +3047,14 @@ const MAX_DEPTH: usize = 256;
 pub struct Engine {
     cache: HashMap<(usize, u32, u32), Result<Value, CalcError>>,
     stack: Vec<(usize, u32, u32)>,
+    /// Results of conditional-formatting formulas, keyed by the shifted formula.
+    /// Rules without relative references share one entry across all cells.
+    cond_cache: HashMap<(usize, String), Result<Value, CalcError>>,
+    /// A volatile function (ZUFALLSZAHL/ZUFALLSBEREICH) was evaluated; results
+    /// are not cached until the workbook is invalidated.
+    volatile: bool,
+    /// State for the built-in random number generator.
+    rand_state: u64,
 }
 
 fn range_size(r1: u32, c1: u32, r2: u32, c2: u32) -> Result<u64, CalcError> {
@@ -2949,8 +3090,11 @@ fn sheet_index(wb: &Workbook, name: &str) -> Result<usize, CalcError> {
 }
 
 /// Bereichsgrenzen eines Ausdrucks, auch mit Blattbezug: `(Blatt, r1, c1, r2, c2)`.
+/// Eine einzelne Zelle zählt als Bereich aus einer Zelle.
 fn range_parts(expr: &Expr, current: usize, wb: &Workbook) -> Option<(usize, u32, u32, u32, u32)> {
     match expr {
+        Expr::Ref(r, c) => Some((current, *r, *c, *r, *c)),
+        Expr::SheetRef(name, r, c) => sheet_index(wb, name).ok().map(|s| (s, *r, *c, *r, *c)),
         Expr::Range(r1, c1, r2, c2) => Some((current, *r1, *c1, *r2, *c2)),
         Expr::SheetRange(name, r1, c1, r2, c2) => sheet_index(wb, name).ok().map(|s| (s, *r1, *c1, *r2, *c2)),
         _ => None,
@@ -2965,6 +3109,8 @@ impl Engine {
     pub fn invalidate(&mut self) {
         self.cache.clear();
         self.stack.clear();
+        self.cond_cache.clear();
+        self.volatile = false;
     }
 
     pub fn cached_count(&self) -> usize {
@@ -3007,7 +3153,9 @@ impl Engine {
             Ok(Value::Number(n)) if !n.is_finite() => Err(CalcError::Num),
             other => other,
         };
-        self.cache.insert(key, result.clone());
+        if !self.volatile {
+            self.cache.insert(key, result.clone());
+        }
         result
     }
 
@@ -3060,7 +3208,7 @@ impl Engine {
     /// Wahr, wenn die Formel WAHR oder eine Zahl ungleich 0 ergibt.
     pub fn eval_condition(&mut self, wb: &Workbook, sheet: usize, row: u32, col: u32, range: [u32; 4], formula: &str) -> bool {
         let formula = formula.trim();
-        if formula.is_empty() || formula.len() > MAX_FORMULA_BYTES {
+        if formula.is_empty() || formula.len() > MAX_CONDITIONAL_FORMULA_BYTES {
             return false;
         }
         let dr = row as i32 - range[0] as i32;
@@ -3069,7 +3217,23 @@ impl Engine {
         if shifted.len() > MAX_FORMULA_BYTES {
             return false;
         }
-        match self.eval_formula(wb, sheet, &shifted) {
+        // Cache results by shifted formula (bounded by size and entry count), so
+        // repeated cells and repaints do not re-parse the formula.
+        let result = if shifted.len() <= 2_048 {
+            let key = (sheet, shifted.clone());
+            if let Some(cached) = self.cond_cache.get(&key) {
+                cached.clone()
+            } else {
+                let r = self.eval_formula(wb, sheet, &shifted);
+                if self.cond_cache.len() < 2_048 {
+                    self.cond_cache.insert(key, r.clone());
+                }
+                r
+            }
+        } else {
+            self.eval_formula(wb, sheet, &shifted)
+        };
+        match result {
             Ok(Value::Bool(b)) => b,
             Ok(Value::Number(n)) => n.abs() > 1e-12,
             Ok(Value::Text(t)) => {
@@ -3189,7 +3353,7 @@ impl Engine {
     fn collect_numbers(&mut self, wb: &Workbook, sheet: usize, args: &[Expr]) -> Result<Vec<f64>, CalcError> {
         let mut out = Vec::new();
         for arg in args {
-            if let Some((si, r1, c1, r2, c2)) = range_parts(arg, sheet, wb) {
+            if let Some((si, r1, c1, r2, c2)) = self.resolve_range(wb, sheet, arg)? {
                 range_size(r1, c1, r2, c2)?;
                 for r in r1..=r2 {
                     for c in c1..=c2 {
@@ -3219,7 +3383,7 @@ impl Engine {
     }
 
     fn range_values(&mut self, wb: &Workbook, sheet: usize, expr: &Expr) -> Result<Vec<Value>, CalcError> {
-        if let Some((si, r1, c1, r2, c2)) = range_parts(expr, sheet, wb) {
+        if let Some((si, r1, c1, r2, c2)) = self.resolve_range(wb, sheet, expr)? {
             range_size(r1, c1, r2, c2)?;
             let mut out = Vec::new();
             for r in r1..=r2 {
@@ -3237,6 +3401,180 @@ impl Engine {
             Some(a) => self.eval(wb, sheet, a),
             None => Err(CalcError::ArgCount),
         }
+    }
+
+    /// Random number in [0, 1) from a small xorshift generator; WebAssembly has
+    /// no system entropy and formulas must not depend on browser APIs.
+    fn next_rand(&mut self) -> f64 {
+        let mut x = if self.rand_state == 0 { 0x9E37_79B9_7F4A_7C15 } else { self.rand_state };
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.rand_state = x;
+        let bits = x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11;
+        bits as f64 / 9_007_199_254_740_992.0
+    }
+
+    /// Resolve a range argument, including dynamic ranges from `INDIREKT` and
+    /// `BEREICH.VERSCHIEBEN`.
+    fn resolve_range(&mut self, wb: &Workbook, sheet: usize, expr: &Expr) -> Result<Option<(usize, u32, u32, u32, u32)>, CalcError> {
+        self.resolve_range_depth(wb, sheet, expr, 0)
+    }
+
+    fn resolve_range_depth(&mut self, wb: &Workbook, sheet: usize, expr: &Expr, depth: u8) -> Result<Option<(usize, u32, u32, u32, u32)>, CalcError> {
+        if let Some(parts) = range_parts(expr, sheet, wb) {
+            return Ok(Some(parts));
+        }
+        if depth > 6 {
+            return Err(CalcError::Ref);
+        }
+        let Expr::Call(name, args) = expr else { return Ok(None) };
+        let upper = name.to_uppercase();
+        if matches!(upper.as_str(), "INDIREKT" | "INDIRECT" | "ДВССЫЛ") {
+            if args.len() != 1 {
+                return Err(CalcError::ArgCount);
+            }
+            let v = self.eval(wb, sheet, &args[0])?;
+            let parsed = parse_indirect_text(&to_text(&v))?;
+            return self.resolve_range_depth(wb, sheet, &parsed, depth + 1);
+        }
+        if matches!(upper.as_str(), "BEREICH.VERSCHIEBEN" | "OFFSET" | "СМЕЩ") {
+            if args.len() < 3 || args.len() > 5 {
+                return Err(CalcError::ArgCount);
+            }
+            let (si, r1, c1, r2, c2) = self.resolve_range_depth(wb, sheet, &args[0], depth + 1)?.ok_or(CalcError::Ref)?;
+            let dr = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc() as i64;
+            let dc = to_number(&self.eval(wb, sheet, &args[2])?)?.trunc() as i64;
+            let h = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)?.trunc() as i64 } else { i64::from(r2 - r1 + 1) };
+            let w = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)?.trunc() as i64 } else { i64::from(c2 - c1 + 1) };
+            if h < 1 || w < 1 {
+                return Err(CalcError::Ref);
+            }
+            let nr1 = i64::from(r1) + dr;
+            let nc1 = i64::from(c1) + dc;
+            let nr2 = nr1 + h - 1;
+            let nc2 = nc1 + w - 1;
+            if nr1 < 1 || nc1 < 1 || nr2 > i64::from(MAX_ROWS) || nc2 > i64::from(MAX_COLS) {
+                return Err(CalcError::Ref);
+            }
+            let (nr1, nc1, nr2, nc2) = (nr1 as u32, nc1 as u32, nr2 as u32, nc2 as u32);
+            range_size(nr1, nc1, nr2, nc2)?;
+            return Ok(Some((si, nr1, nc1, nr2, nc2)));
+        }
+        Ok(None)
+    }
+
+    /// Holiday serial numbers from optional trailing arguments as epoch days.
+    fn holiday_days(&mut self, wb: &Workbook, sheet: usize, args: &[Expr]) -> Result<std::collections::HashSet<i64>, CalcError> {
+        let mut out = std::collections::HashSet::new();
+        if args.is_empty() {
+            return Ok(out);
+        }
+        let nums = self.collect_numbers(wb, sheet, args)?;
+        if nums.len() > 20_000 {
+            return Err(CalcError::Num);
+        }
+        for n in nums {
+            if n.is_finite() && (0.0..=2_958_465.0).contains(&n) {
+                out.insert(serial_to_epoch_day(n.floor() as i64));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Datenbankfunktionen (DBSUMME, DBANZAHL, …): wertet die Kriterientabelle
+    /// aus und liefert die Werte des gewählten Feldes für alle passenden
+    /// Datensätze sowie deren Anzahl. `field_expr` ist `None`, wenn das Feld
+    /// weggelassen wurde (nur bei DBANZAHL/DBANZAHL2 erlaubt).
+    fn db_select(
+        &mut self,
+        wb: &Workbook,
+        sheet: usize,
+        db_expr: &Expr,
+        field_expr: Option<&Expr>,
+        crit_expr: &Expr,
+    ) -> Result<(Vec<Value>, usize), CalcError> {
+        let (dsi, r1, c1, r2, c2) = self.resolve_range(wb, sheet, db_expr)?.ok_or(CalcError::Value)?;
+        range_size(r1, c1, r2, c2)?;
+        if r2 <= r1 {
+            return Ok((Vec::new(), 0));
+        }
+        let mut headers: Vec<String> = Vec::new();
+        for c in c1..=c2 {
+            headers.push(to_text(&self.cell_value(wb, dsi, r1, c)?).trim().to_lowercase());
+        }
+        let field_col: Option<usize> = match field_expr {
+            None => None,
+            Some(expr) => match self.eval(wb, sheet, expr)? {
+                Value::Number(n) => {
+                    let i = n.trunc();
+                    if i < 1.0 || i > f64::from(c2 - c1 + 1) {
+                        return Err(CalcError::Value);
+                    }
+                    Some((i as usize) - 1)
+                }
+                Value::Text(t) => {
+                    let want = t.trim().to_lowercase();
+                    match headers.iter().position(|h| *h == want) {
+                        Some(i) => Some(i),
+                        None => return Err(CalcError::Value),
+                    }
+                }
+                Value::Empty => None,
+                _ => return Err(CalcError::Value),
+            },
+        };
+        let (csi, cr1, cc1, cr2, cc2) = self.resolve_range(wb, sheet, crit_expr)?.ok_or(CalcError::Value)?;
+        range_size(cr1, cc1, cr2, cc2)?;
+        let mut crit_cols: Vec<(usize, u32)> = Vec::new();
+        for cc in cc1..=cc2 {
+            let h = to_text(&self.cell_value(wb, csi, cr1, cc)?).trim().to_lowercase();
+            if let Some(idx) = headers.iter().position(|x| *x == h) {
+                crit_cols.push((idx, cc));
+            }
+        }
+        let mut cond_rows: Vec<Vec<(usize, Value)>> = Vec::new();
+        for cr in (cr1 + 1)..=cr2 {
+            let mut row: Vec<(usize, Value)> = Vec::new();
+            for &(idx, cc) in &crit_cols {
+                let v = self.cell_value(wb, csi, cr, cc)?;
+                if v != Value::Empty {
+                    row.push((idx, v));
+                }
+            }
+            cond_rows.push(row);
+        }
+        let mut values: Vec<Value> = Vec::new();
+        let mut matched_rows = 0usize;
+        for r in (r1 + 1)..=r2 {
+            let mut row_match = cond_rows.is_empty();
+            for conds in &cond_rows {
+                if conds.is_empty() {
+                    row_match = true;
+                    break;
+                }
+                let mut ok = true;
+                for (idx, cond) in conds {
+                    let cell_v = self.cell_value(wb, dsi, r, c1 + *idx as u32)?;
+                    if !matches_criteria(&cell_v, cond) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    row_match = true;
+                    break;
+                }
+            }
+            if row_match {
+                matched_rows += 1;
+                match field_col {
+                    Some(col) => values.push(self.cell_value(wb, dsi, r, c1 + col as u32)?),
+                    None => values.push(Value::Empty),
+                }
+            }
+        }
+        Ok((values, matched_rows))
     }
 
     fn call(&mut self, wb: &Workbook, sheet: usize, name: &str, args: &[Expr]) -> Result<Value, CalcError> {
@@ -3667,9 +4005,1986 @@ impl Engine {
                     None => Err(CalcError::Na),
                 }
             }
+            // --- Suche und Verweise ---------------------------------------
+            "XVERWEIS" | "XLOOKUP" | "ПРОСМОТРX" | "ПРОСМОТРХ" => {
+                if args.len() < 3 || args.len() > 6 {
+                    return Err(CalcError::ArgCount);
+                }
+                let lookup = self.eval(wb, sheet, &args[0])?;
+                let (lsi, lr1, lc1, lr2, lc2) = self.resolve_range(wb, sheet, &args[1])?.ok_or(CalcError::Value)?;
+                let (rsi, rr1, rc1, rr2, rc2) = self.resolve_range(wb, sheet, &args[2])?.ok_or(CalcError::Value)?;
+                range_size(lr1, lc1, lr2, lc2)?;
+                range_size(rr1, rc1, rr2, rc2)?;
+                let lrows = (lr2 - lr1 + 1) as usize;
+                let lcols = (lc2 - lc1 + 1) as usize;
+                let rrows = (rr2 - rr1 + 1) as usize;
+                let rcols = (rc2 - rc1 + 1) as usize;
+                let match_mode = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)?.trunc() as i32 } else { 0 };
+                let search_mode = if args.len() > 5 { to_number(&self.eval(wb, sheet, &args[5])?)?.trunc() as i32 } else { 1 };
+                if !matches!(match_mode, -1 | 0 | 1 | 2) || !matches!(search_mode, 1 | -1 | 2 | -2) {
+                    return Err(CalcError::Value);
+                }
+                let (n, keys): (usize, Vec<Value>) = if lcols == 1 && lrows > 1 {
+                    let mut keys = Vec::with_capacity(lrows);
+                    for r in lr1..=lr2 {
+                        keys.push(self.cell_value(wb, lsi, r, lc1).unwrap_or(Value::Empty));
+                    }
+                    (lrows, keys)
+                } else if lrows == 1 && lcols > 1 {
+                    let mut keys = Vec::with_capacity(lcols);
+                    for c in lc1..=lc2 {
+                        keys.push(self.cell_value(wb, lsi, lr1, c).unwrap_or(Value::Empty));
+                    }
+                    (lcols, keys)
+                } else if lrows == 1 && lcols == 1 {
+                    (1, vec![self.cell_value(wb, lsi, lr1, lc1).unwrap_or(Value::Empty)])
+                } else {
+                    return Err(CalcError::Value);
+                };
+                let result_at = |i: usize| -> Result<(u32, u32), CalcError> {
+                    if lcols == 1 && lrows > 1 {
+                        if rrows == n {
+                            Ok((rr1 + i as u32, rc1))
+                        } else if rrows == 1 && rcols == n {
+                            Ok((rr1, rc1 + i as u32))
+                        } else {
+                            Err(CalcError::Value)
+                        }
+                    } else if lrows == 1 && lcols > 1 {
+                        if rcols == n {
+                            Ok((rr1, rc1 + i as u32))
+                        } else if rcols == 1 && rrows == n {
+                            Ok((rr1 + i as u32, rc1))
+                        } else {
+                            Err(CalcError::Value)
+                        }
+                    } else {
+                        Ok((rr1, rc1))
+                    }
+                };
+                let mut order: Vec<usize> = (0..n).collect();
+                if search_mode == -1 || search_mode == -2 {
+                    order.reverse();
+                }
+                let wildcard = match_mode == 2;
+                let mut exact: Option<usize> = None;
+                let mut best: Option<usize> = None;
+                for &i in &order {
+                    let key = &keys[i];
+                    if *key == Value::Empty {
+                        continue;
+                    }
+                    if lookup_equals(key, &lookup, wildcard) {
+                        exact = Some(i);
+                        break;
+                    }
+                    if (match_mode == -1 || match_mode == 1) && same_value_kind(key, &lookup) {
+                        let ord = compare_values(key, &lookup)?;
+                        if ord == std::cmp::Ordering::Equal {
+                            exact = Some(i);
+                            break;
+                        }
+                        let candidate = if match_mode == -1 { ord == std::cmp::Ordering::Less } else { ord == std::cmp::Ordering::Greater };
+                        if !candidate {
+                            continue;
+                        }
+                        let better = match best {
+                            None => true,
+                            Some(b) => {
+                                if match_mode == -1 {
+                                    compare_values(key, &keys[b])? == std::cmp::Ordering::Greater
+                                } else {
+                                    compare_values(key, &keys[b])? == std::cmp::Ordering::Less
+                                }
+                            }
+                        };
+                        if better {
+                            best = Some(i);
+                        }
+                    }
+                }
+                let found = if match_mode == -1 || match_mode == 1 { exact.or(best) } else { exact };
+                match found {
+                    Some(i) => {
+                        let (rr, cc) = result_at(i)?;
+                        self.cell_value(wb, rsi, rr, cc)
+                    }
+                    None => {
+                        if args.len() >= 4 {
+                            self.eval(wb, sheet, &args[3])
+                        } else {
+                            Err(CalcError::Na)
+                        }
+                    }
+                }
+            }
+            "VERWEIS" | "LOOKUP" | "ПРОСМОТР" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let lookup = self.eval(wb, sheet, &args[0])?;
+                let (keys, results): (Vec<Value>, Vec<Value>) = if args.len() == 3 {
+                    let keys = self.range_values(wb, sheet, &args[1])?;
+                    let results = self.range_values(wb, sheet, &args[2])?;
+                    if keys.is_empty() || keys.len() != results.len() {
+                        return Err(CalcError::Value);
+                    }
+                    (keys, results)
+                } else {
+                    let (si, r1, c1, r2, c2) = self.resolve_range(wb, sheet, &args[1])?.ok_or(CalcError::Value)?;
+                    range_size(r1, c1, r2, c2)?;
+                    let mut keys = Vec::new();
+                    let mut results = Vec::new();
+                    if r2 > r1 {
+                        for r in r1..=r2 {
+                            keys.push(self.cell_value(wb, si, r, c1).unwrap_or(Value::Empty));
+                            results.push(self.cell_value(wb, si, r, c2).unwrap_or(Value::Empty));
+                        }
+                    } else {
+                        for c in c1..=c2 {
+                            keys.push(self.cell_value(wb, si, r1, c).unwrap_or(Value::Empty));
+                            results.push(self.cell_value(wb, si, r2, c).unwrap_or(Value::Empty));
+                        }
+                    }
+                    (keys, results)
+                };
+                let mut best: Option<usize> = None;
+                for (i, key) in keys.iter().enumerate() {
+                    if *key == Value::Empty || !same_value_kind(key, &lookup) {
+                        continue;
+                    }
+                    if compare_values(key, &lookup)? == std::cmp::Ordering::Greater {
+                        continue;
+                    }
+                    let better = match best {
+                        None => true,
+                        Some(b) => compare_values(key, &keys[b])? != std::cmp::Ordering::Less,
+                    };
+                    if better {
+                        best = Some(i);
+                    }
+                }
+                match best {
+                    Some(i) => Ok(results[i].clone()),
+                    None => Err(CalcError::Na),
+                }
+            }
+            "WAHL" | "CHOOSE" | "ВЫБОР" => {
+                if args.len() < 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let idx = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                if idx < 1.0 || idx as usize >= args.len() {
+                    return Err(CalcError::Value);
+                }
+                self.eval(wb, sheet, &args[idx as usize])
+            }
+            "ADRESSE" | "ADDRESS" | "АДРЕС" => {
+                if args.len() < 2 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let row = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                let col = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if !(1.0..=1_048_576.0).contains(&row) || !(1.0..=16_384.0).contains(&col) {
+                    return Err(CalcError::Value);
+                }
+                let abs_num = if args.len() > 2 { to_number(&self.eval(wb, sheet, &args[2])?)?.trunc() as i32 } else { 1 };
+                if !(1..=4).contains(&abs_num) {
+                    return Err(CalcError::Value);
+                }
+                let a1 = if args.len() > 3 { to_bool(&self.eval(wb, sheet, &args[3])?)? } else { true };
+                let col_abs = abs_num == 1 || abs_num == 3;
+                let row_abs = abs_num == 1 || abs_num == 2;
+                let reference = if a1 {
+                    format!(
+                        "{}{}{}{}",
+                        if col_abs { "$" } else { "" },
+                        column_name(col as u32),
+                        if row_abs { "$" } else { "" },
+                        row as i64
+                    )
+                } else {
+                    format!(
+                        "R{}C{}",
+                        if row_abs { format!("{}", row as i64) } else { format!("[{}]", row as i64) },
+                        if col_abs { format!("{}", col as i64) } else { format!("[{}]", col as i64) }
+                    )
+                };
+                let mut out = reference;
+                if args.len() > 4 {
+                    let sheet_name = to_text(&self.eval(wb, sheet, &args[4])?);
+                    if !sheet_name.is_empty() {
+                        let plain = sheet_name.chars().all(|c| c.is_alphanumeric() || c == '_') && !sheet_name.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true);
+                        let quoted = if plain { sheet_name.clone() } else { format!("'{}'", sheet_name.replace('\'', "''")) };
+                        out = format!("{quoted}!{out}");
+                    }
+                }
+                Ok(Value::Text(out))
+            }
+            "INDIREKT" | "INDIRECT" | "ДВССЫЛ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = self.eval(wb, sheet, &args[0])?;
+                let expr = parse_indirect_text(&to_text(&v))?;
+                self.eval(wb, sheet, &expr)
+            }
+            "BEREICH.VERSCHIEBEN" | "OFFSET" | "СМЕЩ" => {
+                let expr = Expr::Call(n.to_string(), args.to_vec());
+                let (si, r1, c1, _, _) = self.resolve_range(wb, sheet, &expr)?.ok_or(CalcError::Ref)?;
+                self.cell_value(wb, si, r1, c1)
+            }
+            // --- Bedingungen und bedingte Summen ---------------------------
+            "WENNS" | "IFS" | "ЕСЛИМН" => {
+                if args.len() < 2 || args.len() % 2 != 0 {
+                    return Err(CalcError::ArgCount);
+                }
+                for pair in args.chunks(2) {
+                    if to_bool(&self.eval(wb, sheet, &pair[0])?)? {
+                        return self.eval(wb, sheet, &pair[1]);
+                    }
+                }
+                Err(CalcError::Na)
+            }
+            "SUMMEWENNS" | "SUMIFS" | "СУММЕСЛИМН" => {
+                if args.len() < 3 || args.len() % 2 == 0 {
+                    return Err(CalcError::ArgCount);
+                }
+                let sum_vals = self.range_values(wb, sheet, &args[0])?;
+                let n = sum_vals.len();
+                let mut crit: Vec<(Vec<Value>, Value)> = Vec::new();
+                for pair in args[1..].chunks(2) {
+                    let vals = self.range_values(wb, sheet, &pair[0])?;
+                    if vals.len() != n {
+                        return Err(CalcError::Value);
+                    }
+                    let c = self.eval(wb, sheet, &pair[1])?;
+                    crit.push((vals, c));
+                }
+                let mut total = 0.0;
+                for (i, sv) in sum_vals.iter().enumerate() {
+                    if crit.iter().all(|(vals, c)| matches_criteria(&vals[i], c)) {
+                        if let Value::Number(x) = sv {
+                            total += x;
+                        }
+                    }
+                }
+                Ok(Value::Number(total))
+            }
+            "ZÄHLENWENNS" | "ZAEHLENWENNS" | "COUNTIFS" | "СЧЁТЕСЛИМН" | "СЧЕТЕСЛИМН" => {
+                if args.len() < 2 || args.len() % 2 != 0 {
+                    return Err(CalcError::ArgCount);
+                }
+                let first = self.range_values(wb, sheet, &args[0])?;
+                let n = first.len();
+                let mut crit: Vec<(Vec<Value>, Value)> = Vec::new();
+                let c0 = self.eval(wb, sheet, &args[1])?;
+                crit.push((first, c0));
+                for pair in args[2..].chunks(2) {
+                    let vals = self.range_values(wb, sheet, &pair[0])?;
+                    if vals.len() != n {
+                        return Err(CalcError::Value);
+                    }
+                    let c = self.eval(wb, sheet, &pair[1])?;
+                    crit.push((vals, c));
+                }
+                let mut count = 0usize;
+                for i in 0..n {
+                    if crit.iter().all(|(vals, c)| matches_criteria(&vals[i], c)) {
+                        count += 1;
+                    }
+                }
+                Ok(Value::Number(count as f64))
+            }
+            "MITTELWERTWENNS" | "AVERAGEIFS" | "СРЗНАЧЕСЛИМН" => {
+                if args.len() < 3 || args.len() % 2 == 0 {
+                    return Err(CalcError::ArgCount);
+                }
+                let avg_vals = self.range_values(wb, sheet, &args[0])?;
+                let n = avg_vals.len();
+                let mut crit: Vec<(Vec<Value>, Value)> = Vec::new();
+                for pair in args[1..].chunks(2) {
+                    let vals = self.range_values(wb, sheet, &pair[0])?;
+                    if vals.len() != n {
+                        return Err(CalcError::Value);
+                    }
+                    let c = self.eval(wb, sheet, &pair[1])?;
+                    crit.push((vals, c));
+                }
+                let mut total = 0.0;
+                let mut count = 0usize;
+                for (i, av) in avg_vals.iter().enumerate() {
+                    if crit.iter().all(|(vals, c)| matches_criteria(&vals[i], c)) {
+                        if let Value::Number(x) = av {
+                            total += x;
+                            count += 1;
+                        }
+                    }
+                }
+                if count == 0 {
+                    return Err(CalcError::DivZero);
+                }
+                Ok(Value::Number(total / count as f64))
+            }
+            "SUMMENPRODUKT" | "SUMPRODUCT" | "СУММПРОИЗВ" => {
+                if args.is_empty() {
+                    return Err(CalcError::ArgCount);
+                }
+                let mut arrays: Vec<Vec<f64>> = Vec::new();
+                let mut len: Option<usize> = None;
+                for arg in args {
+                    let vals = self.range_values(wb, sheet, arg)?;
+                    if let Some(l) = len {
+                        if l != vals.len() {
+                            return Err(CalcError::Value);
+                        }
+                    } else {
+                        len = Some(vals.len());
+                    }
+                    arrays.push(vals.iter().map(|v| if let Value::Number(x) = v { *x } else { 0.0 }).collect());
+                }
+                let n = len.unwrap_or(0);
+                let mut total = 0.0;
+                for i in 0..n {
+                    let mut product = 1.0;
+                    for array in &arrays {
+                        product *= array[i];
+                    }
+                    total += product;
+                }
+                Ok(Value::Number(total))
+            }
+            // --- Statistik --------------------------------------------------
+            "RANG" | "RANK" | "RANG.GLEICH" | "RANK.EQ" | "РАНГ" | "РАНГ.РВ" | "РАНГ.СР" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let nums = self.collect_numbers(wb, sheet, &args[1..2])?;
+                let order = if args.len() == 3 { to_number(&self.eval(wb, sheet, &args[2])?)? } else { 0.0 };
+                if !nums.iter().any(|n| (n - x).abs() < 1e-12) {
+                    return Err(CalcError::Na);
+                }
+                let mut rank = 1usize;
+                for n in &nums {
+                    if order == 0.0 {
+                        if *n > x + 1e-12 {
+                            rank += 1;
+                        }
+                    } else if *n < x - 1e-12 {
+                        rank += 1;
+                    }
+                }
+                Ok(Value::Number(rank as f64))
+            }
+            "KGRÖSST" | "KGROESST" | "LARGE" | "НАИБОЛЬШИЙ" | "KKLEINSTE" | "SMALL" | "НАИМЕНЬШИЙ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let mut nums = self.collect_numbers(wb, sheet, &args[0..1])?;
+                let k = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if k < 1.0 || k as usize > nums.len() {
+                    return Err(CalcError::Num);
+                }
+                nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let large = matches!(n, "KGRÖSST" | "KGROESST" | "LARGE" | "НАИБОЛЬШИЙ");
+                let idx = if large { nums.len() - k as usize } else { k as usize - 1 };
+                Ok(Value::Number(nums[idx]))
+            }
+            "VARIANZ" | "VAR" | "VAR.S" | "VARIANZ.S" | "ДИСП" | "ДИСП.В"
+            | "VARIANZEN" | "VARP" | "VAR.P" | "VARIANZ.P" | "ДИСП.Г" | "ДИСПРА"
+            | "STABW" | "STDEV" | "STDEV.S" | "STABW.S" | "СТАНДОТКЛОН" | "СТАНДОТКЛОН.В"
+            | "STABWN" | "STDEVP" | "STDEV.P" | "STABW.P" | "СТАНДОТКЛОН.Г" | "СТАНДОТКЛОНП" => {
+                let sample = matches!(
+                    n,
+                    "VARIANZ" | "VAR" | "VAR.S" | "VARIANZ.S" | "ДИСП" | "ДИСП.В"
+                        | "STABW" | "STDEV" | "STDEV.S" | "STABW.S" | "СТАНДОТКЛОН" | "СТАНДОТКЛОН.В"
+                );
+                let root = n.starts_with("STABW") || n.starts_with("STDEV") || n.starts_with("СТАНДОТКЛОН");
+                let nums = self.collect_numbers(wb, sheet, args)?;
+                if nums.is_empty() || (sample && nums.len() < 2) {
+                    return Err(CalcError::DivZero);
+                }
+                let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                let sum_sq: f64 = nums.iter().map(|x| (x - mean).powi(2)).sum();
+                let variance = sum_sq / if sample { (nums.len() - 1) as f64 } else { nums.len() as f64 };
+                Ok(Value::Number(if root { variance.sqrt() } else { variance }))
+            }
+            "ZUFALLSZAHL" | "RAND" | "СЛЧИС" => {
+                if !args.is_empty() {
+                    return Err(CalcError::ArgCount);
+                }
+                self.volatile = true;
+                Ok(Value::Number(self.next_rand()))
+            }
+            "ZUFALLSBEREICH" | "RANDBETWEEN" | "СЛУЧМЕЖДУ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let a = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let b = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if !a.is_finite() || !b.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                let low = a.min(b).ceil();
+                let high = a.max(b).floor();
+                if low > high {
+                    return Err(CalcError::Num);
+                }
+                self.volatile = true;
+                let value = low + (self.next_rand() * (high - low + 1.0)).floor();
+                Ok(Value::Number(value.min(high)))
+            }
+            // --- Datum und Uhrzeit -----------------------------------------
+            "JAHR" | "YEAR" | "ГОД" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                Ok(Value::Number(date_parts(v).ok_or(CalcError::Num)?.0 as f64))
+            }
+            "MONAT" | "MONTH" | "МЕСЯЦ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                Ok(Value::Number(date_parts(v).ok_or(CalcError::Num)?.1 as f64))
+            }
+            "TAG" | "DAY" | "ДЕНЬ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                Ok(Value::Number(date_parts(v).ok_or(CalcError::Num)?.2 as f64))
+            }
+            "STUNDE" | "HOUR" | "ЧАС" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                if !v.is_finite() || v < 0.0 {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(time_parts(v).0 as f64))
+            }
+            "MINUTE" | "МИНУТА" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                if !v.is_finite() || v < 0.0 {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(time_parts(v).1 as f64))
+            }
+            "SEKUNDE" | "SECOND" | "СЕКУНДА" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                if !v.is_finite() || v < 0.0 {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(time_parts(v).2 as f64))
+            }
+            "WOCHENTAG" | "WEEKDAY" | "ДЕНЬНЕД" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let (y, m, d) = date_parts(v).ok_or(CalcError::Num)?;
+                let kind = if args.len() == 2 { to_number(&self.eval(wb, sheet, &args[1])?)?.trunc() as i32 } else { 1 };
+                let base = (days_from_civil(y, m, d) + 4).rem_euclid(7);
+                let out = match kind {
+                    1 => base + 1,
+                    2 | 11 => (base + 6).rem_euclid(7) + 1,
+                    3 => (base + 6).rem_euclid(7),
+                    12..=17 => {
+                        let start = (kind - 10) % 7;
+                        (base - i64::from(start)).rem_euclid(7) + 1
+                    }
+                    _ => return Err(CalcError::Num),
+                };
+                Ok(Value::Number(out as f64))
+            }
+            "TAGE" | "DAYS" | "ДНИ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let end = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let start = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if !end.is_finite() || !start.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(end.trunc() - start.trunc()))
+            }
+            "NETTOARBEITSTAGE" | "NETWORKDAYS" | "ЧИСТРАБДНИ" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let start = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let end = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if !start.is_finite() || !end.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                let (sa, eb) = (start.floor() as i64, end.floor() as i64);
+                let holidays = self.holiday_days(wb, sheet, &args[2..])?;
+                let sign = if sa <= eb { 1.0 } else { -1.0 };
+                let (lo, hi) = if sa <= eb { (sa, eb) } else { (eb, sa) };
+                let lo_e = serial_to_epoch_day(lo);
+                let hi_e = serial_to_epoch_day(hi);
+                if (i128::from(hi_e) - i128::from(lo_e)).abs() > 3_650_000 {
+                    return Err(CalcError::Num);
+                }
+                let mut count = 0i64;
+                for day in lo_e..=hi_e {
+                    let weekday = (day + 4).rem_euclid(7);
+                    if weekday != 0 && weekday != 6 && !holidays.contains(&day) {
+                        count += 1;
+                    }
+                }
+                Ok(Value::Number(sign * count as f64))
+            }
+            "ARBEITSTAG" | "WORKDAY" | "РАБДЕНЬ" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let start = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let days = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if !start.is_finite() || start < 0.0 || start > 2_958_465.0 || !days.is_finite() || days.abs() > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let holidays = self.holiday_days(wb, sheet, &args[2..])?;
+                let start_serial = start.floor() as i64;
+                let step_days = days.trunc() as i64;
+                if step_days == 0 {
+                    return Ok(Value::Number(start_serial as f64));
+                }
+                let step: i64 = if step_days > 0 { 1 } else { -1 };
+                let mut remaining = step_days.abs();
+                let mut day = serial_to_epoch_day(start_serial);
+                while remaining > 0 {
+                    day += step;
+                    let weekday = (day + 4).rem_euclid(7);
+                    if weekday != 0 && weekday != 6 && !holidays.contains(&day) {
+                        remaining -= 1;
+                    }
+                }
+                let serial = epoch_day_to_serial(day);
+                if !(0..=2_958_465).contains(&serial) {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(serial as f64))
+            }
+            // --- Text ------------------------------------------------------
+            "FINDEN" | "FIND" | "НАЙТИ" | "SUCHEN" | "SEARCH" | "ПОИСК" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let needle = to_text(&self.eval(wb, sheet, &args[0])?);
+                let hay = to_text(&self.eval(wb, sheet, &args[1])?);
+                let start = if args.len() == 3 { to_number(&self.eval(wb, sheet, &args[2])?)?.trunc() } else { 1.0 };
+                let hay_chars: Vec<char> = hay.chars().collect();
+                if start < 1.0 || start as usize > hay_chars.len() + 1 {
+                    return Err(CalcError::Value);
+                }
+                let start_idx = start as usize - 1;
+                let case_sensitive = matches!(n, "FINDEN" | "FIND" | "НАЙТИ");
+                let found: Option<usize> = if case_sensitive {
+                    if needle.is_empty() {
+                        Some(start_idx)
+                    } else {
+                        let nd: Vec<char> = needle.chars().collect();
+                        if nd.len() > hay_chars.len() {
+                            None
+                        } else {
+                            (start_idx..=hay_chars.len() - nd.len()).find(|&i| hay_chars[i..i + nd.len()] == nd[..])
+                        }
+                    }
+                } else {
+                    let pat: Vec<char> = needle.to_lowercase().chars().collect();
+                    let low: Vec<char> = hay_chars.iter().flat_map(|c| c.to_lowercase()).collect();
+                    (start_idx..=low.len()).find(|&i| wildcard_matches_prefix(&pat, &low[i..]))
+                };
+                match found {
+                    Some(i) => Ok(Value::Number((i + 1) as f64)),
+                    None => Err(CalcError::Value),
+                }
+            }
+            "WECHSELN" | "SUBSTITUTE" | "ПОДСТАВИТЬ" => {
+                if args.len() < 3 || args.len() > 4 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                let old = to_text(&self.eval(wb, sheet, &args[1])?);
+                let new = to_text(&self.eval(wb, sheet, &args[2])?);
+                if old.is_empty() {
+                    return Ok(Value::Text(text));
+                }
+                if args.len() == 3 {
+                    return Ok(Value::Text(text.replace(&old, &new)));
+                }
+                let instance = to_number(&self.eval(wb, sheet, &args[3])?)?.trunc();
+                if instance < 1.0 || instance > 1_000_000.0 {
+                    return Err(CalcError::Value);
+                }
+                let instance = instance as usize;
+                let mut out = String::new();
+                let mut rest: &str = &text;
+                let mut seen = 0usize;
+                loop {
+                    match rest.find(&old) {
+                        Some(pos) => {
+                            seen += 1;
+                            if seen == instance {
+                                out.push_str(&rest[..pos]);
+                                out.push_str(&new);
+                                out.push_str(&rest[pos + old.len()..]);
+                                break;
+                            }
+                            out.push_str(&rest[..pos + old.len()]);
+                            rest = &rest[pos + old.len()..];
+                        }
+                        None => {
+                            out.push_str(rest);
+                            break;
+                        }
+                    }
+                }
+                Ok(Value::Text(out))
+            }
+            "WIEDERHOLEN" | "REPT" | "ПОВТОР" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                let count = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if count < 0.0 {
+                    return Err(CalcError::Value);
+                }
+                if text.chars().count() as f64 * count > 32_767.0 {
+                    return Err(CalcError::Value);
+                }
+                Ok(Value::Text(text.repeat(count as usize)))
+            }
+            "ERSETZEN" | "REPLACE" | "ЗАМЕНИТЬ" => {
+                if args.len() != 4 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                let start = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                let count = to_number(&self.eval(wb, sheet, &args[2])?)?.trunc();
+                let new = to_text(&self.eval(wb, sheet, &args[3])?);
+                let chars: Vec<char> = text.chars().collect();
+                if start < 1.0 || count < 0.0 || start as usize > chars.len() + 1 {
+                    return Err(CalcError::Value);
+                }
+                let s = start as usize;
+                let end = s.saturating_sub(1).saturating_add(count as usize).min(chars.len());
+                let mut out: String = chars[..s - 1].iter().collect();
+                out.push_str(&new);
+                out.extend(chars[end..].iter());
+                Ok(Value::Text(out))
+            }
+            "ZEICHEN" | "CHAR" | "СИМВОЛ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let code = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                if !(1.0..=1_114_111.0).contains(&code) {
+                    return Err(CalcError::Value);
+                }
+                match char::from_u32(code as u32) {
+                    Some(ch) => Ok(Value::Text(ch.to_string())),
+                    None => Err(CalcError::Value),
+                }
+            }
+            "CODE" | "КОДСИМВ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                match text.chars().next() {
+                    Some(ch) => Ok(Value::Number(ch as u32 as f64)),
+                    None => Err(CalcError::Value),
+                }
+            }
+            "TEXTVERKETTEN" | "TEXTJOIN" | "ОБЪЕДИНИТЬ" => {
+                if args.len() < 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let delim = to_text(&self.eval(wb, sheet, &args[0])?);
+                let ignore_empty = to_bool(&self.eval(wb, sheet, &args[1])?)?;
+                let mut parts: Vec<String> = Vec::new();
+                let mut total = 0usize;
+                for arg in &args[2..] {
+                    for v in self.range_values(wb, sheet, arg)? {
+                        let text = to_text(&v);
+                        if ignore_empty && text.is_empty() {
+                            continue;
+                        }
+                        total += text.chars().count() + delim.chars().count();
+                        if total > 32_767 {
+                            return Err(CalcError::Value);
+                        }
+                        parts.push(text);
+                    }
+                }
+                Ok(Value::Text(parts.join(&delim)))
+            }
+            "TEXTNACH" | "TEXTAFTER" | "ТЕКСТПОСЛЕ" | "TEXTVOR" | "TEXTBEFORE" | "ТЕКСТДО" => {
+                if args.len() < 2 || args.len() > 6 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                let delim = to_text(&self.eval(wb, sheet, &args[1])?);
+                let instance = if args.len() > 2 { to_number(&self.eval(wb, sheet, &args[2])?)?.trunc() as i64 } else { 1 };
+                let match_mode = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)?.trunc() as i32 } else { 0 };
+                if instance == 0 {
+                    return Err(CalcError::Value);
+                }
+                let after = matches!(n, "TEXTNACH" | "TEXTAFTER" | "ТЕКСТПОСЛЕ");
+                let text_chars: Vec<char> = text.chars().collect();
+                let delim_chars: Vec<char> = delim.chars().collect();
+                let found_pos: Option<usize> = if delim_chars.is_empty() {
+                    if instance == 1 { Some(0) } else { None }
+                } else {
+                    let mut hits: Vec<usize> = Vec::new();
+                    let mut i = 0usize;
+                    while i + delim_chars.len() <= text_chars.len() {
+                        let same = if match_mode == 1 {
+                            text_chars[i..i + delim_chars.len()]
+                                .iter()
+                                .zip(delim_chars.iter())
+                                .all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
+                        } else {
+                            text_chars[i..i + delim_chars.len()] == delim_chars[..]
+                        };
+                        if same {
+                            hits.push(i);
+                            i += delim_chars.len();
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    if instance > 0 {
+                        hits.get(instance as usize - 1).copied()
+                    } else {
+                        let k = hits.len() as i64 + instance;
+                        if k >= 0 { hits.get(k as usize).copied() } else { None }
+                    }
+                };
+                match found_pos {
+                    Some(pos) => {
+                        if after {
+                            let start = if delim_chars.is_empty() { 0 } else { pos + delim_chars.len() };
+                            Ok(Value::Text(text_chars[start..].iter().collect()))
+                        } else if delim_chars.is_empty() {
+                            Ok(Value::Text(String::new()))
+                        } else {
+                            Ok(Value::Text(text_chars[..pos].iter().collect()))
+                        }
+                    }
+                    None => {
+                        if args.len() > 5 {
+                            self.eval(wb, sheet, &args[5])
+                        } else {
+                            Err(CalcError::Na)
+                        }
+                    }
+                }
+            }
+            // --- Technik und Information -----------------------------------
+            "KÜRZEN" | "KUERZEN" | "TRUNC" | "ОТБР" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let digits = if args.len() == 2 { to_number(&self.eval(wb, sheet, &args[1])?)?.trunc() as i32 } else { 0 };
+                let factor = 10f64.powi(digits.clamp(-15, 15));
+                Ok(Value::Number((x * factor).trunc() / factor))
+            }
+            "ZEILE" | "ROW" | "СТРОКА" => {
+                if args.is_empty() {
+                    match self.stack.last() {
+                        Some((_, row, _)) => Ok(Value::Number(*row as f64)),
+                        None => Err(CalcError::Ref),
+                    }
+                } else if args.len() == 1 {
+                    match self.resolve_range(wb, sheet, &args[0])? {
+                        Some((_, r1, _, _, _)) => Ok(Value::Number(r1 as f64)),
+                        None => Err(CalcError::Value),
+                    }
+                } else {
+                    Err(CalcError::ArgCount)
+                }
+            }
+            "SPALTE" | "COLUMN" | "СТОЛБЕЦ" => {
+                if args.is_empty() {
+                    match self.stack.last() {
+                        Some((_, _, col)) => Ok(Value::Number(*col as f64)),
+                        None => Err(CalcError::Ref),
+                    }
+                } else if args.len() == 1 {
+                    match self.resolve_range(wb, sheet, &args[0])? {
+                        Some((_, _, c1, _, _)) => Ok(Value::Number(c1 as f64)),
+                        None => Err(CalcError::Value),
+                    }
+                } else {
+                    Err(CalcError::ArgCount)
+                }
+            }
+            "ZEILEN" | "ROWS" | "ЧСТРОК" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                match self.resolve_range(wb, sheet, &args[0])? {
+                    Some((_, r1, _, r2, _)) => {
+                        range_size(r1, 1, r2, 1)?;
+                        Ok(Value::Number((r2 - r1 + 1) as f64))
+                    }
+                    None => Err(CalcError::Value),
+                }
+            }
+            "SPALTEN" | "COLUMNS" | "ЧИСЛСТОЛБ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                match self.resolve_range(wb, sheet, &args[0])? {
+                    Some((_, _, c1, _, c2)) => {
+                        range_size(1, c1, 1, c2)?;
+                        Ok(Value::Number((c2 - c1 + 1) as f64))
+                    }
+                    None => Err(CalcError::Value),
+                }
+            }
+            "ROMAN" | "RÖMISCH" | "ROEMISCH" | "РИМСКОЕ" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                if !(0.0..=3999.0).contains(&x) {
+                    return Err(CalcError::Value);
+                }
+                Ok(Value::Text(to_roman(x as u32)))
+            }
+            "ARABISCH" | "ARABIC" | "АРАБСКОЕ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?).trim().to_uppercase();
+                from_roman(&text).map(|n| Value::Number(n as f64)).ok_or(CalcError::Value)
+            }
+            "QUOTIENT" | "ЧАСТНОЕ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let a = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let b = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if b == 0.0 {
+                    return Err(CalcError::DivZero);
+                }
+                Ok(Value::Number((a / b).trunc()))
+            }
+            "OGRAD" | "ISODD" | "НЕЧЁТ" | "НЕЧЕТ" | "GERADE" | "ISEVEN" | "ЧЁТН" | "ЧЕТН" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc().abs();
+                let odd = (x % 2.0) == 1.0;
+                let want_odd = matches!(n, "OGRAD" | "ISODD" | "НЕЧЁТ" | "НЕЧЕТ");
+                Ok(Value::Bool(if want_odd { odd } else { !odd }))
+            }
+            "WENNNV" | "IFNA" | "ЕСЛИНД" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                match self.eval(wb, sheet, &args[0]) {
+                    Ok(v) => Ok(v),
+                    Err(CalcError::Na) => self.eval(wb, sheet, &args[1]),
+                    Err(e) => Err(e),
+                }
+            }
+            "ISTFEHLER" | "ISERROR" | "ЕОШИБКА" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(self.eval(wb, sheet, &args[0]).is_err()))
+            }
+            "ISTNV" | "ISNA" | "ЕСНД" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(matches!(self.eval(wb, sheet, &args[0]), Err(CalcError::Na))))
+            }
+            "ISTZAHL" | "ISNUMBER" | "ЧИСЛО" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(matches!(self.eval(wb, sheet, &args[0]), Ok(Value::Number(_)))))
+            }
+            "ISTTEXT" | "ISTEXT" | "ЕТЕКСТ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(matches!(self.eval(wb, sheet, &args[0]), Ok(Value::Text(_)))))
+            }
+            "ISTLEER" | "ISBLANK" | "ЕНД" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(matches!(self.eval(wb, sheet, &args[0]), Ok(Value::Empty))))
+            }
+            "ISTLOG" | "ISLOGICAL" | "ЕЛОГИЧ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(matches!(self.eval(wb, sheet, &args[0]), Ok(Value::Bool(_)))))
+            }
+            "ISTKTEXT" | "ISNONTEXT" | "ЕНЕТЕКСТ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(!matches!(self.eval(wb, sheet, &args[0]), Ok(Value::Text(_)))))
+            }
+            "TYP" | "TYPE" | "ТИП" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let code = match self.eval(wb, sheet, &args[0]) {
+                    Ok(Value::Number(_)) | Ok(Value::Empty) => 1.0,
+                    Ok(Value::Text(_)) => 2.0,
+                    Ok(Value::Bool(_)) => 4.0,
+                    Err(_) => 16.0,
+                };
+                Ok(Value::Number(code))
+            }
+            "FEHLER.TYP" | "ERROR.TYPE" | "ТИП.ОШИБКИ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                match self.eval(wb, sheet, &args[0]) {
+                    Err(e) => {
+                        let code = match e {
+                            CalcError::DivZero => 2.0,
+                            CalcError::Value => 3.0,
+                            CalcError::Ref => 4.0,
+                            CalcError::Name(_) => 5.0,
+                            CalcError::Num => 6.0,
+                            CalcError::Na => 7.0,
+                            _ => 1.0,
+                        };
+                        Ok(Value::Number(code))
+                    }
+                    _ => Err(CalcError::Na),
+                }
+            }
+            // --- Datenbankfunktionen ---------------------------------------
+            "DBSUMME" | "DSUM" | "БДСУММ"
+            | "DBMITTELWERT" | "DAVERAGE" | "ДСРЗНАЧ"
+            | "DBANZAHL" | "DCOUNT" | "БСЧЁТ" | "БСЧЕТ"
+            | "DBANZAHL2" | "DCOUNTA" | "БСЧЁТА" | "БСЧЕТА"
+            | "DBMAX" | "DMAX" | "ДМАКС"
+            | "DBMIN" | "DMIN" | "ДМИН"
+            | "DBAUSZUG" | "DGET" | "БИЗВЛЕЧЬ"
+            | "DBPRODUKT" | "DPRODUCT" | "БДПРОИЗВЕД"
+            | "DBSTDABW" | "DSTDEV" | "ДСТАНДОТКЛ"
+            | "DBSTDABWN" | "DSTDEVP" | "ДСТАНДОТКЛП"
+            | "DBVARIANZ" | "DVAR" | "БДДИСП"
+            | "DBVARIANZEN" | "DVARP" | "БДДИСПП" => {
+                let count_like = matches!(
+                    n,
+                    "DBANZAHL" | "DCOUNT" | "БСЧЁТ" | "БСЧЕТ" | "DBANZAHL2" | "DCOUNTA" | "БСЧЁТА" | "БСЧЕТА"
+                );
+                if args.len() == 2 && count_like {
+                    let (_, rows) = self.db_select(wb, sheet, &args[0], None, &args[1])?;
+                    return Ok(Value::Number(rows as f64));
+                }
+                if args.len() != 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let (vals, rows) = self.db_select(wb, sheet, &args[0], Some(&args[1]), &args[2])?;
+                let nums: Vec<f64> = vals
+                    .iter()
+                    .filter_map(|v| if let Value::Number(x) = v { Some(*x) } else { None })
+                    .collect();
+                match n {
+                    "DBSUMME" | "DSUM" | "БДСУММ" => Ok(Value::Number(nums.iter().sum())),
+                    "DBMITTELWERT" | "DAVERAGE" | "ДСРЗНАЧ" => {
+                        if nums.is_empty() {
+                            return Err(CalcError::DivZero);
+                        }
+                        Ok(Value::Number(nums.iter().sum::<f64>() / nums.len() as f64))
+                    }
+                    "DBANZAHL" | "DCOUNT" | "БСЧЁТ" | "БСЧЕТ" => Ok(Value::Number(nums.len() as f64)),
+                    "DBANZAHL2" | "DCOUNTA" | "БСЧЁТА" | "БСЧЕТА" => {
+                        Ok(Value::Number(vals.iter().filter(|v| **v != Value::Empty).count() as f64))
+                    }
+                    "DBMAX" | "DMAX" | "ДМАКС" => Ok(Value::Number(if nums.is_empty() {
+                        0.0
+                    } else {
+                        nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                    })),
+                    "DBMIN" | "DMIN" | "ДМИН" => Ok(Value::Number(if nums.is_empty() {
+                        0.0
+                    } else {
+                        nums.iter().cloned().fold(f64::INFINITY, f64::min)
+                    })),
+                    "DBAUSZUG" | "DGET" | "БИЗВЛЕЧЬ" => {
+                        if rows == 0 {
+                            return Err(CalcError::Value);
+                        }
+                        if rows > 1 {
+                            return Err(CalcError::Num);
+                        }
+                        match vals.into_iter().next().unwrap_or(Value::Empty) {
+                            Value::Empty => Ok(Value::Number(0.0)),
+                            v => Ok(v),
+                        }
+                    }
+                    "DBPRODUKT" | "DPRODUCT" | "БДПРОИЗВЕД" => {
+                        Ok(Value::Number(if nums.is_empty() { 0.0 } else { nums.iter().product() }))
+                    }
+                    _ => {
+                        // DBSTDABW/DBSTDABWN/DBVARIANZ/DBVARIANZEN
+                        let sample = matches!(
+                            n,
+                            "DBSTDABW" | "DSTDEV" | "ДСТАНДОТКЛ" | "DBVARIANZ" | "DVAR" | "БДДИСП"
+                        );
+                        let root = matches!(
+                            n,
+                            "DBSTDABW" | "DSTDEV" | "ДСТАНДОТКЛ" | "DBSTDABWN" | "DSTDEVP" | "ДСТАНДОТКЛП"
+                        );
+                        if nums.is_empty() || (sample && nums.len() < 2) {
+                            return Err(CalcError::DivZero);
+                        }
+                        let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                        let sum_sq: f64 = nums.iter().map(|x| (x - mean).powi(2)).sum();
+                        let variance = sum_sq / if sample { (nums.len() - 1) as f64 } else { nums.len() as f64 };
+                        Ok(Value::Number(if root { variance.sqrt() } else { variance }))
+                    }
+                }
+            }
+            // --- Finanzmathematik -----------------------------------------
+            "RMZ" | "PMT" | "ПЛТ" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let nper = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let pv = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let fv = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)? } else { 0.0 };
+                let typ = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                if nper == 0.0 {
+                    return Err(CalcError::DivZero);
+                }
+                let value = fin_pmt(rate, nper, pv, fv, typ);
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "BW" | "PV" | "ПС" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let nper = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let pmt = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let fv = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)? } else { 0.0 };
+                let typ = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                let value = if rate == 0.0 {
+                    -(fv + pmt * nper)
+                } else {
+                    let f = (1.0 + rate).powf(nper);
+                    -(fv + pmt * (1.0 + rate * typ) * (f - 1.0) / rate) / f
+                };
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "ZW" | "FV" | "БС" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let nper = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let pmt = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let pv = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)? } else { 0.0 };
+                let typ = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                let value = fin_fv(rate, nper, pmt, pv, typ);
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "ZZR" | "NPER" | "КПЕР" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let pmt = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let pv = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let fv = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)? } else { 0.0 };
+                let typ = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                let value = if rate == 0.0 {
+                    if pmt == 0.0 {
+                        return Err(CalcError::DivZero);
+                    }
+                    -(pv + fv) / pmt
+                } else {
+                    if rate <= -1.0 {
+                        return Err(CalcError::Num);
+                    }
+                    let t = 1.0 + rate * typ;
+                    let num = pmt * t - fv * rate;
+                    let den = pv * rate + pmt * t;
+                    if den == 0.0 || !num.is_finite() || !den.is_finite() || num / den <= 0.0 {
+                        return Err(CalcError::Num);
+                    }
+                    (num / den).ln() / (1.0 + rate).ln()
+                };
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "ZINS" | "RATE" | "СТАВКА" => {
+                if args.len() < 3 || args.len() > 6 {
+                    return Err(CalcError::ArgCount);
+                }
+                let nper = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let pmt = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let pv = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let fv = if args.len() > 3 { to_number(&self.eval(wb, sheet, &args[3])?)? } else { 0.0 };
+                let typ = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                let guess = if args.len() > 5 { to_number(&self.eval(wb, sheet, &args[5])?)? } else { 0.1 };
+                if nper <= 0.0 || !guess.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                let f = |r: f64| -> f64 {
+                    if r.abs() < 1e-12 {
+                        pv + pmt * nper + fv
+                    } else {
+                        let g = (1.0 + r).powf(nper);
+                        pv * g + pmt * (1.0 + r * typ) * (g - 1.0) / r + fv
+                    }
+                };
+                match solve_root(&f, guess.clamp(-0.99, 1e6), -0.9999, 10.0) {
+                    Some(r) if r > -1.0 && r.is_finite() => Ok(Value::Number(r)),
+                    _ => Err(CalcError::Num),
+                }
+            }
+            "NBW" | "NPV" | "ЧПС" => {
+                if args.len() < 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                if rate == -1.0 || !rate.is_finite() {
+                    return Err(if rate == -1.0 { CalcError::DivZero } else { CalcError::Num });
+                }
+                let flows = self.collect_numbers(wb, sheet, &args[1..])?;
+                let base = 1.0 + rate;
+                let mut factor = base;
+                let mut total = 0.0;
+                for c in &flows {
+                    total += c / factor;
+                    factor *= base;
+                }
+                if !total.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(total))
+            }
+            "IKV" | "IRR" | "ВСД" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let flows = self.collect_numbers(wb, sheet, &args[0..1])?;
+                let guess = if args.len() == 2 { to_number(&self.eval(wb, sheet, &args[1])?)? } else { 0.1 };
+                if flows.len() < 2 || !guess.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                if !flows.iter().any(|x| *x > 0.0) || !flows.iter().any(|x| *x < 0.0) {
+                    return Err(CalcError::Num);
+                }
+                let f = |r: f64| -> f64 {
+                    let mut sum = 0.0;
+                    let mut base = 1.0;
+                    for c in &flows {
+                        sum += c / base;
+                        base *= 1.0 + r;
+                    }
+                    sum
+                };
+                match solve_root(&f, guess.clamp(-0.99, 1e3), -0.9999, 1000.0) {
+                    Some(r) if r > -1.0 && r.is_finite() => Ok(Value::Number(r)),
+                    _ => Err(CalcError::Num),
+                }
+            }
+            "ZINSZ" | "IPMT" | "ПРПЛТ" | "KAPZ" | "PPMT" | "ОСПЛТ" => {
+                if args.len() < 4 || args.len() > 6 {
+                    return Err(CalcError::ArgCount);
+                }
+                let interest = matches!(n, "ZINSZ" | "IPMT" | "ПРПЛТ");
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let per = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                let nper = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let pv = to_number(&self.eval(wb, sheet, &args[3])?)?;
+                let fv = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 0.0 };
+                let typ = if args.len() > 5 { to_number(&self.eval(wb, sheet, &args[5])?)? } else { 0.0 };
+                let typ = if typ != 0.0 { 1.0 } else { 0.0 };
+                if per < 1.0 || per > nper.trunc() || nper <= 0.0 {
+                    return Err(CalcError::Num);
+                }
+                let pmt = fin_pmt(rate, nper, pv, fv, typ);
+                let ip = fin_ipmt(rate, per, nper, pv, fv, typ);
+                let value = if interest { ip } else { pmt - ip };
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "KUMZINSZ" | "CUMIPMT" | "ОБЩПЛАТ" | "KUMKAPITAL" | "CUMPRINC" | "ОБЩДОХОД" => {
+                if args.len() != 6 {
+                    return Err(CalcError::ArgCount);
+                }
+                let interest = matches!(n, "KUMZINSZ" | "CUMIPMT" | "ОБЩПЛАТ");
+                let rate = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let nper = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                let pv = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let start = to_number(&self.eval(wb, sheet, &args[3])?)?.trunc();
+                let end = to_number(&self.eval(wb, sheet, &args[4])?)?.trunc();
+                let typ = to_number(&self.eval(wb, sheet, &args[5])?)?;
+                if rate <= 0.0 || nper <= 0.0 || pv <= 0.0 || start < 1.0 || end < start || end > nper {
+                    return Err(CalcError::Num);
+                }
+                if typ != 0.0 && typ != 1.0 {
+                    return Err(CalcError::Num);
+                }
+                if end - start > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let pmt = fin_pmt(rate, nper, pv, 0.0, typ);
+                let mut total = 0.0;
+                for k in (start as i64)..=(end as i64) {
+                    let ip = fin_ipmt(rate, k as f64, nper, pv, 0.0, typ);
+                    total += if interest { ip } else { pmt - ip };
+                }
+                if !total.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(total))
+            }
+            "LIA" | "SLN" | "АПЛ" => {
+                if args.len() != 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let cost = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let salvage = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let life = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                if life == 0.0 {
+                    return Err(CalcError::DivZero);
+                }
+                Ok(Value::Number((cost - salvage) / life))
+            }
+            "DIA" | "SYD" | "АСЧ" => {
+                if args.len() != 4 {
+                    return Err(CalcError::ArgCount);
+                }
+                let cost = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let salvage = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let life = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let per = to_number(&self.eval(wb, sheet, &args[3])?)?;
+                if life <= 0.0 || per < 1.0 || per > life {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number((cost - salvage) * (life - per + 1.0) * 2.0 / (life * (life + 1.0))))
+            }
+            "GDA" | "DDB" | "ДДОБ" => {
+                if args.len() < 4 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let cost = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let salvage = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let life = to_number(&self.eval(wb, sheet, &args[2])?)?;
+                let per = to_number(&self.eval(wb, sheet, &args[3])?)?.trunc();
+                let factor = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 2.0 };
+                if cost < 0.0 || salvage < 0.0 || life <= 0.0 || per < 1.0 || per > life || factor <= 0.0 {
+                    return Err(CalcError::Num);
+                }
+                let mut book = cost;
+                let mut dep = 0.0;
+                for _ in 0..(per as i64) {
+                    dep = (book * factor / life).min(book - salvage);
+                    if dep < 0.0 {
+                        dep = 0.0;
+                    }
+                    book -= dep;
+                }
+                Ok(Value::Number(dep))
+            }
+            "GDA2" | "DB" | "ФУО" => {
+                if args.len() < 4 || args.len() > 5 {
+                    return Err(CalcError::ArgCount);
+                }
+                let cost = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let salvage = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                let life = to_number(&self.eval(wb, sheet, &args[2])?)?.trunc();
+                let period = to_number(&self.eval(wb, sheet, &args[3])?)?.trunc();
+                let month = if args.len() > 4 { to_number(&self.eval(wb, sheet, &args[4])?)? } else { 12.0 };
+                if cost <= 0.0 || salvage < 0.0 || life <= 0.0 || period < 1.0 || period > life + 1.0 || !(1.0..=12.0).contains(&month) {
+                    return Err(CalcError::Num);
+                }
+                let raw = 1.0 - (salvage / cost).powf(1.0 / life);
+                let rate = (raw * 1000.0).round() / 1000.0;
+                let mut total = 0.0;
+                let mut dep = 0.0;
+                for k in 1..=(period as i64) {
+                    dep = if k == 1 {
+                        cost * rate * month / 12.0
+                    } else if k <= life as i64 {
+                        (cost - total) * rate
+                    } else {
+                        (cost - total) * rate * (12.0 - month) / 12.0
+                    };
+                    if dep < 0.0 {
+                        dep = 0.0;
+                    }
+                    total += dep;
+                }
+                Ok(Value::Number(dep))
+            }
+            "EFFEKTIV" | "EFFECT" | "ЭФФЕКТ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let nominal = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let npery = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if nominal <= 0.0 || npery < 1.0 || npery > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let value = (1.0 + nominal / npery).powf(npery) - 1.0;
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "NOMINAL" | "НОМИНАЛ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let effect = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let npery = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if effect <= 0.0 || npery < 1.0 || npery > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let value = npery * ((1.0 + effect).powf(1.0 / npery) - 1.0);
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            // --- Statistik mit mehreren Bedingungen -------------------------
+            "MAXWENNS" | "MAXIFS" | "МАКСЕСЛИ" | "MINWENNS" | "MINIFS" | "МИНЕСЛИ" => {
+                if args.len() < 3 || args.len() % 2 == 0 {
+                    return Err(CalcError::ArgCount);
+                }
+                let want_max = matches!(n, "MAXWENNS" | "MAXIFS" | "МАКСЕСЛИ");
+                let target = self.range_values(wb, sheet, &args[0])?;
+                let nlen = target.len();
+                let mut crit: Vec<(Vec<Value>, Value)> = Vec::new();
+                for pair in args[1..].chunks(2) {
+                    let vals = self.range_values(wb, sheet, &pair[0])?;
+                    if vals.len() != nlen {
+                        return Err(CalcError::Value);
+                    }
+                    let c = self.eval(wb, sheet, &pair[1])?;
+                    crit.push((vals, c));
+                }
+                let mut best: Option<f64> = None;
+                for (i, tv) in target.iter().enumerate() {
+                    if crit.iter().all(|(vals, c)| matches_criteria(&vals[i], c)) {
+                        if let Value::Number(x) = tv {
+                            best = Some(match best {
+                                None => *x,
+                                Some(b) => {
+                                    if want_max {
+                                        b.max(*x)
+                                    } else {
+                                        b.min(*x)
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+                Ok(Value::Number(best.unwrap_or(0.0)))
+            }
+            // --- Mathematik und Trigonometrie -------------------------------
+            "SIN" | "COS" | "TAN" | "ARCSIN" | "ASIN" | "ARCCOS" | "ACOS" | "ARCTAN" | "ATAN"
+            | "SINHYP" | "SINH" | "COSHYP" | "COSH" | "TANHYP" | "TANH"
+            | "ARCSINHYP" | "ASINH" | "ARCCOSHYP" | "ACOSH" | "ARCTANHYP" | "ATANH"
+            | "GRAD" | "DEGREES" | "ГРАДУСЫ" | "BOGENMASS" | "RADIANS" | "РАДИАНЫ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let y = match n {
+                    "SIN" => x.sin(),
+                    "COS" => x.cos(),
+                    "TAN" => x.tan(),
+                    "ARCSIN" | "ASIN" => x.asin(),
+                    "ARCCOS" | "ACOS" => x.acos(),
+                    "ARCTAN" | "ATAN" => x.atan(),
+                    "SINHYP" | "SINH" => x.sinh(),
+                    "COSHYP" | "COSH" => x.cosh(),
+                    "TANHYP" | "TANH" => x.tanh(),
+                    "ARCSINHYP" | "ASINH" => x.asinh(),
+                    "ARCCOSHYP" | "ACOSH" => x.acosh(),
+                    "ARCTANHYP" | "ATANH" => x.atanh(),
+                    "GRAD" | "DEGREES" | "ГРАДУСЫ" => x.to_degrees(),
+                    _ => x.to_radians(),
+                };
+                if !y.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(y))
+            }
+            "ARCTAN2" | "ATAN2" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let y = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if x == 0.0 && y == 0.0 {
+                    return Err(CalcError::DivZero);
+                }
+                let value = y.atan2(x);
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "OBERGRENZE" | "CEILING" | "ОКРВВЕРХ" | "UNTERGRENZE" | "FLOOR" | "ОКРВНИЗ" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let sig = if args.len() == 2 { to_number(&self.eval(wb, sheet, &args[1])?)? } else { 1.0 };
+                let ceiling = matches!(n, "OBERGRENZE" | "CEILING" | "ОКРВВЕРХ");
+                if sig == 0.0 {
+                    return if ceiling { Ok(Value::Number(0.0)) } else { Err(CalcError::DivZero) };
+                }
+                if x > 0.0 && sig < 0.0 {
+                    return Err(CalcError::Num);
+                }
+                let q = x / sig;
+                let y = if ceiling { q.ceil() } else { q.floor() } * sig;
+                if !y.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(y))
+            }
+            "VRUNDEN" | "MROUND" | "ОКРУГЛТ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let sig = to_number(&self.eval(wb, sheet, &args[1])?)?;
+                if sig == 0.0 {
+                    return Ok(Value::Number(0.0));
+                }
+                if (x > 0.0 && sig < 0.0) || (x < 0.0 && sig > 0.0) {
+                    return Err(CalcError::Num);
+                }
+                let value = round_away(x / sig, 0) * sig;
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(value))
+            }
+            "FAKULTÄT" | "FAKULTAET" | "FACT" | "ФАКТР" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let x = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                if !(0.0..=170.0).contains(&x) {
+                    return Err(CalcError::Num);
+                }
+                let mut result = 1.0_f64;
+                for i in 2..=(x as u64) {
+                    result *= i as f64;
+                }
+                Ok(Value::Number(result))
+            }
+            "KOMBINATIONEN" | "COMBIN" | "ЧИСЛКОМБ" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let nn = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                let kk = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                if nn < 0.0 || kk < 0.0 || kk > nn || nn > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let k = kk.min(nn - kk) as u64;
+                if k > 100_000 {
+                    return Err(CalcError::Num);
+                }
+                let mut result = 1.0_f64;
+                for i in 1..=k {
+                    result = result * (nn - k as f64 + i as f64) / i as f64;
+                    if !result.is_finite() {
+                        return Err(CalcError::Num);
+                    }
+                }
+                Ok(Value::Number(result.round()))
+            }
+            "GGT" | "GCD" | "НОД" | "KGV" | "LCM" | "НОК" => {
+                if args.is_empty() || args.len() > 255 {
+                    return Err(CalcError::ArgCount);
+                }
+                let is_gcd = matches!(n, "GGT" | "GCD" | "НОД");
+                let mut ints: Vec<u64> = Vec::new();
+                for arg in args {
+                    let x = to_number(&self.eval(wb, sheet, arg)?)?.trunc();
+                    if x < 0.0 || x > 9_007_199_254_740_992.0 {
+                        return Err(CalcError::Num);
+                    }
+                    ints.push(x as u64);
+                }
+                if is_gcd {
+                    let mut g = 0u64;
+                    for v in ints {
+                        g = gcd_u64(g, v);
+                    }
+                    Ok(Value::Number(g as f64))
+                } else {
+                    let mut l = 1u64;
+                    for v in ints {
+                        if v == 0 {
+                            return Ok(Value::Number(0.0));
+                        }
+                        let g = gcd_u64(l, v).max(1);
+                        let next = (l / g) as f64 * v as f64;
+                        if next > 9_007_199_254_740_992.0 {
+                            return Err(CalcError::Num);
+                        }
+                        l = next as u64;
+                    }
+                    Ok(Value::Number(l as f64))
+                }
+            }
+            // --- Text: Vergleich, Bereinigung, Formatierung ---------------
+            "IDENTISCH" | "EXACT" | "СОВПАД" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let a = to_text(&self.eval(wb, sheet, &args[0])?);
+                let b = to_text(&self.eval(wb, sheet, &args[1])?);
+                Ok(Value::Bool(a == b))
+            }
+            "BEREINIGEN" | "SÄUBERN" | "SAEUBERN" | "CLEAN" | "ПЕЧСИМВ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                Ok(Value::Text(clean_text(&text)))
+            }
+            "GROSS2" | "PROPER" | "ПРОПНАЧ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                Ok(Value::Text(proper_text(&text)))
+            }
+            "FEST" | "FIXED" | "ФИКСИРОВАННЫЙ" => {
+                if args.is_empty() || args.len() > 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let value = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let decimals = if args.len() > 1 { to_number(&self.eval(wb, sheet, &args[1])?)?.trunc() as i32 } else { 2 };
+                let group = if args.len() > 2 { !to_bool(&self.eval(wb, sheet, &args[2])?)? } else { true };
+                if !value.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Text(fixed_text(value, decimals, group)))
+            }
+            // --- Datum und Uhrzeit: Ergänzungen -----------------------------
+            "EDATUM" | "EDATE" | "ДАТАМЕС" | "MONATSENDE" | "EOMONTH" | "КОНМЕСЯЦА" => {
+                if args.len() != 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let start = to_number(&self.eval(wb, sheet, &args[0])?)?;
+                let months = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                let (y, m, d) = date_parts(start).ok_or(CalcError::Num)?;
+                let end_of_month = matches!(n, "MONATSENDE" | "EOMONTH" | "КОНМЕСЯЦА");
+                if !months.is_finite() || months.abs() > 1_000_000.0 {
+                    return Err(CalcError::Num);
+                }
+                let total = y * 12 + i64::from(m) - 1 + months as i64;
+                let yy = total.div_euclid(12);
+                let mm = (total.rem_euclid(12) + 1) as u32;
+                if !(1900..=9999).contains(&yy) {
+                    return Err(CalcError::Num);
+                }
+                let last = days_in_month(yy, mm);
+                let day = if end_of_month { last } else { d.min(last) };
+                let serial = serial_from_days(days_from_civil(yy, mm, day));
+                if serial < 0 {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(serial as f64))
+            }
+            "ZEIT" | "TIME" | "ВРЕМЯ" => {
+                if args.len() != 3 {
+                    return Err(CalcError::ArgCount);
+                }
+                let h = to_number(&self.eval(wb, sheet, &args[0])?)?.trunc();
+                let m = to_number(&self.eval(wb, sheet, &args[1])?)?.trunc();
+                let s = to_number(&self.eval(wb, sheet, &args[2])?)?.trunc();
+                if !h.is_finite() || !m.is_finite() || !s.is_finite() {
+                    return Err(CalcError::Num);
+                }
+                let total = h * 3600.0 + m * 60.0 + s;
+                if total < 0.0 {
+                    return Err(CalcError::Num);
+                }
+                Ok(Value::Number(total.rem_euclid(86400.0) / 86400.0))
+            }
+            "ZEITWERT" | "TIMEVALUE" | "ВРЕМЗНАЧ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                if !text.contains(':') {
+                    return Err(CalcError::Value);
+                }
+                match parse_datetime_literal(&text) {
+                    Some((serial, _)) => Ok(Value::Number(serial - serial.floor())),
+                    None => Err(CalcError::Value),
+                }
+            }
+            "DATWERT" | "DATEVALUE" | "ДАТАЗНАЧ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let text = to_text(&self.eval(wb, sheet, &args[0])?);
+                if let Some((serial, fmt)) = parse_datetime_literal(&text) {
+                    if matches!(fmt, NumberFormat::Date | NumberFormat::DateTime) {
+                        return Ok(Value::Number(serial.floor()));
+                    }
+                }
+                match parse_slash_date(text.trim()) {
+                    Some(serial) => Ok(Value::Number(serial.floor())),
+                    None => Err(CalcError::Value),
+                }
+            }
+            // --- Informationen und Verweise -------------------------------
+            "BLATT" | "SHEET" | "ЛИСТ" => {
+                if args.len() > 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                if args.is_empty() {
+                    return Ok(Value::Number(sheet as f64 + 1.0));
+                }
+                if let Some((si, ..)) = self.resolve_range(wb, sheet, &args[0])? {
+                    return Ok(Value::Number(si as f64 + 1.0));
+                }
+                if let Value::Text(name) = self.eval(wb, sheet, &args[0])? {
+                    if let Ok(si) = sheet_index(wb, &name) {
+                        return Ok(Value::Number(si as f64 + 1.0));
+                    }
+                }
+                Err(CalcError::Ref)
+            }
+            "BLÄTTER" | "BLAETTER" | "SHEETS" | "ЛИСТЫ" => {
+                if args.len() > 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                if args.is_empty() {
+                    return Ok(Value::Number(wb.sheets.len() as f64));
+                }
+                if self.resolve_range(wb, sheet, &args[0])?.is_some() {
+                    return Ok(Value::Number(1.0));
+                }
+                Err(CalcError::Ref)
+            }
+            "ISTBEZUG" | "ISREF" | "ЕССЫЛКА" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let is_ref = if range_parts(&args[0], sheet, wb).is_some() {
+                    true
+                } else if matches!(&args[0], Expr::Call(..)) {
+                    self.resolve_range(wb, sheet, &args[0]).map(|o| o.is_some()).unwrap_or(false)
+                } else {
+                    false
+                };
+                Ok(Value::Bool(is_ref))
+            }
+            "ISTFORMEL" | "ISFORMULA" | "ЕФОРМУЛА" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let (si, r, c, _, _) = self.resolve_range(wb, sheet, &args[0])?.ok_or(CalcError::Value)?;
+                let is_formula = wb
+                    .sheets
+                    .get(si)
+                    .and_then(|s| s.cells.get(&(r, c)))
+                    .map(|cell| cell.input.trim_start().starts_with('='))
+                    .unwrap_or(false);
+                Ok(Value::Bool(is_formula))
+            }
+            "FORMELTEXT" | "FORMULATEXT" | "Ф.ТЕКСТ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let (si, r, c, _, _) = self.resolve_range(wb, sheet, &args[0])?.ok_or(CalcError::Value)?;
+                let input = wb
+                    .sheets
+                    .get(si)
+                    .and_then(|s| s.cells.get(&(r, c)))
+                    .map(|cell| cell.input.trim().to_string())
+                    .unwrap_or_default();
+                if input.starts_with('=') {
+                    Ok(Value::Text(input))
+                } else {
+                    Err(CalcError::Na)
+                }
+            }
+            "ZELLE" | "CELL" | "ЯЧЕЙКА" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CalcError::ArgCount);
+                }
+                let info = to_text(&self.eval(wb, sheet, &args[0])?).trim().to_lowercase();
+                let (si, r, c) = if args.len() == 2 {
+                    let (si, r1, c1, _, _) = self.resolve_range(wb, sheet, &args[1])?.ok_or(CalcError::Value)?;
+                    (si, r1, c1)
+                } else {
+                    match self.stack.last() {
+                        Some((si, r, c)) => (*si, *r, *c),
+                        None => return Err(CalcError::Ref),
+                    }
+                };
+                match info.as_str() {
+                    "address" | "adresse" | "адрес" => Ok(Value::Text(format!("${}${}", column_name(c), r))),
+                    "col" | "spalte" | "столбец" => Ok(Value::Number(c as f64)),
+                    "row" | "zeile" | "строка" => Ok(Value::Number(r as f64)),
+                    "contents" | "inhalt" | "содержимое" => self.cell_value(wb, si, r, c),
+                    "type" | "typ" | "тип" => {
+                        let code = match self.cell_value(wb, si, r, c) {
+                            Ok(Value::Empty) => "b",
+                            Ok(Value::Text(_)) => "l",
+                            _ => "v",
+                        };
+                        Ok(Value::Text(code.to_string()))
+                    }
+                    "format" | "формат" => {
+                        let fmt = wb
+                            .sheets
+                            .get(si)
+                            .and_then(|s| s.cells.get(&(r, c)))
+                            .map(|cell| cell.format.number)
+                            .unwrap_or_default();
+                        let code = match fmt {
+                            NumberFormat::General => "G",
+                            NumberFormat::Integer => "F0",
+                            NumberFormat::Decimal2 => "F2",
+                            NumberFormat::Percent => "P0",
+                            NumberFormat::Currency => "C2",
+                            NumberFormat::Date | NumberFormat::DateTime => "D4",
+                            NumberFormat::Time => "D9",
+                        };
+                        Ok(Value::Text(code.to_string()))
+                    }
+                    _ => Err(CalcError::Value),
+                }
+            }
+            "INFO" | "ИНФОРМ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let kind = to_text(&self.eval(wb, sheet, &args[0])?).trim().to_lowercase();
+                let text = match kind.as_str() {
+                    "numfile" => return Ok(Value::Number(wb.sheets.len() as f64)),
+                    "release" => "16.0",
+                    "system" => "pcdos",
+                    "origin" => "$A$1",
+                    "directory" => "",
+                    "recalc" => match crate::i18n::current() {
+                        crate::i18n::Lang::De => "Automatisch",
+                        crate::i18n::Lang::En => "Automatic",
+                        crate::i18n::Lang::Ru => "Автоматически",
+                    },
+                    _ => return Err(CalcError::Value),
+                };
+                Ok(Value::Text(text.to_string()))
+            }
+            "NV" | "NA" | "НД" => {
+                if !args.is_empty() {
+                    return Err(CalcError::ArgCount);
+                }
+                Err(CalcError::Na)
+            }
+            "T" | "Т" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                match self.eval(wb, sheet, &args[0])? {
+                    Value::Text(t) => Ok(Value::Text(t)),
+                    _ => Ok(Value::Text(String::new())),
+                }
+            }
+            "N" | "Ч" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                let v = self.eval(wb, sheet, &args[0])?;
+                Ok(Value::Number(match v {
+                    Value::Number(x) => x,
+                    Value::Bool(b) => {
+                        if b {
+                            1.0
+                        } else {
+                            0.0
+                        }
+                    }
+                    Value::Text(_) | Value::Empty => 0.0,
+                }))
+            }
+            "ISTFEHL" | "ISERR" | "ЕОШ" => {
+                if args.len() != 1 {
+                    return Err(CalcError::ArgCount);
+                }
+                Ok(Value::Bool(match self.eval(wb, sheet, &args[0]) {
+                    Err(CalcError::Na) => false,
+                    Err(_) => true,
+                    Ok(_) => false,
+                }))
+            }
             _ => Err(CalcError::Name(name)),
         }
     }
+}
+
+/// Parse the text argument of `INDIREKT`: a cell reference or a range, also
+/// with a sheet name (`Tabelle2!A1`, `'Mein Blatt'!A1:B2`). Other formulas are
+/// rejected so INDIREKT cannot run hidden calculations.
+fn parse_indirect_text(raw: &str) -> Result<Expr, CalcError> {
+    let text = raw.trim().trim_start_matches('=');
+    if text.is_empty() || text.len() > 512 {
+        return Err(CalcError::Ref);
+    }
+    let expr = parse_formula(text).map_err(|_| CalcError::Ref)?;
+    match &expr {
+        Expr::Ref(..) | Expr::Range(..) | Expr::SheetRef(..) | Expr::SheetRange(..) => Ok(expr),
+        _ => Err(CalcError::Ref),
+    }
+}
+
+fn same_value_kind(a: &Value, b: &Value) -> bool {
+    matches!(
+        (a, b),
+        (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_))
+    )
+}
+
+/// Equality for lookup functions: text ignores case, numbers use a small
+/// tolerance, and `wildcard` lets `*` and `?` match text.
+fn lookup_equals(key: &Value, lookup: &Value, wildcard: bool) -> bool {
+    match (key, lookup) {
+        (Value::Text(k), Value::Text(l)) => {
+            let kl = k.to_lowercase();
+            let ll = l.to_lowercase();
+            if wildcard && (ll.contains('*') || ll.contains('?')) {
+                wildcard_match(&ll, &kl)
+            } else {
+                kl == ll
+            }
+        }
+        (Value::Number(k), Value::Number(l)) => (k - l).abs() < 1e-12,
+        (Value::Bool(k), Value::Bool(l)) => k == l,
+        _ => false,
+    }
+}
+
+/// True when `pattern` matches a prefix of `text` (`*` = any run, `?` = one
+/// char). Used by SUCHEN/SEARCH, where a match may end before the text ends.
+fn wildcard_matches_prefix(pattern: &[char], text: &[char]) -> bool {
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut mark = 0usize;
+    loop {
+        if pi == pattern.len() {
+            return true;
+        }
+        if pattern[pi] == '*' {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if ti < text.len() && (pattern[pi] == '?' || pattern[pi] == text[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if let Some(s) = star {
+            if mark >= text.len() {
+                return false;
+            }
+            mark += 1;
+            ti = mark;
+            pi = s + 1;
+        } else {
+            return false;
+        }
+    }
+}
+
+/// Excel serial day (1900 system) to days since 1970-01-01.
+fn serial_to_epoch_day(serial: i64) -> i64 {
+    if serial < 60 { serial - 25_568 } else { serial - 25_569 }
+}
+
+fn epoch_day_to_serial(day: i64) -> i64 {
+    if day < -25_569 { day + 25_568 } else { day + 25_569 }
+}
+
+fn to_roman(mut n: u32) -> String {
+    const TABLE: &[(u32, &str)] = &[
+        (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+        (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+    ];
+    let mut out = String::new();
+    for (value, text) in TABLE {
+        while n >= *value {
+            out.push_str(text);
+            n -= *value;
+        }
+    }
+    out
+}
+
+fn from_roman(text: &str) -> Option<i32> {
+    let mut total = 0i32;
+    let mut prev = 0i32;
+    for ch in text.chars().rev() {
+        let value = match ch {
+            'I' => 1, 'V' => 5, 'X' => 10, 'L' => 50, 'C' => 100, 'D' => 500, 'M' => 1000,
+            _ => return None,
+        };
+        if value < prev {
+            total -= value;
+        } else {
+            total += value;
+            prev = value;
+        }
+    }
+    if total < 0 { None } else { Some(total) }
 }
 
 fn binary_op(op: BinOp, a: &Value, b: &Value) -> Result<Value, CalcError> {
@@ -3775,6 +6090,212 @@ fn matches_criteria(value: &Value, criteria: &Value) -> bool {
             }
         }
     }
+}
+
+/// Round half away from zero to the given number of decimal digits.
+fn round_away(value: f64, decimals: i32) -> f64 {
+    let factor = 10f64.powi(decimals.clamp(-15, 15));
+    let scaled = value * factor;
+    let rounded = if scaled >= 0.0 { (scaled + 0.5).floor() } else { (scaled - 0.5).ceil() };
+    rounded / factor
+}
+
+/// FEST/FIXED: number as text with fixed decimals and optional thousands
+/// separators in the conventions of the current UI language.
+fn fixed_text(value: f64, decimals: i32, group: bool) -> String {
+    let decimals = decimals.clamp(-15, 15);
+    let rounded = round_away(value, decimals);
+    let places = decimals.max(0) as usize;
+    let (neg, int_part, frac_part) = split_fixed(rounded, places);
+    let int = if group { group_thousands(&int_part) } else { int_part };
+    let body = if places == 0 { int } else { format!("{int}{}{frac_part}", decimal_sep()) };
+    format!("{}{}", if neg { "-" } else { "" }, body)
+}
+
+/// BEREINIGEN/CLEAN: remove control characters (codes 0-31).
+fn clean_text(text: &str) -> String {
+    text.chars().filter(|c| (*c as u32) >= 32).collect()
+}
+
+/// GROSS2/PROPER: uppercase the first letter of every word, lowercase the rest.
+fn proper_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut start = true;
+    for ch in text.chars() {
+        if ch.is_alphabetic() {
+            if start {
+                let mut upper = ch.to_uppercase();
+                if let Some(first) = upper.next() {
+                    out.push(first);
+                    for rest in upper {
+                        for lower in rest.to_lowercase() {
+                            out.push(lower);
+                        }
+                    }
+                }
+            } else {
+                for lower in ch.to_lowercase() {
+                    out.push(lower);
+                }
+            }
+            start = false;
+        } else {
+            out.push(ch);
+            start = !ch.is_numeric();
+        }
+    }
+    out
+}
+
+fn days_in_month(y: i64, m: u32) -> u32 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 30,
+    }
+}
+
+/// Größter gemeinsamer Teiler zweier ganzer Zahlen (nicht negativ).
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+/// Wurzel einer stetigen Funktion: Newton ab `guess`, dann grobe Suche mit
+/// Vorzeichenwechsel und Bisektion als Rückfall.
+fn solve_root<F: Fn(f64) -> f64>(f: &F, guess: f64, lo: f64, hi: f64) -> Option<f64> {
+    let mut x = guess.clamp(lo + 1e-9, hi - 1e-9);
+    for _ in 0..80 {
+        let fx = f(x);
+        if !fx.is_finite() {
+            break;
+        }
+        if fx.abs() < 1e-10 {
+            if x > lo && x < hi {
+                return Some(x);
+            }
+            break;
+        }
+        let h = (x.abs() * 1e-6).max(1e-7);
+        let d = (f(x + h) - f(x - h)) / (2.0 * h);
+        if !d.is_finite() || d.abs() < 1e-14 {
+            break;
+        }
+        let nx = x - fx / d;
+        if !nx.is_finite() {
+            break;
+        }
+        let nx = nx.clamp(lo, hi);
+        if (nx - x).abs() < 1e-12 {
+            x = nx;
+            if f(x).is_finite() && f(x).abs() < 1e-6 && x > lo && x < hi {
+                return Some(x);
+            }
+            break;
+        }
+        x = nx;
+    }
+    let steps = 800i32;
+    let mut prev_x = lo;
+    let mut prev_f = f(lo);
+    for i in 1..=steps {
+        let cx = lo + (hi - lo) * f64::from(i) / f64::from(steps);
+        let cf = f(cx);
+        if prev_f.is_finite() && cf.is_finite() && (prev_f == 0.0 || (prev_f < 0.0) != (cf < 0.0)) {
+            let (mut a, mut b) = (prev_x, cx);
+            let mut fa = prev_f;
+            for _ in 0..200 {
+                let m = 0.5 * (a + b);
+                let fm = f(m);
+                if !fm.is_finite() {
+                    break;
+                }
+                if fm.abs() < 1e-10 || (b - a).abs() < 1e-13 {
+                    return Some(m);
+                }
+                if (fa < 0.0) != (fm < 0.0) {
+                    b = m;
+                } else {
+                    a = m;
+                    fa = fm;
+                }
+            }
+            return Some(0.5 * (a + b));
+        }
+        prev_x = cx;
+        prev_f = cf;
+    }
+    None
+}
+
+/// Annuitätenzahlung (RMZ/PMT).
+fn fin_pmt(rate: f64, nper: f64, pv: f64, fv: f64, typ: f64) -> f64 {
+    if rate == 0.0 {
+        -(pv + fv) / nper
+    } else {
+        let f = (1.0 + rate).powf(nper);
+        -(pv * f + fv) * rate / ((1.0 + rate * typ) * (f - 1.0))
+    }
+}
+
+/// Endwert einer Annuität (ZW/FV).
+fn fin_fv(rate: f64, nper: f64, pmt: f64, pv: f64, typ: f64) -> f64 {
+    if rate == 0.0 {
+        -(pv + pmt * nper)
+    } else {
+        let f = (1.0 + rate).powf(nper);
+        -(pv * f + pmt * (1.0 + rate * typ) * (f - 1.0) / rate)
+    }
+}
+
+/// Zinsanteil der Zahlung in Periode `per` (ZINSZ/IPMT).
+fn fin_ipmt(rate: f64, per: f64, nper: f64, pv: f64, fv: f64, typ: f64) -> f64 {
+    let pmt = fin_pmt(rate, nper, pv, fv, typ);
+    if typ == 1.0 {
+        if per <= 1.0 {
+            0.0
+        } else {
+            fin_fv(rate, per - 1.0, pmt, pv, 1.0) * rate / (1.0 + rate)
+        }
+    } else {
+        fin_fv(rate, per - 1.0, pmt, pv, 0.0) * rate
+    }
+}
+
+/// Datum im Format M/D/YYYY (englische Schreibweise) für DATWERT/DATEVALUE.
+fn parse_slash_date(s: &str) -> Option<f64> {
+    let parts: Vec<&str> = s.split('/').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let a: u32 = parts[0].trim().parse().ok()?;
+    let b: u32 = parts[1].trim().parse().ok()?;
+    let y: i64 = parts[2].trim().parse().ok()?;
+    if !(1900..=9999).contains(&y) {
+        return None;
+    }
+    let (m, d) = if a <= 12 && (1..=31).contains(&b) {
+        (a, b)
+    } else if b <= 12 && (1..=31).contains(&a) {
+        (b, a)
+    } else {
+        return None;
+    };
+    if d > days_in_month(y, m) {
+        return None;
+    }
+    Some(serial_from_days(days_from_civil(y, m, d)) as f64)
 }
 
 fn wildcard_match(pattern: &str, text: &str) -> bool {
@@ -3986,6 +6507,71 @@ mod tests {
         assert_eq!(sh.col_widths.get(&1), Some(&600.0));
         assert!(sh.col_widths.get(&300).is_none());
         assert_eq!(sh.print_area, Some([1, 1, MAX_ROWS, MAX_COLS]));
+    }
+
+    #[test]
+    fn sanitize_untrusted_caps_collab_snapshots() {
+        let sheets: Vec<String> = (0..(MAX_SHEETS + 5)).map(|i| format!(r#"{{"name":"S{i}"}}"#)).collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":9999,"sheets":[{}]}}"#,
+            sheets.join(",")
+        );
+        let mut wb: Workbook = serde_json::from_str(&json).unwrap();
+        wb.sanitize_untrusted();
+        assert_eq!(wb.sheets.len(), MAX_SHEETS);
+        assert!(wb.active < wb.sheets.len());
+    }
+
+    #[test]
+    fn json_limits_sheets_cells_and_conditional_formula_budget() {
+        // Thousands of sheets are truncated and the active index stays valid.
+        let sheets: Vec<String> = (0..(MAX_SHEETS + 20)).map(|i| format!(r#"{{"name":"S{i}"}}"#)).collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":9999,"sheets":[{}]}}"#,
+            sheets.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets.len(), MAX_SHEETS);
+        assert!(wb.active < wb.sheets.len());
+
+        // More than MAX_CELLS_PER_SHEET cells: the first cells are kept.
+        let cells: Vec<String> = (0..(MAX_CELLS_PER_SHEET + 500))
+            .map(|i| format!(r#"[[{},{}],{{"input":"1"}}]"#, i / 2 + 1, i % 2 + 1))
+            .collect();
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","cells":[{}]}}]}}"#,
+            cells.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        assert_eq!(wb.sheets[0].cells.len(), MAX_CELLS_PER_SHEET);
+        assert!(wb.sheets[0].cells.contains_key(&(1, 1)));
+
+        // Expression rules: at most 16 rules and 2 KB of formulas per sheet.
+        let f = format!("SUM({})", vec!["1"; 400].join(";"));
+        let rule = format!(r##"{{"range":[1,1,50000,256],"op":"expression","formulas":["{f}"],"fill":"#ffee00"}}"##);
+        let rules = vec![rule; 64].join(",");
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","conditionals":[{rules}]}}]}}"#
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let sh = &wb.sheets[0];
+        let expr: Vec<&Conditional> = sh.conditionals.iter().filter(|c| c.is_expression()).collect();
+        assert!(expr.len() <= MAX_EXPRESSION_CONDITIONALS_PER_SHEET);
+        let bytes: usize = expr.iter().filter_map(|c| c.formulas.first()).map(|f| f.trim().len()).sum();
+        assert!(bytes <= MAX_CONDITIONAL_FORMULA_TOTAL_BYTES);
+
+        // A valid expression formula evaluated for many cells is cached per shifted formula.
+        let big = format!("SUM({})", vec!["1"; 400].join(";"));
+        let rule = format!(r##"{{"range":[1,1,50000,256],"op":"expression","formulas":["{big}"],"fill":"#ffee00"}}"##);
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","conditionals":[{rule}]}}]}}"#
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let formula = wb.sheets[0].conditionals[0].formulas[0].clone();
+        let mut e = Engine::new();
+        for r in 1..=200 {
+            assert!(e.eval_condition(&wb, 0, r, 1, [1, 1, 50000, 256], &formula));
+        }
     }
 
     #[test]
@@ -4583,21 +7169,18 @@ mod tests_j {
         let mut wb = Workbook::default();
         let mut e = Engine::new();
         let unknown: &[(&str, &str)] = &[
-            ("A1", "=XVERWEIS(1;A2:A3;B2:B3)"),
-            ("A2", "=WENNS(1>2;1;WAHR;2)"),
-            ("A3", "=SUMMEWENNS(B1:B3;A1:A3;\"x\")"),
-            ("A4", "=SUMMENPRODUKT(A1:A2;B1:B2)"),
-            ("A5", "=KGRÖSST(A1:A3;1)"),
-            ("A6", "=RANG(1;A1:A3)"),
-            ("A7", "=JAHR(HEUTE())"),
-            ("A8", "=TAGE(HEUTE();HEUTE())"),
-            ("A9", "=SUCHEN(\"a\";\"abc\")"),
-            ("A10", "=WECHSELN(\"aa\";\"a\";\"b\")"),
-            ("A11", "=ZEILE()"),
-            ("A12", "=SPALTE()"),
-            ("A13", "=QUOTIENT(7;2)"),
-            ("A14", "=INDIREKT(\"A1\")"),
-            ("A15", "=BEREICH.VERSCHIEBEN(A1;1;1)"),
+            ("A1", "=FILTER(A1:A3;A1:A3>1)"),
+            ("A2", "=SORTIEREN(A1:A3)"),
+            ("A3", "=EINDEUTIG(A1:A3)"),
+            ("A4", "=SEQUENZ(3)"),
+            ("A5", "=MTRANS(A1:B2)"),
+            ("A6", "=ZUFALLSMATRIX(2;2)"),
+            ("A7", "=NORMVERT(1;0;1;WAHR)"),
+            ("A8", "=BINOMVERT(2;5;0,5;FALSCH)"),
+            ("A9", "=CHIQU.TEST(A1:B2;A3:B4)"),
+            ("A10", "=UMWANDELN(1;\"m\";\"km\")"),
+            ("A11", "=BININDEZ(1010)"),
+            ("A12", "=KURS(DATUM(2026;1;1);DATUM(2030;1;1);0,05;0,04;100;100;0)"),
         ];
         let mut seen: Vec<String> = Vec::new();
         for (i, (cell, f)) in unknown.iter().enumerate() {
@@ -4621,6 +7204,9 @@ mod tests_j {
             ("=VORZEICHEN(-3)", "-1"),
             ("=LOG(100)", "2"),
             ("=SVERWEIS(1;A1:B2;2;FALSCH)", ""),
+            ("=FAKULTÄT(5)", "120"),
+            ("=BLATT()", "1"),
+            ("=DBSUMME(A1:C3;3;A5:B6)", "0"),
         ];
         let mut wb2 = Workbook::default();
         let mut e2 = Engine::new();
@@ -4792,6 +7378,24 @@ fn pivot_auto_too_large(spec: &PivotSpec) -> bool {
     rows > PIVOT_AUTO_MAX_ROWS || rows as u64 * cols > PIVOT_AUTO_MAX_CELLS
 }
 
+/// Hard limits for a pivot evaluation (manual refresh included): the source range
+/// is scanned cell by cell and the result sheet holds at most one label per row.
+pub const PIVOT_MAX_ROWS: u32 = 20_000;
+pub const PIVOT_MAX_RANGE_CELLS: u64 = 200_000;
+pub const PIVOT_MAX_ROW_LABELS: usize = 5_000;
+pub const PIVOT_MAX_COL_LABELS: usize = 256;
+pub const PIVOT_MAX_OUTPUT_CELLS: usize = 50_000;
+
+/// True when the source range is too large to evaluate, even on a manual refresh.
+pub fn pivot_too_large(spec: &PivotSpec) -> bool {
+    let rows = spec.r1.max(spec.r0).saturating_sub(spec.r1.min(spec.r0));
+    let cols = spec.c1.max(spec.c0).saturating_sub(spec.c1.min(spec.c0)) as u64 + 1;
+    rows > PIVOT_MAX_ROWS || rows as u64 * cols > PIVOT_MAX_RANGE_CELLS
+}
+
+const PIVOT_TOO_LARGE_RANGE: &str = "Der Bereich ist zu groß für eine Pivot-Tabelle (höchstens 20.000 Zeilen und 200.000 Zellen).";
+const PIVOT_TOO_LARGE_RESULT: &str = "Die Pivot-Tabelle ist zu groß (höchstens 5.000 Zeilen, 256 Spalten und 50.000 Ergebniszellen).";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PivotResult {
     pub row_field: String,
@@ -4883,6 +7487,9 @@ pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spe
     if r1 <= r0 || c1 < c0 {
         return Err("Der Bereich braucht eine Kopfzeile und mindestens eine Datenzeile.".into());
     }
+    if pivot_too_large(spec) {
+        return Err(PIVOT_TOO_LARGE_RANGE.into());
+    }
     let headers = pivot_headers(engine, wb, sheet, r0, c0, r1, c1);
     let find_col = |name: &str| -> Option<u32> {
         let n = name.trim();
@@ -4898,11 +7505,15 @@ pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spe
 
     let mut rows: Vec<String> = Vec::new();
     let mut cols: Vec<String> = Vec::new();
+    // Label lookup maps keep the scan linear (no O(n^2) search for each record).
+    let mut row_index: HashMap<String, usize> = HashMap::new();
+    let mut col_index: HashMap<String, usize> = HashMap::new();
     let mut grid: Vec<Vec<PivotAcc>> = Vec::new();
     let mut row_acc: Vec<PivotAcc> = Vec::new();
     let mut col_acc: Vec<PivotAcc> = Vec::new();
     let mut grand = PivotAcc::default();
     let mut record_count = 0usize;
+    let has_col = col_col.is_some();
 
     for r in (r0 + 1)..=r1 {
         let val_text = engine.display(wb, sheet, r, val_col).trim().to_string();
@@ -4922,40 +7533,50 @@ pub fn pivot_compute(engine: &mut Engine, wb: &Workbook, source_sheet: &str, spe
             }
             None => String::new(),
         };
-        let ri = match rows.iter().position(|x| *x == rl) {
-            Some(i) => i,
+        let ri = match row_index.get(&rl) {
+            Some(&i) => i,
             None => {
+                if rows.len() >= PIVOT_MAX_ROW_LABELS {
+                    return Err(PIVOT_TOO_LARGE_RESULT.into());
+                }
+                let i = rows.len();
+                row_index.insert(rl.clone(), i);
                 rows.push(rl);
                 grid.push(Vec::new());
                 row_acc.push(PivotAcc::default());
-                rows.len() - 1
+                i
             }
         };
-        let ci = if col_col.is_some() {
-            match cols.iter().position(|x| *x == cl) {
-                Some(i) => i,
+        let ci = if has_col {
+            match col_index.get(&cl) {
+                Some(&i) => i,
                 None => {
+                    if cols.len() >= PIVOT_MAX_COL_LABELS {
+                        return Err(PIVOT_TOO_LARGE_RESULT.into());
+                    }
+                    let i = cols.len();
+                    col_index.insert(cl.clone(), i);
                     cols.push(cl);
+                    // Alle bisherigen Zeilen um die neue Spalte erweitern.
                     for row in grid.iter_mut() {
                         row.resize(cols.len(), PivotAcc::default());
                     }
                     col_acc.push(PivotAcc::default());
-                    // Alle bisherigen Zeilen um die neue Spalte erweitern.
-                    for (i, row) in grid.iter_mut().enumerate() {
-                        if row.len() < cols.len() {
-                            row.resize(cols.len(), PivotAcc::default());
-                        }
-                        let _ = i;
-                    }
-                    cols.len() - 1
+                    i
                 }
             }
         } else { 0 };
-        if col_col.is_none() && cols.is_empty() {
+        if !has_col && cols.is_empty() {
             let agg_label = crate::i18n::t(pivot_agg_label(agg));
             cols.push(crate::i18n::format_template(crate::i18n::current(), "{} von {}", &[agg_label.as_str(), spec.val_field.as_str()]));
             grid.resize(grid.len().max(ri + 1), vec![PivotAcc::default(); 1]);
             col_acc.push(PivotAcc::default());
+        }
+        // Keep the written sheet (labels, headers and totals included) within the
+        // cell budget so a reload never truncates the pivot result.
+        let out_cols = if has_col { cols.len() + 2 } else { cols.len() + 1 };
+        if (rows.len() + 3).saturating_mul(out_cols) > PIVOT_MAX_OUTPUT_CELLS {
+            return Err(PIVOT_TOO_LARGE_RESULT.into());
         }
         grid[ri].resize(cols.len(), PivotAcc::default());
         grid[ri][ci].add(num);
@@ -5485,4 +8106,884 @@ mod tests_p7 {
         assert_eq!(wb.sheets[1].input(10, 10), "");
     }
 
+    #[test]
+    fn pivot_compute_refuses_huge_ranges_and_too_many_labels() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].name = "Daten".into();
+        put(&mut wb, 0, "A1", "Monat");
+        put(&mut wb, 0, "B1", "Umsatz");
+        put(&mut wb, 0, "A2", "Jan");
+        put(&mut wb, 0, "B2", "10");
+        let mut e = Engine::new();
+        // Full-sheet source range: refused before any cell is scanned.
+        let huge = PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: MAX_ROWS, c1: MAX_COLS,
+            row_field: "Monat".into(), col_field: String::new(), val_field: "Umsatz".into(), agg: "sum".into(),
+        };
+        assert!(pivot_too_large(&huge));
+        let err = pivot_compute(&mut e, &wb, "Daten", &huge).unwrap_err();
+        assert!(err.contains("zu groß"), "{err}");
+        // A range within the scan budget but with too many distinct row labels is refused.
+        for r in 3..=(PIVOT_MAX_ROW_LABELS as u32 + 5) {
+            put(&mut wb, 0, &format!("A{r}"), &format!("R{r}"));
+            put(&mut wb, 0, &format!("B{r}"), "1");
+        }
+        let labels = PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: PIVOT_MAX_ROW_LABELS as u32 + 5, c1: 2,
+            row_field: "Monat".into(), col_field: String::new(), val_field: "Umsatz".into(), agg: "sum".into(),
+        };
+        assert!(!pivot_too_large(&labels));
+        let err = pivot_compute(&mut e, &wb, "Daten", &labels).unwrap_err();
+        assert!(err.contains("Pivot-Tabelle ist zu groß"), "{err}");
+        // A range that is too wide for the scan budget is refused before the loop.
+        let wide = PivotSpec {
+            source_sheet: "Daten".into(), r0: 1, c0: 1, r1: 5_000, c1: 100,
+            row_field: "Monat".into(), col_field: String::new(), val_field: "Umsatz".into(), agg: "sum".into(),
+        };
+        assert!(pivot_too_large(&wide));
+        assert!(pivot_compute(&mut e, &wb, "Daten", &wide).is_err());
+    }
+
+    #[test]
+    fn json_limits_validation_rules_formula_size_and_list_scan() {
+        let big = format!("\"{}\"", "x".repeat(MAX_VALIDATION_FORMULA_BYTES + 10));
+        let long_prompt = "p".repeat(MAX_VALIDATION_TEXT_BYTES + 50);
+        let mut rules: Vec<String> = Vec::new();
+        rules.push(format!(
+            r#"{{"range":[10,10,1,1],"kind":"list","operator":"weird","error_style":"x","formula1":"A,B","prompt":"{long_prompt}"}}"#
+        ));
+        rules.push(format!(r#"{{"range":[1,1,50000,256],"kind":"custom","formula1":{big}}}"#));
+        rules.push(r#"{"range":[0,0,1,1],"kind":"list","formula1":"A,B"}"#.to_string());
+        rules.push(r#"{"range":[1,1,2,2],"kind":"bogus","formula1":"A,B"}"#.to_string());
+        for _ in 0..(MAX_VALIDATIONS_PER_SHEET + 50) {
+            rules.push(r#"{"range":[1,1,2,2],"kind":"whole","operator":"greaterThan","formula1":"0"}"#.to_string());
+        }
+        let json = format!(
+            r#"{{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{{"name":"S","validations":[{}]}}]}}"#,
+            rules.join(",")
+        );
+        let wb = Workbook::from_json(&json).unwrap();
+        let sh = &wb.sheets[0];
+        assert_eq!(sh.validations.len(), MAX_VALIDATIONS_PER_SHEET);
+        let v = &sh.validations[0];
+        assert_eq!(v.range, [1, 1, 10, 10]);
+        assert_eq!(v.operator, "between");
+        assert_eq!(v.error_style, "stop");
+        assert_eq!(v.prompt.len(), MAX_VALIDATION_TEXT_BYTES);
+        assert!(sh.validations.iter().all(|v| v.formula1.len() <= MAX_VALIDATION_FORMULA_BYTES && v.kind != "bogus"));
+
+        // A list rule over the whole sheet stops scanning early instead of
+        // walking 12.8 million cells when the dropdown opens.
+        let json = r##"{"format":"strudel-calc","version":1,"name":"X","active":0,"sheets":[{"name":"S","cells":[[[1,1],{"input":"a"}],[[2,1],{"input":"b"}]],"validations":[{"range":[1,1,1,1],"kind":"list","formula1":"A1:IV50000"}]}]}"##;
+        let wb = Workbook::from_json(json).unwrap();
+        let mut e = Engine::new();
+        let values = dv_list_values(&wb, &mut e, 0, &wb.sheets[0].validations[0]);
+        assert_eq!(values, vec!["a".to_string(), "b".to_string()]);
+    }
+
+}
+
+#[cfg(test)]
+mod tests_functions {
+    use super::*;
+
+    fn book(rows: &[(&str, &str)]) -> (Workbook, Engine) {
+        let mut wb = Workbook::default();
+        for (addr, input) in rows {
+            let (r, c) = parse_address(addr).unwrap();
+            wb.set_input(0, r, c, input);
+        }
+        (wb, Engine::new())
+    }
+
+    fn ev(wb: &Workbook, e: &mut Engine, formula: &str) -> Value {
+        match e.eval_formula(wb, 0, formula) {
+            Ok(v) => v,
+            Err(err) => panic!("{formula}: unerwarteter Fehler {err:?}"),
+        }
+    }
+
+    fn bad(wb: &Workbook, e: &mut Engine, formula: &str) -> CalcError {
+        match e.eval_formula(wb, 0, formula) {
+            Ok(v) => panic!("{formula}: Fehler erwartet, erhalten {v:?}"),
+            Err(err) => err,
+        }
+    }
+
+    fn num(v: Value) -> f64 {
+        match v {
+            Value::Number(n) => n,
+            other => panic!("Zahl erwartet, erhalten {other:?}"),
+        }
+    }
+
+    fn txt(v: Value) -> String {
+        match v {
+            Value::Text(t) => t,
+            other => panic!("Text erwartet, erhalten {other:?}"),
+        }
+    }
+
+    fn flag(v: Value) -> bool {
+        match v {
+            Value::Bool(b) => b,
+            other => panic!("Wahr/Falsch erwartet, erhalten {other:?}"),
+        }
+    }
+
+    fn approx(got: f64, want: f64) {
+        assert!((got - want).abs() < 1e-9, "{got} != {want}");
+    }
+
+    fn fruit() -> (Workbook, Engine) {
+        book(&[
+            ("A1", "Apfel"), ("B1", "10"), ("C1", "x"),
+            ("A2", "Banane"), ("B2", "20"), ("C2", "y"),
+            ("A3", "Kirsche"), ("B3", "30"), ("C3", "x"),
+            ("A4", "Apfel"), ("B4", "15"), ("C4", "y"),
+            ("D1", "10"), ("D2", "25"), ("D3", "40"),
+            ("E1", "20"), ("F1", "30"), ("E2", "11"), ("F2", "22"),
+        ])
+    }
+
+    #[test]
+    fn xlookup_exact_fallback_modes_and_shapes() {
+        let (wb, mut e) = fruit();
+        approx(num(ev(&wb, &mut e, "=XVERWEIS(\"Banane\";A1:A4;B1:B4)")), 20.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=XVERWEIS(\"Birne\";A1:A4;B1:B4;\"Kein Treffer\")")), "Kein Treffer");
+        assert_eq!(bad(&wb, &mut e, "=XVERWEIS(\"Birne\";A1:A4;B1:B4)"), CalcError::Na);
+        approx(num(ev(&wb, &mut e, "=XVERWEIS(\"b*\";A1:A4;B1:B4;\"-\";2)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=XVERWEIS(\"Apfel\";A1:A4;B1:B4;\"-\";0;-1)")), 15.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=XVERWEIS(20;D1:D3;A1:A3;\"-\";-1)")), "Apfel");
+        assert_eq!(txt(ev(&wb, &mut e, "=XVERWEIS(26;D1:D3;A1:A3;\"-\";-1)")), "Banane");
+        assert_eq!(txt(ev(&wb, &mut e, "=XVERWEIS(26;D1:D3;A1:A3;\"-\";1)")), "Kirsche");
+        assert_eq!(txt(ev(&wb, &mut e, "=XVERWEIS(5;D1:D3;A1:A3;\"-\";-1)")), "-");
+        approx(num(ev(&wb, &mut e, "=XVERWEIS(\"Banane\";A1:A4;B1:C4)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=xverweis(\"Banane\";A1:A4;B1:B4)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=XLOOKUP(\"Banane\";A1:A4;B1:B4)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=ПРОСМОТРX(\"Banane\";A1:A4;B1:B4)")), 20.0);
+        // Waagerechte Suchliste: 10, 20, 30 → größter Wert ≤ 25 ist 20 (Spalte E) → E2 = 11.
+        approx(num(ev(&wb, &mut e, "=XVERWEIS(25;D1:F1;D2:F2;\"-\";-1)")), 11.0);
+        assert_eq!(bad(&wb, &mut e, "=XVERWEIS(1;A1:B2;B1:C3)"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=XVERWEIS(1;A1:A2;B1:B2;\"-\";0;9)"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=XVERWEIS(1)"), CalcError::ArgCount);
+    }
+
+    #[test]
+    fn lookup_choose_address_indirect_and_offset() {
+        let (wb, mut e) = fruit();
+        assert_eq!(txt(ev(&wb, &mut e, "=VERWEIS(20;D1:D3;A1:A3)")), "Apfel");
+        assert_eq!(txt(ev(&wb, &mut e, "=VERWEIS(25;D1:D3;A1:A3)")), "Banane");
+        assert_eq!(txt(ev(&wb, &mut e, "=VERWEIS(26;D1:D3;A1:A3)")), "Banane");
+        assert_eq!(bad(&wb, &mut e, "=VERWEIS(5;D1:D3;A1:A3)"), CalcError::Na);
+        approx(num(ev(&wb, &mut e, "=LOOKUP(\"Banane\";A1:A4;B1:B4)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=VERWEIS(\"Banane\";A1:B4)")), 20.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=ПРОСМОТР(25;D1:D3;A1:A3)")), "Banane");
+        assert_eq!(txt(ev(&wb, &mut e, "=WAHL(2;\"a\";\"b\";\"c\")")), "b");
+        approx(num(ev(&wb, &mut e, "=WAHL(2;1/0;5)")), 5.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=CHOOSE(3;\"a\";\"b\";\"c\")")), "c");
+        assert_eq!(bad(&wb, &mut e, "=WAHL(4;\"a\";\"b\")"), CalcError::Value);
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3)")), "$C$2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;4)")), "C2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;2)")), "C$2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;3)")), "$C2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;1;FALSCH)")), "R2C3");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;4;WAHR;\"Mein Blatt\")")), "'Mein Blatt'!C2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADRESSE(2;3;1;WAHR;\"Tabelle2\")")), "Tabelle2!$C$2");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADDRESS(2;3;4)")), "C2");
+        assert_eq!(txt(ev(&wb, &mut e, "=АДРЕС(2;3;4)")), "C2");
+        assert_eq!(bad(&wb, &mut e, "=ADRESSE(0;1)"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=INDIREKT(\"B2\")")), 20.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=INDIREKT(\"A2\")")), "Banane");
+        approx(num(ev(&wb, &mut e, "=SUMME(INDIREKT(\"B1:B3\"))")), 60.0);
+        approx(num(ev(&wb, &mut e, "=INDIRECT(\"B2\")")), 20.0);
+        assert_eq!(bad(&wb, &mut e, "=INDIREKT(\"INDIREKT(\"\"B2\"\")\")"), CalcError::Ref);
+        assert_eq!(bad(&wb, &mut e, "=INDIREKT(\"1+2\")"), CalcError::Ref);
+        approx(num(ev(&wb, &mut e, "=SUMME(BEREICH.VERSCHIEBEN(A1;0;1;3;1))")), 60.0);
+        approx(num(ev(&wb, &mut e, "=BEREICH.VERSCHIEBEN(A1;1;1)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=SUMME(OFFSET(B1;1;0;2;1))")), 50.0);
+        approx(num(ev(&wb, &mut e, "=СМЕЩ(A1;0;1)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=ZEILEN(BEREICH.VERSCHIEBEN(A1;0;0;2;3))")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SPALTEN(BEREICH.VERSCHIEBEN(A1;0;0;2;3))")), 3.0);
+        assert_eq!(bad(&wb, &mut e, "=SUMME(OFFSET(A1;-1;0))"), CalcError::Ref);
+    }
+
+    #[test]
+    fn row_column_rows_columns_use_cell_context_and_refs() {
+        let (mut wb, mut e) = book(&[]);
+        wb.set_input(0, 3, 2, "=ZEILE()");
+        wb.set_input(0, 3, 3, "=SPALTE()");
+        wb.set_input(0, 3, 4, "=ZEILE(B7)");
+        wb.set_input(0, 3, 5, "=SPALTE(C5)");
+        wb.set_input(0, 3, 6, "=ROW()");
+        wb.set_input(0, 3, 7, "=COLUMN()");
+        wb.set_input(0, 3, 8, "=ROWS(A1:B4)");
+        wb.set_input(0, 3, 9, "=COLUMNS(A1:B4)");
+        wb.set_input(0, 3, 10, "=СТРОКА()");
+        assert_eq!(e.cell_value(&wb, 0, 3, 2).unwrap(), Value::Number(3.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 3).unwrap(), Value::Number(3.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 4).unwrap(), Value::Number(7.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 5).unwrap(), Value::Number(3.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 6).unwrap(), Value::Number(3.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 7).unwrap(), Value::Number(7.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 8).unwrap(), Value::Number(4.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 9).unwrap(), Value::Number(2.0));
+        assert_eq!(e.cell_value(&wb, 0, 3, 10).unwrap(), Value::Number(3.0));
+        assert_eq!(bad(&wb, &mut e, "=ZEILE()"), CalcError::Ref);
+        assert_eq!(bad(&wb, &mut e, "=ZEILEN(5)"), CalcError::Value);
+    }
+
+    #[test]
+    fn ifs_and_conditional_aggregates() {
+        let (wb, mut e) = fruit();
+        assert_eq!(txt(ev(&wb, &mut e, "=WENNS(1>5;\"groß\";3;\"mittel\";WAHR;\"klein\")")), "mittel");
+        assert_eq!(txt(ev(&wb, &mut e, "=WENNS(1>5;\"a\";WAHR;\"b\")")), "b");
+        assert_eq!(bad(&wb, &mut e, "=WENNS(1>5;\"a\")"), CalcError::Na);
+        assert_eq!(bad(&wb, &mut e, "=WENNS(WAHR)"), CalcError::ArgCount);
+        assert_eq!(txt(ev(&wb, &mut e, "=IFS(1>2;\"a\";TRUE;\"b\")")), "b");
+        assert_eq!(txt(ev(&wb, &mut e, "=ЕСЛИМН(1>2;\"a\";ИСТИНА;\"b\")")), "b");
+        approx(num(ev(&wb, &mut e, "=SUMMEWENNS(B1:B4;A1:A4;\"Apfel\")")), 25.0);
+        approx(num(ev(&wb, &mut e, "=SUMMEWENNS(B1:B4;A1:A4;\"Apfel\";C1:C4;\"x\")")), 10.0);
+        approx(num(ev(&wb, &mut e, "=SUMIFS(B1:B4;C1:C4;\"x\")")), 40.0);
+        approx(num(ev(&wb, &mut e, "=СУММЕСЛИМН(B1:B4;A1:A4;\"Apfel\")")), 25.0);
+        approx(num(ev(&wb, &mut e, "=ZÄHLENWENNS(A1:A4;\"Apfel\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ZÄHLENWENNS(A1:A4;\"*e*\";B1:B4;\">10\")")), 3.0);
+        approx(num(ev(&wb, &mut e, "=COUNTIFS(B1:B4;\">=15\")")), 3.0);
+        approx(num(ev(&wb, &mut e, "=COUNTIFS(C1:C4;\"x\";B1:B4;\">20\")")), 1.0);
+        approx(num(ev(&wb, &mut e, "=СЧЁТЕСЛИМН(A1:A4;\"*e*\")")), 4.0);
+        approx(num(ev(&wb, &mut e, "=MITTELWERTWENNS(B1:B4;C1:C4;\"x\")")), 20.0);
+        approx(num(ev(&wb, &mut e, "=AVERAGEIFS(B1:B4;A1:A4;\"Apfel\")")), 12.5);
+        assert_eq!(bad(&wb, &mut e, "=AVERAGEIFS(B1:B4;C1:C4;\"z\")"), CalcError::DivZero);
+        assert_eq!(bad(&wb, &mut e, "=SUMMEWENNS(B1:B3;A1:A4;\"x\")"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=SUMMENPRODUKT(B1:B3;B1:B3)")), 1400.0);
+        approx(num(ev(&wb, &mut e, "=SUMPRODUCT(B1:B3;B1:B3)")), 1400.0);
+        approx(num(ev(&wb, &mut e, "=СУММПРОИЗВ(B1:B3;B1:B3)")), 1400.0);
+        assert_eq!(bad(&wb, &mut e, "=SUMMENPRODUKT(B1:B3;B1:B2)"), CalcError::Value);
+    }
+
+    #[test]
+    fn rank_large_small_variance_stdev_and_random() {
+        let (wb, mut e) = book(&[
+            ("H1", "10"), ("H2", "20"), ("H3", "20"), ("H4", "30"), ("H5", "40"),
+            ("I1", "2"), ("I2", "4"), ("I3", "4"), ("I4", "4"), ("I5", "5"), ("I6", "5"), ("I7", "7"), ("I8", "9"),
+        ]);
+        approx(num(ev(&wb, &mut e, "=RANG(20;H1:H5)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=RANG(20;H1:H5;1)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=RANG(10;H1:H5;1)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=RANK.EQ(40;H1:H5)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=RANG.GLEICH(10;H1:H5)")), 5.0);
+        approx(num(ev(&wb, &mut e, "=РАНГ(20;H1:H5)")), 3.0);
+        assert_eq!(bad(&wb, &mut e, "=RANG(25;H1:H5)"), CalcError::Na);
+        approx(num(ev(&wb, &mut e, "=KGRÖSST(H1:H5;2)")), 30.0);
+        approx(num(ev(&wb, &mut e, "=KGRÖSST(H1:H5;5)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=LARGE(H1:H5;1)")), 40.0);
+        approx(num(ev(&wb, &mut e, "=НАИБОЛЬШИЙ(H1:H5;1)")), 40.0);
+        approx(num(ev(&wb, &mut e, "=KKLEINSTE(H1:H5;2)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=SMALL(H1:H5;1)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=НАИМЕНЬШИЙ(H1:H5;1)")), 10.0);
+        assert_eq!(bad(&wb, &mut e, "=KGRÖSST(H1:H5;6)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=VARIANZ(I1:I8)")), 32.0 / 7.0);
+        approx(num(ev(&wb, &mut e, "=VAR.S(I1:I8)")), 32.0 / 7.0);
+        approx(num(ev(&wb, &mut e, "=ДИСП(I1:I8)")), 32.0 / 7.0);
+        approx(num(ev(&wb, &mut e, "=VARIANZEN(I1:I8)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=VARP(I1:I8)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=ДИСП.Г(I1:I8)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=STABW(I1:I8)")), (32.0f64 / 7.0).sqrt());
+        approx(num(ev(&wb, &mut e, "=СТАНДОТКЛОН(I1:I8)")), (32.0f64 / 7.0).sqrt());
+        approx(num(ev(&wb, &mut e, "=STABWN(I1:I8)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=STDEV.P(I1:I8)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=СТАНДОТКЛОН.Г(I1:I8)")), 2.0);
+        assert_eq!(bad(&wb, &mut e, "=VARIANZ(1)"), CalcError::DivZero);
+
+        let (mut wb, mut e) = book(&[]);
+        wb.set_input(0, 1, 10, "=ZUFALLSZAHL()");
+        wb.set_input(0, 2, 10, "=ZUFALLSBEREICH(1;6)");
+        wb.set_input(0, 3, 10, "=RANDBETWEEN(5;5)");
+        wb.set_input(0, 4, 10, "=СЛУЧМЕЖДУ(3;3)");
+        let r1 = num(e.cell_value(&wb, 0, 1, 10).unwrap());
+        assert!((0.0..1.0).contains(&r1), "{r1}");
+        assert!(!e.cache.contains_key(&(0, 1, 10)), "Zufallswerte werden nicht zwischengespeichert");
+        let r2 = num(e.cell_value(&wb, 0, 1, 10).unwrap());
+        assert_ne!(r1, r2, "jeder Aufruf liefert einen neuen Zufallswert");
+        let dice = num(e.cell_value(&wb, 0, 2, 10).unwrap());
+        assert!(dice.fract() == 0.0 && (1.0..=6.0).contains(&dice), "{dice}");
+        approx(num(e.cell_value(&wb, 0, 3, 10).unwrap()), 5.0);
+        approx(num(e.cell_value(&wb, 0, 4, 10).unwrap()), 3.0);
+        assert_eq!(bad(&wb, &mut e, "=ZUFALLSZAHL(1)"), CalcError::ArgCount);
+    }
+
+    #[test]
+    fn date_and_time_functions() {
+        let (wb, mut e) = book(&[]);
+        approx(num(ev(&wb, &mut e, "=JAHR(DATUM(2026;12;27))")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=MONAT(DATUM(2026;12;27))")), 12.0);
+        approx(num(ev(&wb, &mut e, "=TAG(DATUM(2026;12;27))")), 27.0);
+        approx(num(ev(&wb, &mut e, "=YEAR(DATE(2026,12,27))")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=ГОД(ДАТА(2026;12;27))")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=STUNDE(0,5)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=MINUTE(0,5)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=STUNDE(DATUM(2026;12;27)+0,5)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=MINUTE(DATUM(2026;12;27)+0,5+15/1440)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=SEKUNDE(30/86400)")), 30.0);
+        approx(num(ev(&wb, &mut e, "=HOUR(0.75)")), 18.0);
+        // 27.12.2026 ist ein Sonntag.
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27))")), 1.0);
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27);2)")), 7.0);
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27);3)")), 6.0);
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27);11)")), 7.0);
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27);17)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;21);2)")), 1.0);
+        assert_eq!(bad(&wb, &mut e, "=WOCHENTAG(DATUM(2026;12;27);4)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=TAGE(DATUM(2026;12;31);DATUM(2026;12;21))")), 10.0);
+        approx(num(ev(&wb, &mut e, "=DAYS(DATE(2026,12,31),DATE(2026,12,21))")), 10.0);
+        approx(num(ev(&wb, &mut e, "=NETTOARBEITSTAGE(DATUM(2026;12;21);DATUM(2026;12;27))")), 5.0);
+        approx(num(ev(&wb, &mut e, "=NETTOARBEITSTAGE(DATUM(2026;12;21);DATUM(2026;12;27);DATUM(2026;12;25))")), 4.0);
+        approx(num(ev(&wb, &mut e, "=NETTOARBEITSTAGE(DATUM(2026;12;27);DATUM(2026;12;21))")), -5.0);
+        approx(num(ev(&wb, &mut e, "=NETWORKDAYS(DATE(2026,12,21),DATE(2026,12,27))")), 5.0);
+        let target = num(ev(&wb, &mut e, "=DATUM(2026;12;28)"));
+        approx(num(ev(&wb, &mut e, "=ARBEITSTAG(DATUM(2026;12;24);2)")), target);
+        let target_holiday = num(ev(&wb, &mut e, "=DATUM(2026;12;29)"));
+        approx(num(ev(&wb, &mut e, "=ARBEITSTAG(DATUM(2026;12;24);2;DATUM(2026;12;25))")), target_holiday);
+        approx(num(ev(&wb, &mut e, "=ARBEITSTAG(DATUM(2026;12;28);-1)")), num(ev(&wb, &mut e, "=DATUM(2026;12;25)")));
+        approx(num(ev(&wb, &mut e, "=ARBEITSTAG(DATUM(2026;12;26);1)")), target);
+        approx(num(ev(&wb, &mut e, "=WORKDAY(DATE(2026,12,24),1)")), num(ev(&wb, &mut e, "=DATUM(2026;12;25)")));
+        assert_eq!(bad(&wb, &mut e, "=JAHR(-1)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=STUNDE(-0,5)"), CalcError::Num);
+    }
+
+    #[test]
+    fn text_functions_in_german_english_and_russian() {
+        let (wb, mut e) = book(&[]);
+        approx(num(ev(&wb, &mut e, "=FINDEN(\"a\";\"Banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=FINDEN(\"a\";\"Banane\";3)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=FIND(\"n\";\"Banane\")")), 3.0);
+        assert_eq!(bad(&wb, &mut e, "=FINDEN(\"A\";\"Banane\")"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=FINDEN(\"a\";\"Banane\";0)"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=SUCHEN(\"A\";\"banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SUCHEN(\"a\";\"Banane\";3)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=SUCHEN(\"an*e\";\"Banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SUCHEN(\"?ane\";\"Banane\")")), 3.0);
+        approx(num(ev(&wb, &mut e, "=SEARCH(\"A\";\"banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ПОИСК(\"A\";\"banane\")")), 2.0);
+        assert_eq!(bad(&wb, &mut e, "=SUCHEN(\"x\";\"Banane\")"), CalcError::Value);
+        assert_eq!(txt(ev(&wb, &mut e, "=WECHSELN(\"a-b-c\";\"-\";\"+\")")), "a+b+c");
+        assert_eq!(txt(ev(&wb, &mut e, "=WECHSELN(\"a-b-c\";\"-\";\"+\";2)")), "a-b+c");
+        assert_eq!(txt(ev(&wb, &mut e, "=SUBSTITUTE(\"a-b-c\";\"-\";\"+\";1)")), "a+b-c");
+        assert_eq!(txt(ev(&wb, &mut e, "=WECHSELN(\"abc\";\"\";\"x\")")), "abc");
+        assert_eq!(txt(ev(&wb, &mut e, "=ПОДСТАВИТЬ(\"a-b\";\"-\";\"+\")")), "a+b");
+        assert_eq!(txt(ev(&wb, &mut e, "=WIEDERHOLEN(\"ab\";3)")), "ababab");
+        assert_eq!(txt(ev(&wb, &mut e, "=REPT(\"x\";0)")), "");
+        assert_eq!(txt(ev(&wb, &mut e, "=ПОВТОР(\"ab\";2)")), "abab");
+        assert_eq!(bad(&wb, &mut e, "=WIEDERHOLEN(\"x\";-1)"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=WIEDERHOLEN(\"x\";40000)"), CalcError::Value);
+        assert_eq!(txt(ev(&wb, &mut e, "=ERSETZEN(\"Banane\";1;3;\"Ki\")")), "Kiane");
+        assert_eq!(txt(ev(&wb, &mut e, "=REPLACE(\"abcdef\";2;3;\"X\")")), "aXef");
+        assert_eq!(txt(ev(&wb, &mut e, "=ЗАМЕНИТЬ(\"abcdef\";2;3;\"X\")")), "aXef");
+        assert_eq!(txt(ev(&wb, &mut e, "=ERSETZEN(\"abc\";4;1;\"x\")")), "abcx");
+        assert_eq!(bad(&wb, &mut e, "=ERSETZEN(\"abc\";5;1;\"x\")"), CalcError::Value);
+        assert_eq!(txt(ev(&wb, &mut e, "=ZEICHEN(65)")), "A");
+        assert_eq!(txt(ev(&wb, &mut e, "=CHAR(8364)")), "€");
+        assert_eq!(txt(ev(&wb, &mut e, "=СИМВОЛ(65)")), "A");
+        approx(num(ev(&wb, &mut e, "=CODE(\"A\")")), 65.0);
+        approx(num(ev(&wb, &mut e, "=КОДСИМВ(\"A\")")), 65.0);
+        assert_eq!(bad(&wb, &mut e, "=CODE(\"\")"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=ZEICHEN(0)"), CalcError::Value);
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTVERKETTEN(\"-\";WAHR;\"a\";\"b\")")), "a-b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTVERKETTEN(\"-\";FALSCH;\"a\";\"\";\"b\")")), "a--b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTJOIN(\",\";TRUE;\"x\";\"y\")")), "x,y");
+        assert_eq!(txt(ev(&wb, &mut e, "=ОБЪЕДИНИТЬ(\"|\";ИСТИНА;\"a\";\"b\")")), "a|b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTNACH(\"a-b-c\";\"-\")")), "b-c");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTNACH(\"a-b-c\";\"-\";2)")), "c");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTNACH(\"a-b-c\";\"-\";-1)")), "c");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTVOR(\"a-b-c\";\"-\")")), "a");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTVOR(\"a-b-c\";\"-\";2)")), "a-b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTVOR(\"a-b-c\";\"-\";-1)")), "a-b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTAFTER(\"a-b-c\";\"x\";1;0;0;\"kein\")")), "kein");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTBEFORE(\"A-B\";\"-\";1;1)")), "A");
+        assert_eq!(txt(ev(&wb, &mut e, "=ТЕКСТПОСЛЕ(\"a-b\";\"-\")")), "b");
+        assert_eq!(txt(ev(&wb, &mut e, "=ТЕКСТДО(\"a-b\";\"-\")")), "a");
+        assert_eq!(bad(&wb, &mut e, "=TEXTBEFORE(\"a-b-c\";\"x\")"), CalcError::Na);
+    }
+
+    #[test]
+    fn technical_info_and_trunc_functions() {
+        let (wb, mut e) = book(&[]);
+        approx(num(ev(&wb, &mut e, "=KÜRZEN(3,7;0)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=KÜRZEN(-3,7;0)")), -3.0);
+        approx(num(ev(&wb, &mut e, "=KÜRZEN(3,7)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=KÜRZEN(3,14159;2)")), 3.14);
+        approx(num(ev(&wb, &mut e, "=TRUNC(8,9)")), 8.0);
+        approx(num(ev(&wb, &mut e, "=ОТБР(5,9)")), 5.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=ROMAN(2026)")), "MMXXVI");
+        assert_eq!(txt(ev(&wb, &mut e, "=ROMAN(1994)")), "MCMXCIV");
+        assert_eq!(txt(ev(&wb, &mut e, "=ROMAN(0)")), "");
+        assert_eq!(txt(ev(&wb, &mut e, "=RÖMISCH(42)")), "XLII");
+        assert_eq!(bad(&wb, &mut e, "=ROMAN(4000)"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=ARABISCH(\"MMXXVI\")")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=ARABIC(\"mcmxciv\")")), 1994.0);
+        approx(num(ev(&wb, &mut e, "=АРАБСКОЕ(\"XLII\")")), 42.0);
+        approx(num(ev(&wb, &mut e, "=ARABIC(\"\")")), 0.0);
+        assert_eq!(bad(&wb, &mut e, "=ARABISCH(\"XYZ\")"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=QUOTIENT(7;2)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=QUOTIENT(-7;2)")), -3.0);
+        approx(num(ev(&wb, &mut e, "=ЧАСТНОЕ(9;4)")), 2.0);
+        assert_eq!(bad(&wb, &mut e, "=QUOTIENT(7;0)"), CalcError::DivZero);
+        assert!(flag(ev(&wb, &mut e, "=OGRAD(3)")));
+        assert!(!flag(ev(&wb, &mut e, "=OGRAD(4)")));
+        assert!(flag(ev(&wb, &mut e, "=OGRAD(3,9)")));
+        assert!(flag(ev(&wb, &mut e, "=GERADE(4)")));
+        assert!(flag(ev(&wb, &mut e, "=ISODD(3)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISEVEN(3)")));
+        assert!(flag(ev(&wb, &mut e, "=НЕЧЁТ(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ЧЁТН(4)")));
+        approx(num(ev(&wb, &mut e, "=WENNNV(#NV!;42)")), 42.0);
+        assert_eq!(bad(&wb, &mut e, "=WENNNV(1/0;42)"), CalcError::DivZero);
+        approx(num(ev(&wb, &mut e, "=IFNA(VERGLEICH(\"x\";A1:A4;0);7)")), 7.0);
+        assert!(flag(ev(&wb, &mut e, "=ISTZAHL(5)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTZAHL(\"5\")")));
+        assert!(flag(ev(&wb, &mut e, "=ISTZAHL(1,5)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNUMBER(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTTEXT(\"a\")")));
+        assert!(flag(ev(&wb, &mut e, "=ISTLEER(A99)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTLEER(1)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTLOG(WAHR)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTKTEXT(\"a\")")));
+        assert!(flag(ev(&wb, &mut e, "=ISTKTEXT(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTFEHLER(1/0)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTFEHLER(1)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTNV(#NV!)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTNV(1/0)")));
+        assert!(flag(ev(&wb, &mut e, "=ISERROR(1/0)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNA(#NV!)")));
+        assert!(flag(ev(&wb, &mut e, "=ISBLANK(A99)")));
+        assert!(flag(ev(&wb, &mut e, "=ISLOGICAL(WAHR)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNONTEXT(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕОШИБКА(1/0)")));
+        assert!(flag(ev(&wb, &mut e, "=ЧИСЛО(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕТЕКСТ(\"a\")")));
+        assert!(flag(ev(&wb, &mut e, "=ЕНД(A99)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕЛОГИЧ(ИСТИНА)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕНЕТЕКСТ(5)")));
+        approx(num(ev(&wb, &mut e, "=TYP(5)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=TYP(\"a\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=TYP(WAHR)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=TYP(1/0)")), 16.0);
+        approx(num(ev(&wb, &mut e, "=TYPE(\"a\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ТИП(\"a\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=FEHLER.TYP(1/0)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=FEHLER.TYP(#NV!)")), 7.0);
+        approx(num(ev(&wb, &mut e, "=ERROR.TYPE(1/0)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ТИП.ОШИБКИ(1/0)")), 2.0);
+        assert_eq!(bad(&wb, &mut e, "=FEHLER.TYP(5)"), CalcError::Na);
+    }
+
+    #[test]
+    fn english_and_russian_function_names() {
+        let (wb, mut e) = fruit();
+        // Englische Namen
+        assert_eq!(txt(ev(&wb, &mut e, "=LOOKUP(25,D1:D3,A1:A3)")), "Banane");
+        assert_eq!(txt(ev(&wb, &mut e, "=CHOOSE(2,\"a\",\"b\")")), "b");
+        assert_eq!(txt(ev(&wb, &mut e, "=ADDRESS(2,3,4)")), "C2");
+        approx(num(ev(&wb, &mut e, "=INDIRECT(\"B2\")")), 20.0);
+        approx(num(ev(&wb, &mut e, "=OFFSET(A1,1,1)")), 20.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=IFS(1>2,\"a\",TRUE,\"b\")")), "b");
+        approx(num(ev(&wb, &mut e, "=SUMIFS(B1:B4,A1:A4,\"Apfel\")")), 25.0);
+        approx(num(ev(&wb, &mut e, "=COUNTIFS(A1:A4,\"Apfel\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=AVERAGEIFS(B1:B4,A1:A4,\"Apfel\")")), 12.5);
+        approx(num(ev(&wb, &mut e, "=SUMPRODUCT(B1:B3,B1:B3)")), 1400.0);
+        approx(num(ev(&wb, &mut e, "=RANK(20,B1:B4)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=LARGE(B1:B3,2)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=SMALL(B1:B3,2)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=VAR(B1:B3)")), 100.0);
+        approx(num(ev(&wb, &mut e, "=STDEV(B1:B3)")), 10.0);
+        let r = num(ev(&wb, &mut e, "=RAND()"));
+        assert!((0.0..1.0).contains(&r));
+        approx(num(ev(&wb, &mut e, "=RANDBETWEEN(2,2)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=YEAR(DATE(2026,12,27))")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=MONTH(DATE(2026,12,27))")), 12.0);
+        approx(num(ev(&wb, &mut e, "=DAY(DATE(2026,12,27))")), 27.0);
+        approx(num(ev(&wb, &mut e, "=HOUR(0.5)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=MINUTE(15/1440)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=SECOND(45/86400)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=WEEKDAY(DATE(2026,12,27))")), 1.0);
+        approx(num(ev(&wb, &mut e, "=DAYS(DATE(2026,12,31),DATE(2026,12,21))")), 10.0);
+        approx(num(ev(&wb, &mut e, "=NETWORKDAYS(DATE(2026,12,21),DATE(2026,12,27))")), 5.0);
+        approx(num(ev(&wb, &mut e, "=WORKDAY(DATE(2026,12,24),1)")), num(ev(&wb, &mut e, "=DATE(2026,12,25)")));
+        approx(num(ev(&wb, &mut e, "=FIND(\"a\",\"Banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SEARCH(\"A\",\"banane\")")), 2.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=SUBSTITUTE(\"a-b\",\"-\",\"+\")")), "a+b");
+        assert_eq!(txt(ev(&wb, &mut e, "=REPT(\"ab\",2)")), "abab");
+        assert_eq!(txt(ev(&wb, &mut e, "=REPLACE(\"abcdef\",2,3,\"X\")")), "aXef");
+        assert_eq!(txt(ev(&wb, &mut e, "=CHAR(65)")), "A");
+        approx(num(ev(&wb, &mut e, "=CODE(\"A\")")), 65.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTJOIN(\"-\",TRUE,\"a\",\"b\")")), "a-b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTAFTER(\"a-b\",\"-\")")), "b");
+        assert_eq!(txt(ev(&wb, &mut e, "=TEXTBEFORE(\"a-b\",\"-\")")), "a");
+        approx(num(ev(&wb, &mut e, "=TRUNC(3.7)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=ROW(B7)")), 7.0);
+        approx(num(ev(&wb, &mut e, "=COLUMN(C5)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=ROWS(A1:B4)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=COLUMNS(A1:B4)")), 2.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=ROMAN(2026)")), "MMXXVI");
+        approx(num(ev(&wb, &mut e, "=ARABIC(\"MMXXVI\")")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=QUOTIENT(7,2)")), 3.0);
+        assert!(flag(ev(&wb, &mut e, "=ISODD(3)")));
+        assert!(flag(ev(&wb, &mut e, "=ISEVEN(4)")));
+        approx(num(ev(&wb, &mut e, "=IFNA(#NV!,5)")), 5.0);
+        assert!(flag(ev(&wb, &mut e, "=ISERROR(1/0)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNA(#NV!)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNUMBER(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTEXT(\"a\")")));
+        assert!(flag(ev(&wb, &mut e, "=ISBLANK(A99)")));
+        assert!(flag(ev(&wb, &mut e, "=ISLOGICAL(TRUE)")));
+        assert!(flag(ev(&wb, &mut e, "=ISNONTEXT(5)")));
+        approx(num(ev(&wb, &mut e, "=TYPE(\"a\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ERROR.TYPE(1/0)")), 2.0);
+        // Russische Namen
+        assert_eq!(txt(ev(&wb, &mut e, "=ВЫБОР(2;\"a\";\"b\")")), "b");
+        approx(num(ev(&wb, &mut e, "=ДВССЫЛ(\"B2\")")), 20.0);
+        approx(num(ev(&wb, &mut e, "=ЕСЛИНД(#NV!;5)")), 5.0);
+        approx(num(ev(&wb, &mut e, "=СРЗНАЧЕСЛИМН(B1:B4;A1:A4;\"Apfel\")")), 12.5);
+        let r = num(ev(&wb, &mut e, "=СЛЧИС()"));
+        assert!((0.0..1.0).contains(&r));
+        approx(num(ev(&wb, &mut e, "=СЛУЧМЕЖДУ(2;2)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ГОД(ДАТА(2026;12;27))")), 2026.0);
+        approx(num(ev(&wb, &mut e, "=МЕСЯЦ(ДАТА(2026;12;27))")), 12.0);
+        approx(num(ev(&wb, &mut e, "=ДЕНЬ(ДАТА(2026;12;27))")), 27.0);
+        approx(num(ev(&wb, &mut e, "=ЧАС(0,5)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=МИНУТА(15/1440)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=СЕКУНДА(45/86400)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=ДЕНЬНЕД(ДАТА(2026;12;27))")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ДНИ(ДАТА(2026;12;31);ДАТА(2026;12;21))")), 10.0);
+        approx(num(ev(&wb, &mut e, "=ЧИСТРАБДНИ(ДАТА(2026;12;21);ДАТА(2026;12;27))")), 5.0);
+        approx(num(ev(&wb, &mut e, "=РАБДЕНЬ(ДАТА(2026;12;24);1)")), num(ev(&wb, &mut e, "=ДАТА(2026;12;25)")));
+        approx(num(ev(&wb, &mut e, "=НАЙТИ(\"a\";\"Banane\")")), 2.0);
+        approx(num(ev(&wb, &mut e, "=СТОЛБЕЦ(B7)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ЧСТРОК(A1:B4)")), 4.0);
+        approx(num(ev(&wb, &mut e, "=ЧИСЛСТОЛБ(A1:B4)")), 2.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=РИМСКОЕ(42)")), "XLII");
+        approx(num(ev(&wb, &mut e, "=АРАБСКОЕ(\"XLII\")")), 42.0);
+    }
+
+    #[test]
+    fn database_functions_filter_sort_and_aggregate() {
+        let (wb, mut e) = book(&[
+            ("A1", "Name"), ("B1", "Wert"), ("C1", "Menge"),
+            ("A2", "Apfel"), ("B2", "10"), ("C2", "4"),
+            ("A3", "Banane"), ("B3", "20"), ("C3", "5"),
+            ("A4", "Kirsche"), ("B4", "30"), ("C4", "6"),
+            ("A5", "Apfel"), ("B5", "15"), ("C5", "3"),
+            ("E1", "Name"), ("E2", "Apfel"), ("E3", "Banane"),
+            ("G1", "Wert"), ("G2", ">12"),
+            ("H1", "Name"), ("H2", "Apfel"), ("I1", "Wert"), ("I2", ">12"),
+            ("J1", "Name"), ("J2", "Birne"),
+            ("K1", "Name"), ("K2", "A*"),
+            ("L1", "Name"),
+        ]);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;E1:E3)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;\"Wert\";E1:E3)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;G1:G2)")), 65.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;H1:I2)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;K1:K2)")), 25.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;L1:L1)")), 75.0);
+        approx(num(ev(&wb, &mut e, "=DBSUMME(A1:C5;2;J1:J2)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=DBMITTELWERT(A1:C5;2;E1:E3)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=DBANZAHL(A1:C5;2;E1:E3)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=DBANZAHL(A1:C5;1;E1:E3)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=DBANZAHL2(A1:C5;1;E1:E3)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=DBANZAHL(A1:C5;E1:E3)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=DBANZAHL2(A1:C5;G1:G2)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=DBMAX(A1:C5;2;E1:E3)")), 20.0);
+        approx(num(ev(&wb, &mut e, "=DBMIN(A1:C5;2;E1:E3)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=DBPRODUKT(A1:C5;3;E1:E3)")), 60.0);
+        approx(num(ev(&wb, &mut e, "=DBVARIANZ(A1:C5;2;E1:E3)")), 25.0);
+        approx(num(ev(&wb, &mut e, "=DBVARIANZEN(A1:C5;2;E1:E3)")), 50.0 / 3.0);
+        approx(num(ev(&wb, &mut e, "=DBSTDABW(A1:C5;2;E1:E3)")), 5.0);
+        approx(num(ev(&wb, &mut e, "=DBSTDABWN(A1:C5;2;E1:E3)")), (50.0_f64 / 3.0).sqrt());
+        approx(num(ev(&wb, &mut e, "=DBAUSZUG(A1:C5;2;H1:I2)")), 15.0);
+        assert_eq!(bad(&wb, &mut e, "=DBAUSZUG(A1:C5;2;E1:E3)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=DBAUSZUG(A1:C5;2;J1:J2)"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=DBMITTELWERT(A1:C5;2;J1:J2)"), CalcError::DivZero);
+        assert_eq!(bad(&wb, &mut e, "=DBSUMME(A1:C5;\"Preis\";E1:E3)"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=DBSUMME(A1:C5;9;E1:E3)"), CalcError::Value);
+        // Englische und russische Namen
+        approx(num(ev(&wb, &mut e, "=DSUM(A1:C5,\"Wert\",E1:E3)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=DCOUNT(A1:C5,2,E1:E3)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=DGET(A1:C5,2,H1:I2)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=БДСУММ(A1:C5;2;E1:E3)")), 45.0);
+        approx(num(ev(&wb, &mut e, "=БСЧЁТ(A1:C5;2;E1:E3)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=БИЗВЛЕЧЬ(A1:C5;2;H1:I2)")), 15.0);
+        approx(num(ev(&wb, &mut e, "=ДСРЗНАЧ(A1:C5;2;E1:E3)")), 15.0);
+    }
+
+    #[test]
+    fn financial_functions_annuities_rates_and_depreciation() {
+        let (wb, mut e) = book(&[
+            ("D1", "-1000"), ("D2", "300"), ("D3", "400"), ("D4", "500"),
+        ]);
+        approx(num(ev(&wb, &mut e, "=RMZ(0,05;10;1000)")), -129.50457496545661);
+        approx(num(ev(&wb, &mut e, "=RMZ(0,05;10;1000;0;1)")), -123.337690443292);
+        approx(num(ev(&wb, &mut e, "=RMZ(0;10;1000)")), -100.0);
+        approx(num(ev(&wb, &mut e, "=BW(0,05;10;-100;-1000)")), 1386.0867464592409);
+        approx(num(ev(&wb, &mut e, "=ZW(0,05;10;-100;-1000)")), 2886.683880332326);
+        approx(num(ev(&wb, &mut e, "=ZZR(0,05;-129,50457496545661;1000)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=ZINS(10;RMZ(0,05;10;1000);1000)")), 0.05);
+        approx(num(ev(&wb, &mut e, "=NBW(0,1;100;200)")), 256.19834710743805);
+        approx(num(ev(&wb, &mut e, "=IKV(D1:D4)")), 0.08896339469335002);
+        approx(num(ev(&wb, &mut e, "=ZINSZ(0,1;1;4;10000)")), -1000.0);
+        approx(num(ev(&wb, &mut e, "=ZINSZ(0,1;2;4;10000)")), -784.5291962939023);
+        approx(num(ev(&wb, &mut e, "=KAPZ(0,1;1;4;10000)")), -2154.7080370609765);
+        approx(num(ev(&wb, &mut e, "=KAPZ(0,1;4;4;10000)")), -2867.91639732816);
+        approx(num(ev(&wb, &mut e, "=KUMZINSZ(0,1;4;10000;1;4;0)")), -2618.8321482439133);
+        approx(num(ev(&wb, &mut e, "=KUMKAPITAL(0,1;4;10000;1;4;0)")), -10000.0);
+        approx(num(ev(&wb, &mut e, "=ZINSZ(0,1;1;4;10000;0;1)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ZINSZ(0,1;2;4;10000;0;1)")), -713.2083602671838);
+        approx(num(ev(&wb, &mut e, "=LIA(10000;1000;5)")), 1800.0);
+        approx(num(ev(&wb, &mut e, "=DIA(10000;1000;5;1)")), 3000.0);
+        approx(num(ev(&wb, &mut e, "=DIA(10000;1000;5;2)")), 2400.0);
+        approx(num(ev(&wb, &mut e, "=GDA(10000;1000;5;1)")), 4000.0);
+        approx(num(ev(&wb, &mut e, "=GDA(10000;1000;5;2)")), 2400.0);
+        approx(num(ev(&wb, &mut e, "=GDA(10000;1000;5;5)")), 296.0);
+        approx(num(ev(&wb, &mut e, "=GDA2(10000;1000;5;1)")), 3690.0);
+        approx(num(ev(&wb, &mut e, "=GDA2(10000;1000;5;2)")), 2328.39);
+        approx(num(ev(&wb, &mut e, "=GDA2(10000;1000;5;6)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=EFFEKTIV(0,12;12)")), 0.12682503013196977);
+        approx(num(ev(&wb, &mut e, "=NOMINAL(EFFEKTIV(0,12;12);12)")), 0.12);
+        assert_eq!(bad(&wb, &mut e, "=RMZ(0,05;0;1000)"), CalcError::DivZero);
+        assert_eq!(bad(&wb, &mut e, "=ZINSZ(0,1;5;4;10000)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=KUMZINSZ(0;4;10000;1;4;0)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=KUMZINSZ(0,1;4;10000;4;1;0)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=LIA(100;10;0)"), CalcError::DivZero);
+        assert_eq!(bad(&wb, &mut e, "=FAKULTÄT(-1)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=IKV(D2:D4)"), CalcError::Num);
+        // Englische und russische Namen
+        approx(num(ev(&wb, &mut e, "=PMT(0.05,10,1000)")), -129.50457496545661);
+        approx(num(ev(&wb, &mut e, "=NPV(0.1,100,200)")), 256.19834710743805);
+        approx(num(ev(&wb, &mut e, "=IRR(D1:D4)")), 0.08896339469335002);
+        approx(num(ev(&wb, &mut e, "=EFFECT(0.12,12)")), 0.12682503013196977);
+        approx(num(ev(&wb, &mut e, "=SLN(10000,1000,5)")), 1800.0);
+        approx(num(ev(&wb, &mut e, "=DDB(10000,1000,5,2)")), 2400.0);
+        approx(num(ev(&wb, &mut e, "=DB(10000,1000,5,1)")), 3690.0);
+        approx(num(ev(&wb, &mut e, "=ПЛТ(0,05;10;1000)")), -129.50457496545661);
+        approx(num(ev(&wb, &mut e, "=ЧПС(0,1;100;200)")), 256.19834710743805);
+        approx(num(ev(&wb, &mut e, "=ВСД(D1:D4)")), 0.08896339469335002);
+        approx(num(ev(&wb, &mut e, "=АПЛ(10000;1000;5)")), 1800.0);
+        approx(num(ev(&wb, &mut e, "=ФУО(10000;1000;5;1)")), 3690.0);
+        approx(num(ev(&wb, &mut e, "=ЭФФЕКТ(0,12;12)")), 0.12682503013196977);
+    }
+
+    #[test]
+    fn conditional_max_min_math_and_trigonometry() {
+        let (wb, mut e) = fruit();
+        approx(num(ev(&wb, &mut e, "=MAXWENNS(B1:B4;A1:A4;\"Apfel\")")), 15.0);
+        approx(num(ev(&wb, &mut e, "=MINWENNS(B1:B4;A1:A4;\"Apfel\")")), 10.0);
+        approx(num(ev(&wb, &mut e, "=MAXWENNS(B1:B4;A1:A4;\"Apfel\";C1:C4;\"x\")")), 10.0);
+        approx(num(ev(&wb, &mut e, "=MAXWENNS(B1:B4;A1:A4;\"Birne\")")), 0.0);
+        approx(num(ev(&wb, &mut e, "=MAXIFS(B1:B4,A1:A4,\"Banane\")")), 20.0);
+        approx(num(ev(&wb, &mut e, "=MINIFS(B1:B4,A1:A4,\"Apfel\")")), 10.0);
+        approx(num(ev(&wb, &mut e, "=МАКСЕСЛИ(B1:B4;A1:A4;\"Apfel\")")), 15.0);
+        approx(num(ev(&wb, &mut e, "=МИНЕСЛИ(B1:B4;A1:A4;\"Apfel\";C1:C4;\"y\")")), 15.0);
+        assert_eq!(bad(&wb, &mut e, "=MAXWENNS(B1:B4;A1:A3;\"Apfel\")"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=MAXWENNS(B1:B4)"), CalcError::ArgCount);
+
+        approx(num(ev(&wb, &mut e, "=OBERGRENZE(2,1;1)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=OBERGRENZE(2.1)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=UNTERGRENZE(2,9;1)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=VRUNDEN(10;3)")), 9.0);
+        approx(num(ev(&wb, &mut e, "=VRUNDEN(7,5;5)")), 10.0);
+        assert_eq!(bad(&wb, &mut e, "=VRUNDEN(5;-1)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=FAKULTÄT(5)")), 120.0);
+        approx(num(ev(&wb, &mut e, "=FAKULTÄT(0)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=KOMBINATIONEN(5;2)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=KOMBINATIONEN(5;0)")), 1.0);
+        assert_eq!(bad(&wb, &mut e, "=KOMBINATIONEN(2;5)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=GGT(24;36)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=GGT(12;18;24)")), 6.0);
+        approx(num(ev(&wb, &mut e, "=KGV(4;6)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=KGV(2;3;4)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=KGV(0;5)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=SIN(0)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=COS(0)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=SIN(PI()/6)")), 0.5);
+        approx(num(ev(&wb, &mut e, "=ARCSIN(1)")), std::f64::consts::FRAC_PI_2);
+        approx(num(ev(&wb, &mut e, "=ARCCOS(1)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ARCTAN(1)")), std::f64::consts::FRAC_PI_4);
+        approx(num(ev(&wb, &mut e, "=ARCTAN2(1;1)")), std::f64::consts::FRAC_PI_4);
+        approx(num(ev(&wb, &mut e, "=GRAD(PI())")), 180.0);
+        approx(num(ev(&wb, &mut e, "=BOGENMASS(180)")), std::f64::consts::PI);
+        approx(num(ev(&wb, &mut e, "=SINHYP(0)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=COSHYP(0)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=TANHYP(0)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ARCSINHYP(0)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ARCCOSHYP(1)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ARCTANHYP(0)")), 0.0);
+        assert_eq!(bad(&wb, &mut e, "=ARCSIN(2)"), CalcError::Num);
+        assert_eq!(bad(&wb, &mut e, "=ARCTAN2(0;0)"), CalcError::DivZero);
+        // Englisch und Russisch
+        approx(num(ev(&wb, &mut e, "=CEILING(2.1,1)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=FLOOR(2.9,1)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=MROUND(10,3)")), 9.0);
+        approx(num(ev(&wb, &mut e, "=FACT(5)")), 120.0);
+        approx(num(ev(&wb, &mut e, "=COMBIN(5,2)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=GCD(24,36)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=LCM(4,6)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=DEGREES(PI())")), 180.0);
+        approx(num(ev(&wb, &mut e, "=RADIANS(180)")), std::f64::consts::PI);
+        approx(num(ev(&wb, &mut e, "=ASIN(1)")), std::f64::consts::FRAC_PI_2);
+        approx(num(ev(&wb, &mut e, "=ATAN2(1,1)")), std::f64::consts::FRAC_PI_4);
+        approx(num(ev(&wb, &mut e, "=ASINH(0)")), 0.0);
+        approx(num(ev(&wb, &mut e, "=ОКРВВЕРХ(2,1;1)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=ОКРВНИЗ(2,9;1)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=ОКРУГЛТ(10;3)")), 9.0);
+        approx(num(ev(&wb, &mut e, "=ФАКТР(5)")), 120.0);
+        approx(num(ev(&wb, &mut e, "=ЧИСЛКОМБ(5;2)")), 10.0);
+        approx(num(ev(&wb, &mut e, "=НОД(24;36)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=НОК(4;6)")), 12.0);
+        approx(num(ev(&wb, &mut e, "=ГРАДУСЫ(PI())")), 180.0);
+        approx(num(ev(&wb, &mut e, "=РАДИАНЫ(180)")), std::f64::consts::PI);
+        approx(num(ev(&wb, &mut e, "=ASIN(1)")), std::f64::consts::FRAC_PI_2);
+    }
+
+    #[test]
+    fn text_helpers_fixed_clean_proper_exact() {
+        let (wb, mut e) = book(&[]);
+        assert!(flag(ev(&wb, &mut e, "=IDENTISCH(\"a\";\"a\")")));
+        assert!(!flag(ev(&wb, &mut e, "=IDENTISCH(\"a\";\"A\")")));
+        assert!(flag(ev(&wb, &mut e, "=EXACT(\"a\",\"a\")")));
+        assert!(!flag(ev(&wb, &mut e, "=СОВПАД(\"a\";\"A\")")));
+        approx(num(ev(&wb, &mut e, "=LÄNGE(BEREINIGEN(ZEICHEN(7)&\"ab\"))")), 2.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=SÄUBERN(\"a\"&ZEICHEN(9)&\"b\")")), "ab");
+        assert_eq!(txt(ev(&wb, &mut e, "=CLEAN(\"x\"&CHAR(10)&\"y\")")), "xy");
+        assert_eq!(txt(ev(&wb, &mut e, "=ПЕЧСИМВ(\"q\"&СИМВОЛ(13))")), "q");
+        assert_eq!(txt(ev(&wb, &mut e, "=GROSS2(\"hallo WELT\")")), "Hallo Welt");
+        assert_eq!(txt(ev(&wb, &mut e, "=GROSS2(\"a-b c\")")), "A-B C");
+        assert_eq!(txt(ev(&wb, &mut e, "=PROPER(\"der große test\")")), "Der Große Test");
+        assert_eq!(txt(ev(&wb, &mut e, "=ПРОПНАЧ(\"привет мир\")")), "Привет Мир");
+        let grouped = format!("1{}234{}57", thousands_sep(), decimal_sep());
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(1234,567;2)")), grouped);
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(1234,567;2;WAHR)")), format!("1234{}57", decimal_sep()));
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(-1234,567;-1)")), format!("-1{}230", thousands_sep()));
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(0,5;0)")), "1");
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(5;0;FALSCH)")), "5");
+        assert_eq!(txt(ev(&wb, &mut e, "=FIXED(1234.567,2,TRUE)")), format!("1234{}57", decimal_sep()));
+        assert_eq!(txt(ev(&wb, &mut e, "=ФИКСИРОВАННЫЙ(1234,567;2)")), grouped);
+        assert_eq!(txt(ev(&wb, &mut e, "=FEST(1234)")), format!("1{}234{}00", thousands_sep(), decimal_sep()));
+    }
+
+    #[test]
+    fn date_helpers_edate_eomonth_time_and_value_parsing() {
+        let (wb, mut e) = book(&[]);
+        approx(num(ev(&wb, &mut e, "=TAG(EDATUM(DATUM(2026;1;31);1))")), 28.0);
+        approx(num(ev(&wb, &mut e, "=MONAT(EDATUM(DATUM(2026;1;31);1))")), 2.0);
+        approx(num(ev(&wb, &mut e, "=TAG(EDATUM(DATUM(2024;1;31);1))")), 29.0);
+        approx(num(ev(&wb, &mut e, "=TAG(EDATUM(DATUM(2026;3;31);-1))")), 28.0);
+        approx(num(ev(&wb, &mut e, "=TAG(MONATSENDE(DATUM(2026;2;10);1))")), 31.0);
+        approx(num(ev(&wb, &mut e, "=MONAT(MONATSENDE(DATUM(2026;2;10);1))")), 3.0);
+        approx(num(ev(&wb, &mut e, "=TAG(MONATSENDE(DATUM(2024;2;10);0))")), 29.0);
+        approx(num(ev(&wb, &mut e, "=JAHR(MONATSENDE(DATUM(2026;12;5);1))")), 2027.0);
+        approx(num(ev(&wb, &mut e, "=TAG(EDATUM(DATUM(2026;1;15);-1))")), 15.0);
+        assert_eq!(bad(&wb, &mut e, "=EDATUM(DATUM(1900;1;15);-1)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=DAY(EDATE(DATE(2026,1,31),1))")), 28.0);
+        approx(num(ev(&wb, &mut e, "=MONTH(EOMONTH(DATE(2026,12,5),1))")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ДЕНЬ(ДАТАМЕС(ДАТА(2026;3;15);-3))")), 15.0);
+        approx(num(ev(&wb, &mut e, "=ДЕНЬ(КОНМЕСЯЦА(ДАТА(2026;1;15);1))")), 28.0);
+        approx(num(ev(&wb, &mut e, "=ZEIT(1;0;0)")), 1.0 / 24.0);
+        approx(num(ev(&wb, &mut e, "=STUNDE(ZEIT(25;0;0))")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ZEIT(23;59;59)")), (23.0 * 3600.0 + 59.0 * 60.0 + 59.0) / 86400.0);
+        assert_eq!(bad(&wb, &mut e, "=ZEIT(-1;0;0)"), CalcError::Num);
+        approx(num(ev(&wb, &mut e, "=TIME(12,0,0)")), 0.5);
+        approx(num(ev(&wb, &mut e, "=ВРЕМЯ(6;0;0)")), 0.25);
+        approx(num(ev(&wb, &mut e, "=ZEITWERT(\"09:15\")")), 9.0 / 24.0 + 15.0 / 1440.0);
+        approx(num(ev(&wb, &mut e, "=STUNDE(ZEITWERT(\"09:15\"))")), 9.0);
+        approx(num(ev(&wb, &mut e, "=MINUTE(ZEITWERT(\"09:15\"))")), 15.0);
+        approx(num(ev(&wb, &mut e, "=TIMEVALUE(\"18:00\")")), 0.75);
+        approx(num(ev(&wb, &mut e, "=ВРЕМЗНАЧ(\"06:00\")")), 0.25);
+        assert_eq!(bad(&wb, &mut e, "=ZEITWERT(\"12\")"), CalcError::Value);
+        approx(num(ev(&wb, &mut e, "=DATWERT(\"23.12.2026\")")), num(ev(&wb, &mut e, "=DATUM(2026;12;23)")));
+        approx(num(ev(&wb, &mut e, "=DATEVALUE(\"12/31/2026\")")), num(ev(&wb, &mut e, "=DATUM(2026;12;31)")));
+        approx(num(ev(&wb, &mut e, "=DATEVALUE(\"2026-12-23\")")), num(ev(&wb, &mut e, "=DATUM(2026;12;23)")));
+        approx(num(ev(&wb, &mut e, "=ДАТАЗНАЧ(\"23.12.2026\")")), num(ev(&wb, &mut e, "=ДАТА(2026;12;23)")));
+        assert_eq!(bad(&wb, &mut e, "=DATWERT(\"kein Datum\")"), CalcError::Value);
+        assert_eq!(bad(&wb, &mut e, "=DATEVALUE(\"31/31/2026\")"), CalcError::Value);
+    }
+
+    #[test]
+    fn info_and_reference_functions() {
+        let mut wb = Workbook::default();
+        wb.set_input(0, 1, 1, "=1+1");
+        wb.set_input(0, 1, 2, "5");
+        wb.set_input(0, 1, 3, "Hallo");
+        let mut e = Engine::new();
+        approx(num(ev(&wb, &mut e, "=BLATT()")), 1.0);
+        approx(num(ev(&wb, &mut e, "=SHEET()")), 1.0);
+        approx(num(ev(&wb, &mut e, "=BLÄTTER()")), 1.0);
+        approx(num(ev(&wb, &mut e, "=SHEETS()")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ЛИСТ()")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ЛИСТЫ()")), 1.0);
+        wb.add_sheet("Zweitblatt").unwrap();
+        let second = wb.sheets[1].name.clone();
+        approx(num(ev(&wb, &mut e, "=BLATT()")), 1.0);
+        approx(num(ev(&wb, &mut e, &format!("=BLATT(\"{second}\")"))), 2.0);
+        approx(num(ev(&wb, &mut e, "=BLATT(Zweitblatt!A1)")), 2.0);
+        approx(num(ev(&wb, &mut e, "=BLÄTTER()")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SHEETS()")), 2.0);
+        approx(num(ev(&wb, &mut e, "=SHEET(Zweitblatt!A1)")), 2.0);
+        assert_eq!(bad(&wb, &mut e, "=BLATT(\"Fehlt\")"), CalcError::Ref);
+
+        assert!(flag(ev(&wb, &mut e, "=ISTBEZUG(A1)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTBEZUG(A1:B2)")));
+        assert!(flag(ev(&wb, &mut e, "=ISREF(A1)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTBEZUG(5)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISREF(\"A1\")")));
+        assert!(!flag(ev(&wb, &mut e, "=ЕССЫЛКА(WAHR)")));
+
+        assert!(flag(ev(&wb, &mut e, "=ISTFORMEL(A1)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTFORMEL(B1)")));
+        assert!(flag(ev(&wb, &mut e, "=ISFORMULA(A1)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕФОРМУЛА(A1)")));
+        assert_eq!(txt(ev(&wb, &mut e, "=FORMELTEXT(A1)")), "=1+1");
+        assert_eq!(txt(ev(&wb, &mut e, "=FORMULATEXT(A1)")), "=1+1");
+        assert_eq!(txt(ev(&wb, &mut e, "=Ф.ТЕКСТ(A1)")), "=1+1");
+        assert_eq!(bad(&wb, &mut e, "=FORMELTEXT(B1)"), CalcError::Na);
+
+        assert_eq!(txt(ev(&wb, &mut e, "=ZELLE(\"Adresse\";B1)")), "$B$1");
+        approx(num(ev(&wb, &mut e, "=ZELLE(\"Spalte\";C1)")), 3.0);
+        approx(num(ev(&wb, &mut e, "=ZELLE(\"Zeile\";B1)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=ZELLE(\"Inhalt\";B1)")), 5.0);
+        assert_eq!(txt(ev(&wb, &mut e, "=ZELLE(\"Typ\";B1)")), "v");
+        assert_eq!(txt(ev(&wb, &mut e, "=ZELLE(\"Typ\";C1)")), "l");
+        assert_eq!(txt(ev(&wb, &mut e, "=ZELLE(\"Typ\";D9)")), "b");
+        assert_eq!(txt(ev(&wb, &mut e, "=ZELLE(\"Format\";B1)")), "G");
+        approx(num(ev(&wb, &mut e, "=CELL(\"row\",C5)")), 5.0);
+        approx(num(ev(&wb, &mut e, "=ЯЧЕЙКА(\"столбец\";C5)")), 3.0);
+        assert_eq!(bad(&wb, &mut e, "=ZELLE(\"foo\";B1)"), CalcError::Value);
+
+        assert_eq!(txt(ev(&wb, &mut e, "=INFO(\"release\")")), "16.0");
+        assert_eq!(txt(ev(&wb, &mut e, "=INFO(\"system\")")), "pcdos");
+        assert_eq!(txt(ev(&wb, &mut e, "=INFO(\"origin\")")), "$A$1");
+        approx(num(ev(&wb, &mut e, "=INFO(\"numfile\")")), 2.0);
+        let recalc = txt(ev(&wb, &mut e, "=ИНФОРМ(\"recalc\")"));
+        assert!(["Automatisch", "Automatic", "Автоматически"].contains(&recalc.as_str()), "{recalc}");
+        assert_eq!(bad(&wb, &mut e, "=INFO(\"foo\")"), CalcError::Value);
+
+        assert_eq!(bad(&wb, &mut e, "=NV()"), CalcError::Na);
+        assert_eq!(bad(&wb, &mut e, "=NA()"), CalcError::Na);
+        assert_eq!(bad(&wb, &mut e, "=НД()"), CalcError::Na);
+        assert!(!flag(ev(&wb, &mut e, "=ISTFEHL(#NV!)")));
+        assert!(flag(ev(&wb, &mut e, "=ISTFEHL(1/0)")));
+        assert!(flag(ev(&wb, &mut e, "=ISERR(1/0)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISERR(#NV!)")));
+        assert!(!flag(ev(&wb, &mut e, "=ISTFEHL(5)")));
+        assert!(flag(ev(&wb, &mut e, "=ЕОШ(1/0)")));
+        assert!(!flag(ev(&wb, &mut e, "=ЕОШ(#NV!)")));
+
+        assert_eq!(txt(ev(&wb, &mut e, "=T(\"a\")")), "a");
+        assert_eq!(txt(ev(&wb, &mut e, "=T(5)")), "");
+        assert_eq!(txt(ev(&wb, &mut e, "=Т(\"b\")")), "b");
+        approx(num(ev(&wb, &mut e, "=N(5)")), 5.0);
+        approx(num(ev(&wb, &mut e, "=N(\"a\")")), 0.0);
+        approx(num(ev(&wb, &mut e, "=N(WAHR)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=Ч(WAHR)")), 1.0);
+        approx(num(ev(&wb, &mut e, "=N(FALSCH)")), 0.0);
+    }
 }

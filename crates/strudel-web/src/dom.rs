@@ -65,10 +65,35 @@ pub fn storage_get(key: &str) -> Option<String> {
     win().local_storage().ok().flatten().and_then(|s| s.get_item(key).ok().flatten())
 }
 
-pub fn storage_set(key: &str, value: &str) {
+/// Write a value to `localStorage`. Returns `false` when storage is blocked
+/// or full, so callers can fall back to another store such as a cookie.
+pub fn storage_set(key: &str, value: &str) -> bool {
     if let Ok(Some(s)) = win().local_storage() {
-        let _ = s.set_item(key, value);
+        return s.set_item(key, value).is_ok();
     }
+    false
+}
+
+/// Read a cookie value by name from `document.cookie`.
+pub fn cookie_get(name: &str) -> Option<String> {
+    let value = js_sys::Reflect::get(&doc(), &JsValue::from_str("cookie")).ok()?;
+    let cookie = value.as_string()?;
+    for part in cookie.split(';') {
+        let part = part.trim();
+        if let Some((key, value)) = part.split_once('=') {
+            if key.trim() == name {
+                return Some(value.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Store a cookie for this site (one year, path `/`). The language choice
+/// keeps this as a fallback for browsers where `localStorage` does not work.
+pub fn cookie_set(name: &str, value: &str) -> bool {
+    let cookie = format!("{}={}; Max-Age=31536000; Path=/; SameSite=Lax", name, value);
+    js_sys::Reflect::set(&doc(), &JsValue::from_str("cookie"), &JsValue::from_str(&cookie)).is_ok()
 }
 
 pub fn input_value(id: &str) -> String {
@@ -201,7 +226,18 @@ pub fn now_ms() -> f64 {
 
 /// Show a short message at the bottom of the screen.
 pub fn toast(msg: &str) {
-    let msg = &crate::i18n::tr(msg);
+    let translated = crate::i18n::tr(msg);
+    show_toast(msg, &translated, None);
+}
+
+/// Show a message built from a German template and raw captures. The captures
+/// are user content (sheet names, picked values) and are never translated.
+pub fn toast_template(key: &str, captures: &[&str]) {
+    let translated = strudel_core::i18n::format_template(crate::i18n::current(), key, captures);
+    show_toast(key, &translated, Some(captures));
+}
+
+fn show_toast(raw: &str, translated: &str, captures: Option<&[&str]>) {
     let d = doc();
     let el = match d.get_element_by_id("toast") {
         Some(el) => el.dyn_into::<HtmlElement>().ok(),
@@ -220,7 +256,18 @@ pub fn toast(msg: &str) {
     let Some(el) = el else {
         return;
     };
-    el.set_text_content(Some(msg));
+    let _ = el.set_attribute("data-i18n-msg", raw);
+    match captures {
+        Some(caps) => {
+            if let Ok(json) = serde_json::to_string(caps) {
+                let _ = el.set_attribute("data-i18n-caps", &json);
+            }
+        }
+        None => {
+            let _ = el.remove_attribute("data-i18n-caps");
+        }
+    }
+    el.set_text_content(Some(translated));
     let _ = el.class_list().add_1("show");
     let gen = TOAST_GEN.with(|g| {
         let next = g.get().wrapping_add(1);
@@ -243,6 +290,22 @@ pub fn toast(msg: &str) {
     }) as Box<dyn FnMut()>);
     let _ = win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 2400);
     cb.forget();
+}
+
+/// Re-translate the visible toast after a language change.
+pub fn relocalize_toast() {
+    if let Some(el) = doc().get_element_by_id("toast").and_then(|e| e.dyn_into::<HtmlElement>().ok()) {
+        if let Some(raw) = el.get_attribute("data-i18n-msg") {
+            let text = match el.get_attribute("data-i18n-caps").and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok()) {
+                Some(caps) => {
+                    let refs: Vec<&str> = caps.iter().map(|s| s.as_str()).collect();
+                    strudel_core::i18n::format_template(crate::i18n::current(), &raw, &refs)
+                }
+                None => crate::i18n::tr(&raw),
+            };
+            el.set_text_content(Some(&text));
+        }
+    }
 }
 
 /// Call the legacy but widely supported `document.execCommand` (used for
